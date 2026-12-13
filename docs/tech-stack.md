@@ -1,6 +1,6 @@
 # ClientFlow — Tech Stack
 
-Versions were checked against npm/PyPI and official sites on **2026-12-13**. Pin exact versions in `uv.lock` and `pnpm-lock.yaml`; upgrade deliberately (Renovate PRs). **Do not add a dependency that is not listed here without adding it to this file and to `decisions.md`.**
+Versions were checked against npm/PyPI and official sites on **2026-12-13**. Pin exact versions in `uv.lock` and `pnpm-lock.yaml`; upgrade deliberately (Renovate PRs). Manifests: exact pins for the web framework (`next`, `react`, `react-dom`, `tailwindcss`, `eslint-config-next`), compatible ranges for tooling and libraries; the lockfile is authoritative (CI installs with `uv sync --locked` / `pnpm install --frozen-lockfile`). **Do not add a dependency that is not listed here without adding it to this file and to `decisions.md`.**
 
 ## 1. Application
 
@@ -72,11 +72,12 @@ Versions were checked against npm/PyPI and official sites on **2026-12-13**. Pin
 | Tool | Use |
 |---|---|
 | uv | Python packaging/lock |
-| pnpm | JS packaging/lock |
+| pnpm (via corepack; version pinned in `apps/web/package.json` `packageManager`) | JS packaging/lock |
+| Node.js 24 LTS | JS runtime (Vitest 5 needs ≥ 22.12; Next 16 needs ≥ 20.9) |
 | ruff (lint + format, rules incl. `S`, `B`), mypy (strict on `app/`) | Python quality |
-| ESLint (Next config), Prettier, `tsc --noEmit` | TS quality |
+| ESLint (Next config + typescript-eslint strict), Prettier (+ prettier-plugin-tailwindcss), `next typegen && tsc --noEmit` | TS quality |
 | pytest 9.x, testcontainers 4.x, httpx, moto, factory-boy, freezegun | Backend tests |
-| Vitest 5.x, Testing Library, Playwright 1.66.x | Frontend unit + E2E |
+| Vitest 5.x, Testing Library (`@testing-library/react`, `/dom`, `/jest-dom`, `/user-event`), jsdom, Playwright 1.66.x | Frontend unit + E2E (D-26) |
 | pre-commit, gitleaks, pip-audit, `pnpm audit`, Trivy, OWASP ZAP baseline | Security gates |
 | Docker, Docker Compose (buildx for arm64) | Runtime |
 | Make | Task runner (`make dev`, `make test`, `make lint`, `make openapi`, `make migrate`) |

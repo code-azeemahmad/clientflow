@@ -245,8 +245,10 @@ audit_events(                                           -- append-only
 
 ## 4. Roles, RLS and pre-tenant functions
 
+Roles, database grants and default privileges are created by `infra/scripts/create_db_roles.sql` (source of truth; run once per cluster as superuser with `POSTGRES_DB`, `CLIENTFLOW_OWNER_PASSWORD`, `CLIENTFLOW_APP_PASSWORD` set; needs the `psql` binary for `\getenv`/`\if`; not idempotent). The dev stack also runs `create_db_roles.dev.sql` (`clientflow_readonly`, BYPASSRLS, refuses to run unless `CLIENTFLOW_ENV=dev`). `clientflow_app` has `CONNECT` only, no `TEMPORARY`. Summary:
+
 ```sql
-CREATE ROLE clientflow_owner LOGIN;                 -- owns schema; Alembic only
+CREATE ROLE clientflow_owner LOGIN NOBYPASSRLS;     -- owns schema; Alembic only
 CREATE ROLE clientflow_app   LOGIN NOBYPASSRLS;     -- API + workers
 GRANT USAGE ON SCHEMA public TO clientflow_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO clientflow_app;
@@ -263,7 +265,7 @@ CREATE POLICY tenant_isolation ON <t>
 -- firms uses: USING (id = current_setting('app.current_firm', true)::uuid)
 ```
 
-Pre-tenant functions (`SECURITY DEFINER`, owner `clientflow_owner`, `SET search_path = public`, `EXECUTE` granted to `clientflow_app`, **return ids only**):
+Pre-tenant functions (`SECURITY DEFINER`, owner `clientflow_owner`, `SET search_path = pg_catalog, public, pg_temp` (pg_temp last so temp tables can't shadow real ones), `EXECUTE` granted to `clientflow_app`, **return ids only**):
 
 | Function | Returns | Used by |
 |---|---|---|

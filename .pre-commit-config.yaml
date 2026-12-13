@@ -1,0 +1,74 @@
+# Git hooks: `make hooks` installs them; `pre-commit run -a` runs them on every tracked file
+# (except gitleaks, which only sees staged changes). Hooks are a convenience, not the gate:
+# `--no-verify` skips them, so CI re-runs every check and the full gitleaks scan (T0.6).
+# Python and web hooks are local and run the project's locked tool versions (uv.lock,
+# pnpm-lock.yaml), so they agree with `make lint` / `make typecheck` and CI. Formatters
+# rewrite files and fail the commit: review the change, `git add` it, commit again.
+# External hook repos are pinned by commit SHA (`pre-commit autoupdate --freeze`).
+minimum_pre_commit_version: "4.0.0"
+
+# Generated files are rewritten by `make openapi`, never by hooks.
+exclude: ^(contracts/openapi\.json|apps/web/src/lib/api/generated\.ts)$
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
+    hooks:
+      - id: end-of-file-fixer
+      - id: check-merge-conflict
+      - id: detect-private-key
+      - id: check-added-large-files # stray real documents/exports
+        args: [--maxkb=500]
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e  # frozen: v8.30.1
+    hooks:
+      # Scans staged changes only (so `pre-commit run -a` with nothing staged scans nothing);
+      # the full tree + history scan runs in CI (T0.6).
+      - id: gitleaks
+
+  - repo: local
+    hooks:
+      # Block files that must never be committed, even with `git add -f` (docs/security.md).
+      - id: no-env-files
+        name: no .env files (only .env.example)
+        entry: .env files hold real settings; document variables in .env.example instead
+        language: fail
+        files: (^|/)\.env(\..+)?$
+        exclude: \.env\.example$
+      - id: no-keys-or-private-data
+        name: no keys or private eval data
+        entry: keys and private eval documents must stay out of git
+        language: fail
+        files: (^apps/api/evals/dataset/private/|\.(pem|key|p12|pfx)$)
+      - id: ruff-check
+        name: ruff check (api)
+        entry: uv run --project apps/api --locked ruff check --force-exclude
+        language: system
+        types_or: [python, pyi]
+        files: ^apps/api/
+      - id: ruff-format
+        name: ruff format (api)
+        entry: uv run --project apps/api --locked ruff format --force-exclude
+        language: system
+        types_or: [python, pyi]
+        files: ^apps/api/
+      - id: mypy
+        name: mypy (api, strict on app/)
+        entry: make typecheck-api
+        language: system
+        files: ^apps/api/(app/|pyproject\.toml$|uv\.lock$)
+        pass_filenames: false
+        require_serial: true
+      # Web tools must run from apps/web so their configs and plugins resolve.
+      - id: prettier
+        name: prettier (web)
+        entry: bash -c 'cd apps/web && exec pnpm exec prettier --write --ignore-unknown -- "${@#apps/web/}"' --
+        language: system
+        types: [text]
+        files: ^apps/web/
+      - id: eslint
+        name: eslint (web)
+        entry: bash -c 'cd apps/web && exec pnpm exec eslint --no-warn-ignored -- "${@#apps/web/}"' --
+        language: system
+        files: ^apps/web/.*\.(js|jsx|mjs|cjs|ts|tsx)$

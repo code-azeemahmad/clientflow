@@ -16,14 +16,16 @@ No separate staging VM (free limits). Use a **pre-deploy smoke run** of the prod
 
 ```bash
 git clone … && cd clientflow
-cp apps/api/.env.example apps/api/.env && cp apps/web/.env.example apps/web/.env
+cp infra/compose/.env.example infra/compose/.env    # dev DB passwords + optional host ports; compose reads it
+cp apps/api/.env.example apps/api/.env && cp apps/web/.env.example apps/web/.env   # from T1.1 (optional overrides)
+make hooks      # pre-commit install (first commit builds gitleaks once, a few minutes)
 make dev        # docker compose -f infra/compose/compose.dev.yml up --build
 make migrate    # alembic upgrade head (as clientflow_owner)
 make seed-dev   # optional: a dev firm with sample data
 # web http://localhost:3000 · api http://localhost:8000/api/docs · mailpit http://localhost:8025 · grafana http://localhost:3001
 ```
 
-`compose.dev.yml` services: `postgres`, `valkey`, `mailpit`, `api` (uvicorn --reload, source mounted), `worker`, `worker-ai`, `beat`, `web` (next dev), optional profile `scan` (clamav) and `monitoring` (prometheus, grafana). Default `SCANNER_BACKEND=fake` to save RAM locally.
+`compose.dev.yml` services: `postgres` (18; init runs `infra/scripts/create_db_roles.sql` and the dev-only `create_db_roles.dev.sql`, passwords from `infra/compose/.env`), `valkey`, `mailpit`, `api` (Dockerfile `dev` target, uvicorn --reload, `app/` mounted read-only), `web` (`node:24-slim`, `pnpm dev`, container-owned `node_modules`/`.next` volumes); `worker`, `worker-ai`, `beat` are added with the Celery app (P5); optional profile `scan` (clamav) and `monitoring` (prometheus, grafana). Ports bind to `127.0.0.1`; host ports are overridable via `*_HOST_PORT` in `infra/compose/.env`. Default `SCANNER_BACKEND=fake` to save RAM locally.
 
 ## 3. Configuration (env vars — full list in `.env.example`)
 
@@ -103,6 +105,12 @@ ai-eval.yml (manual): run evals with GEMINI_API_KEY secret, upload report artifa
 ```
 
 Build arm64 natively on GitHub's Arm Linux runners (`runs-on: ubuntu-24.04-arm`, available for public repos — verify) to avoid slow QEMU emulation.
+
+**`ci.yml` today (T0.6):** jobs `api`, `web`, `security` run on every PR, push to `main` and weekly (new advisories). They call the same Makefile targets as `make check`. `security` runs gitleaks (full history + tree, with a config written by the workflow; in-repo `.gitleaks.toml`, `.gitleaksignore` and `gitleaks:allow` are ignored so a PR cannot disable its own scan), `infra/scripts/check_forbidden_files.sh` (CI copy of the pre-commit file guards), pip-audit (runtime + dev deps, `--strict`) and `pnpm audit --audit-level high`. Actions are pinned by SHA; gitleaks is a checksum-verified binary; pnpm is the hash-pinned `packageManager` version. The other jobs above arrive with their phases (migrations/OpenAPI P1, e2e P4, images P8).
+
+**Audit findings without a fix:** don't weaken the gate. Add the advisory ID to the job (`pip-audit --ignore-vuln <ID>` / `pnpm.auditConfig.ignoreGhsas` in `apps/web/package.json`) with a comment naming the reason and a review date, and note it in `progress.md`.
+
+**GitHub settings (owner, once):** ruleset on `main` (PR required, required checks `api`/`web`/`security` from GitHub Actions, up to date before merge, no force push or deletion, no bypass); Actions → workflow permissions "read", no PR creation by Actions, approval required for fork PR workflows, only selected actions and SHA pinning required; secret scanning + push protection, Dependabot alerts, private vulnerability reporting.
 
 ## 7. Backups and recovery
 

@@ -49,11 +49,14 @@ Next.js 16 · React 19 · TypeScript · Redux Toolkit / RTK Query · Tailwind CS
 
 ## Run locally
 
-Prerequisites: Docker, `uv`, `pnpm`, `make`, `jq` (used by Claude Code hooks).
+Prerequisites: Docker, `uv`, `pnpm`, `make`, `pre-commit` (`uv tool install pre-commit`), `jq` (used by Claude Code hooks).
 
 ```bash
+cp infra/compose/.env.example infra/compose/.env   # dev-only DB passwords (gitignored)
 cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env
+make hooks     # git pre-commit hooks (ruff, mypy, eslint, prettier, gitleaks); if a formatter
+               # rewrites files the commit stops: `git add` them and commit again
 make dev       # api :8000, web :3000, mailpit :8025
 make migrate
 make check     # lint, types, tests

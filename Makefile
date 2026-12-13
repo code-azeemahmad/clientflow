@@ -13,7 +13,7 @@ PSQL_USER := clientflow_owner
 DB_NAME   := clientflow
 
 .PHONY: help dev down migrate seed-dev psql test test-web e2e lint lint-api lint-web \
-	typecheck typecheck-api typecheck-web check openapi
+	typecheck typecheck-api typecheck-web check hooks openapi
 
 help: ## List available targets
 	@awk 'BEGIN {FS = ":.*## "; printf "Usage: make <target>\n\nTargets:\n"} \
@@ -21,26 +21,33 @@ help: ## List available targets
 
 # --- Local stack ----------------------------------------------------------
 
-dev: ## Start the local stack (web :3000, api :8000, mailpit :8025)
+COMPOSE_ENV := infra/compose/.env
+
+$(COMPOSE_ENV):
+	@echo "Missing $(COMPOSE_ENV). Create it once with:" >&2
+	@echo "  cp infra/compose/.env.example $(COMPOSE_ENV)" >&2
+	@exit 1
+
+dev: $(COMPOSE_ENV) ## Start the local stack (web :3000, api :8000, mailpit :8025)
 	$(COMPOSE) up --build
 
-down: ## Stop the local stack
+down: $(COMPOSE_ENV) ## Stop the local stack
 	$(COMPOSE) down
 
-migrate: ## Apply Alembic migrations (owner role, via MIGRATIONS_DATABASE_URL)
-	$(COMPOSE) exec api uv run alembic upgrade head
+migrate: $(COMPOSE_ENV) ## Apply Alembic migrations (owner role, via MIGRATIONS_DATABASE_URL)
+	$(COMPOSE) exec api alembic upgrade head
 
 # TODO(T3.2): confirm the seed entry point once app/seed exists.
-seed-dev: ## Seed a dev firm with sample data
-	$(COMPOSE) exec api uv run python -m app.seed.dev
+seed-dev: $(COMPOSE_ENV) ## Seed a dev firm with sample data
+	$(COMPOSE) exec api python -m app.seed.dev
 
-psql: ## Open psql in the dev database (PSQL_USER=clientflow_owner by default)
+psql: $(COMPOSE_ENV) ## Open psql in the dev database (PSQL_USER=clientflow_owner by default)
 	$(COMPOSE) exec postgres psql -U $(PSQL_USER) -d $(DB_NAME)
 
 # --- Tests ----------------------------------------------------------------
 
 test: ## Backend tests (pytest + testcontainers; Docker must be running)
-	cd $(API_DIR) && uv run pytest
+	cd $(API_DIR) && uv run --locked pytest
 
 test-web: ## Frontend unit tests (vitest)
 	$(PNPM_WEB) test
@@ -53,7 +60,7 @@ e2e: ## Playwright E2E against the local stack (run `make dev` first)
 lint: lint-api lint-web ## Lint + format check (ruff, eslint, prettier)
 
 lint-api:
-	cd $(API_DIR) && uv run ruff check . && uv run ruff format --check .
+	cd $(API_DIR) && uv run --locked ruff check . && uv run --locked ruff format --check .
 
 lint-web:
 	$(PNPM_WEB) lint && $(PNPM_WEB) exec prettier --check .
@@ -61,12 +68,15 @@ lint-web:
 typecheck: typecheck-api typecheck-web ## Type check (mypy strict, tsc)
 
 typecheck-api:
-	cd $(API_DIR) && uv run mypy app
+	cd $(API_DIR) && uv run --locked mypy app
 
 typecheck-web:
-	$(PNPM_WEB) exec tsc --noEmit
+	$(PNPM_WEB) typecheck
 
 check: lint typecheck test test-web ## Everything except e2e (run before every PR)
+
+hooks: ## Install git pre-commit hooks (convenience only; CI is the gate)
+	pre-commit install
 
 # --- Contract -------------------------------------------------------------
 

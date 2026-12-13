@@ -47,7 +47,7 @@ clientflow/
 │   │   ├── seed_assets/demo/                  # synthetic, watermarked sample files
 │   │   ├── alembic/ env.py versions/ helpers/rls.py helpers/functions.py
 │   │   ├── evals/ dataset/ labels.jsonl run_eval.py reports/
-│   │   ├── scripts/ export_openapi.py create_db_roles.sql make_synthetic_docs.py
+│   │   ├── scripts/ export_openapi.py make_synthetic_docs.py
 │   │   ├── tests/
 │   │   │   ├── conftest.py                    # testcontainers PG18 + Valkey, migrated DB, factories
 │   │   │   ├── factories.py
@@ -68,10 +68,10 @@ clientflow/
 │       │   ├── lib/
 │       │   │   ├── api/ baseApi.ts (fetchBaseQuery + CSRF header) generated.ts (GENERATED)
 │       │   │   ├── status.ts format.ts upload.ts (XHR PUT with progress)
-│       │   └── proxy.ts                       # route guard (Next 16 name — verify)
+│       │   └── proxy.ts                       # route guard (Next 16 name — verified T0.3; export `proxy`)
 │       ├── openapi-config.ts                  # @rtk-query/codegen-openapi config
 │       ├── tests/ unit/ e2e/
-│       ├── next.config.ts postcss.config.mjs package.json pnpm-lock.yaml Dockerfile .env.example
+│       ├── next.config.ts (Tailwind via @tailwindcss/turbopack; no PostCSS config) vitest.config.mts playwright.config.ts package.json pnpm-lock.yaml .node-version AGENTS.md (written by next dev) Dockerfile (T8.1) .env.example
 ├── infra/
 │   ├── compose/ compose.dev.yml compose.prod.yml
 │   ├── nginx/ nginx.conf conf.d/clientflow.conf
@@ -79,7 +79,8 @@ clientflow/
 │   ├── monitoring/ prometheus.yml alerts.yml grafana/provisioning/ grafana/dashboards/*.json
 │   ├── r2/ cors.json lifecycle.json README.md
 │   ├── oracle/ README.md cloud-init.yaml
-│   └── scripts/ provision_vm.sh deploy.sh backup_db.sh restore_db.sh restore_drill.sh
+│   └── scripts/ create_db_roles.sql create_db_roles.dev.sql (dev compose only) check_forbidden_files.sh (CI)
+│                provision_vm.sh deploy.sh backup_db.sh restore_db.sh restore_drill.sh
 ├── docs/                          # engineering docs (this folder)
 │   ├── PRD.md requirements.md architecture.md tech-stack.md design.md database.md api.md
 │   ├── security.md ai-validation.md folder-structure.md coding-standards.md testing.md

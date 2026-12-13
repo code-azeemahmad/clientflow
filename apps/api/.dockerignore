@@ -1,0 +1,9 @@
+# Allow-list: the build context is only what the image needs. Everything else
+# (tests, evals, local envs, any stray key or credentials file) never reaches the daemon.
+*
+!app/
+!pyproject.toml
+!uv.lock
+!.python-version
+**/__pycache__/
+**/*.py[cod]

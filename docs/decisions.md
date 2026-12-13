@@ -29,6 +29,7 @@ Format: ID · decision · alternatives · reasons · consequences. **Status:** A
 | D-23 | **openapi.json committed + drift check** | Runtime schema fetch | Reviewable contract; deterministic FE codegen | `make openapi` after API changes |
 | D-24 | **Public GitHub repo**, GHCR images, arm64 builds on GitHub's Arm runners | Private repo (limited minutes) | Unlimited Actions minutes for public repos; recruiters can read code | Never commit secrets (gitleaks) |
 | D-25 | **Python 3.14, Postgres 18, Next.js 16.5** | Python 3.15, PG 19 (newest) | Ecosystem/wheel maturity | Upgrade after launch |
+| D-26 | **Frontend test support packages: jsdom, @testing-library/dom, @testing-library/jest-dom, @testing-library/user-event** (dev only) | happy-dom; bare Testing Library without matchers/user-event | Standard Vitest + Testing Library setup; realistic form interaction tests; approved 2026-12-13 (T0.3) | Dev-only; Node ≥ 22.12 required by Vitest 5 → project standardises on **Node 24 LTS** (`apps/web/.node-version`, `engines`) |
 
 ## Not doing (and why) — keep for interviews
 
@@ -49,7 +50,7 @@ Kubernetes (one node), LangGraph/RAG/Qdrant (no retrieval or agent loop), WebSoc
 
 | Item | Verify in |
 |---|---|
-| Next.js 16 `proxy.ts` (renamed from `middleware.ts`) | Phase 0 (Next docs) |
+| Next.js 16 `proxy.ts` (renamed from `middleware.ts`) | ✅ Verified 2026-12-13 (T0.3, Next 16.5.1 docs): file `src/proxy.ts`, named export `proxy`; `middleware.ts` deprecated (codemod `middleware-to-proxy`) |
 | R2 honours signed `Content-Length` on presigned PUT; `response-content-disposition` on GET | Phase 4 |
 | `clamav/clamav` arm64 image tag | Phase 4 |
 | Gemini free-tier model name, RPM/RPD limits, structured output params | Phase 6 |
