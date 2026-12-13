@@ -68,10 +68,10 @@ clientflow/
 │       │   ├── lib/
 │       │   │   ├── api/ baseApi.ts (fetchBaseQuery + CSRF header) generated.ts (GENERATED)
 │       │   │   ├── status.ts format.ts upload.ts (XHR PUT with progress)
-│       │   └── proxy.ts                       # route guard (Next 16 name — verify)
+│       │   └── proxy.ts                       # route guard (Next 16 name — verified T0.3; export `proxy`)
 │       ├── openapi-config.ts                  # @rtk-query/codegen-openapi config
 │       ├── tests/ unit/ e2e/
-│       ├── next.config.ts postcss.config.mjs package.json pnpm-lock.yaml Dockerfile .env.example
+│       ├── next.config.ts (Tailwind via @tailwindcss/turbopack; no PostCSS config) vitest.config.mts playwright.config.ts package.json pnpm-lock.yaml .node-version AGENTS.md (written by next dev) Dockerfile (T8.1) .env.example
 ├── infra/
 │   ├── compose/ compose.dev.yml compose.prod.yml
 │   ├── nginx/ nginx.conf conf.d/clientflow.conf

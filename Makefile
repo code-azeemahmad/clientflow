@@ -64,7 +64,7 @@ typecheck-api:
 	cd $(API_DIR) && uv run mypy app
 
 typecheck-web:
-	$(PNPM_WEB) exec tsc --noEmit
+	$(PNPM_WEB) typecheck
 
 check: lint typecheck test test-web ## Everything except e2e (run before every PR)
 

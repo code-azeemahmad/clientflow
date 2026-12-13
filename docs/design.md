@@ -25,8 +25,8 @@ Two products in one app with different priorities:
 | `--color-warning` | `#b45309` | Mismatch, due soon |
 | `--color-danger` | `#b91c1c` | Rejected, overdue, infected |
 | `--color-info` | `#1d4ed8` | Checking / scanning |
-| Radius | `--radius: 0.5rem` (inputs/buttons), `0.75rem` (cards) | |
-| Shadow | one level: `0 1px 2px rgb(15 23 42 / 0.06)` | Cards only |
+| Radius | `--radius-control: 0.5rem` (inputs/buttons), `--radius-card: 0.75rem` (cards) | Tailwind: `rounded-control`, `rounded-card` |
+| Shadow | one level `--shadow-card`: `0 1px 2px rgb(15 23 42 / 0.06)` | Cards only (`shadow-card`) |
 
 All text/background pairs must reach WCAG AA (4.5:1 body, 3:1 large text/icons). Status is never conveyed by colour alone (icon + label).
 

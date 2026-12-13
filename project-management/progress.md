@@ -6,7 +6,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 - **Phase:** P0 — Setup (in progress)
 - **Current task:** —
-- **Next task:** T0.3
+- **Next task:** T0.4
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -28,7 +28,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 | Item | Result | Date |
 |---|---|---|
-| Next 16 route guard file name | | |
+| Next 16 route guard file name | `proxy.ts` with named export `proxy` (`middleware.ts` deprecated) | 2026-12-13 |
 | R2 signed Content-Length enforced? | | |
 | clamav arm64 image tag | | |
 | Gemini model id + free-tier limits | | |
@@ -45,6 +45,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-13 — T0.3 Frontend skeleton
+- Done: environment — Node 24.24.0 LTS installed into `~/.local` (SHA-256 + Node release GPG signature verified; Node 20 backup at `~/.local/share/node-v20.18.0-backup.tar.gz`), corepack 0.37.0, pnpm 12.29.0. `apps/web` via create-next-app 16.5.1 (Next 16.5.1, React 19.3.1, Tailwind 4.3.3 via `@tailwindcss/turbopack`, TS strict); design tokens (`design.md` §2) in `globals.css`, Inter + JetBrains Mono via `next/font`; placeholder home page; `next.config.ts` standalone, `poweredByHeader: false`, baseline headers (CSP `TODO(T8.6)`); ESLint core-web-vitals + typescript-eslint strict; Prettier + Tailwind plugin (defaults); Vitest 5 + jsdom + Testing Library; Playwright config + smoke spec; `.node-version` 24, `engines`; `.gitignore` keeps `.env.example`; Makefile `typecheck-web` → `next typegen && tsc --noEmit`.
+- Decisions: D-26 (jsdom, @testing-library/dom/jest-dom/user-event; Node 24 LTS). Verified: route guard is `src/proxy.ts`, export `proxy`. Removed scaffold defaults `cacheComponents`/`partialPrefetching` (undocumented; would force Suspense around cookie reads in T2.x). Kept generated `AGENTS.md` (re-written by `next dev`). Manifest pin policy recorded in `tech-stack.md`. Radius token names aligned in `design.md`. The ecc `pre:config-protection` hook blocked edits to `eslint.config.mjs`/`.prettierrc.json`; the user paused it via `ECC_DISABLED_HOOKS` in `.claude/settings.local.json` for these edits.
+- Tests: `make check` green end-to-end (ruff, eslint strict, prettier, mypy, tsc, pytest 6, vitest 5 incl. security-header test). `pnpm build` → `.next/standalone`; standalone server serves `/` with the 4 headers and no `X-Powered-By`. Playwright smoke spec **not run** (browsers CI-only). code-reviewer + security-reviewer: no Must-fix/Critical/High.
+- Follow-ups: **T0.4** web dev service on `node:24`; start the stack before e2e (no Playwright `webServer`). **T0.6** `pnpm install --frozen-lockfile`, install Playwright browsers, `pnpm audit`. **T8.1** web Dockerfile runs `node .next/standalone/server.js` (not `next start`), copies `.next/static` + `public`; `apps/web/.dockerignore` (`.env*` etc.) + CI check no `.env` in image; build needs network for `next/font/google`; confirm `next/image`/sharp works in standalone. **Portal phase** `Referrer-Policy: no-referrer` on portal routes (rule after catch-all; one owner per header between Nginx and Next). **T8.6** nonce CSP in `proxy.ts` with `frame-ancestors 'none'`. Upstream: `eslint-config-next` 16.5.1 plugins declare peer eslint ≤ 9 (eslint 10 installed) — watch for a fix. Consider `@vitest/coverage-v8` when coverage is first measured (needs approval).
+- Next: T0.4 Local compose (`compose.dev.yml` + DB roles init).
 
 ### 2026-12-13 — T0.2 Backend skeleton
 - Done: `apps/api` (uv, Python 3.14, `.python-version`); runtime deps exactly per `tech-stack.md` §1 (versions resolved match: FastAPI 0.168.0, Pydantic 2.14.4, SQLAlchemy 2.1.10, Celery 5.7.0, …) and dev group per §3 (pytest 9, testcontainers 4.15, …); `app/main.py` `create_app()` + module-level `app`, `GET /api/v1/healthz` → `{"status":"ok"}`; ruff (line 100, `E,F,I,B,S,UP,SIM,RUF,N,PL,DTZ`), mypy strict + pydantic plugin on `app/`, pytest `-q -ra --strict-markers --strict-config`, warnings as errors; multi-stage Dockerfile (digest-pinned `python:3.14-slim` + uv 0.13.13, `uv sync --frozen`, `UV_NO_BUILD=1`, no uv at runtime, uid 10001, code root-owned/read-only, `--no-server-header`), allow-list `.dockerignore`.
