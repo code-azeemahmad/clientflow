@@ -9,6 +9,7 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 - Monorepo skeleton, root `Makefile` (`make help`), `.gitignore`, `.editorconfig`, and Claude Code guardrail hooks with tests (T0.1).
 - Backend skeleton: FastAPI app factory with `GET /api/v1/healthz`, uv project, ruff/mypy/pytest config, hardened multi-stage API image (T0.2).
 - Frontend skeleton: Next.js 16.5 app with design tokens, Inter font, baseline security headers, Vitest + Testing Library, Playwright config (T0.3).
+- Local development stack (`make dev`): Postgres 18 with least-privilege roles, Valkey, Mailpit, hot-reloading API and web (T0.4).
 
 <!-- Template for each release:
 ## [0.1.0] - YYYY-MM-DD  (P1 Foundation)

@@ -33,6 +33,27 @@ COPY app/ ./app/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen
 
+# ---- dev: local compose only (compose.dev.yml `target: dev`) ---------------------------
+# Adds dev dependencies and uv; source is bind-mounted over /app/app and reloaded on change.
+FROM builder AS dev
+
+ENV UV_NO_DEV=0 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/app/.venv/bin:$PATH"
+
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen
+
+RUN groupadd --system --gid 10001 clientflow \
+    && useradd --system --uid 10001 --gid clientflow --no-create-home --shell /usr/sbin/nologin clientflow
+
+USER clientflow
+
+EXPOSE 8000
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "app"]
+
 # ---- runtime: no uv, no build tools, non-root ------------------------------------------
 FROM ${PYTHON_IMAGE} AS runtime
 

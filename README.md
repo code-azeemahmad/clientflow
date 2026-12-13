@@ -52,6 +52,7 @@ Next.js 16 · React 19 · TypeScript · Redux Toolkit / RTK Query · Tailwind CS
 Prerequisites: Docker, `uv`, `pnpm`, `make`, `jq` (used by Claude Code hooks).
 
 ```bash
+cp infra/compose/.env.example infra/compose/.env   # dev-only DB passwords (gitignored)
 cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env
 make dev       # api :8000, web :3000, mailpit :8025

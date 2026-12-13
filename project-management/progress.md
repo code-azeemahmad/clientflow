@@ -6,7 +6,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 - **Phase:** P0 — Setup (in progress)
 - **Current task:** —
-- **Next task:** T0.4
+- **Next task:** T0.5
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -45,6 +45,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-13 — T0.4 Local compose (dev stack + DB roles)
+- Done: `infra/compose/compose.dev.yml` (project `clientflow`): postgres 18, valkey 9, mailpit v1.35.1, api (Dockerfile `dev` target: dev deps, uvicorn `--reload`, `app/` mounted read-only, uid 10001, `cap_drop ALL`, no-new-privileges), web (`node:24-slim`, corepack pnpm, container-owned `node_modules`/`.next` volumes, drops to `node` via `runuser`, caps limited to CHOWN/SETUID/SETGID). All ports bind to 127.0.0.1 and are overridable with `*_HOST_PORT`. Secrets come from the gitignored `infra/compose/.env` (`.env.example` committed; compose fails with `:?` if a variable is missing; `make dev/down/migrate/seed-dev/psql` print the `cp` hint if the file is missing). `infra/scripts/create_db_roles.sql` (owner + app, NOBYPASSRLS, app has CONNECT only with no TEMPORARY, default privileges, EXECUTE revoked from PUBLIC) and `create_db_roles.dev.sql` (BYPASSRLS `clientflow_readonly` for the MCP server; refuses unless `CLIENTFLOW_ENV=dev`). Both read passwords via `\getenv`, reject unset or empty values, and suppress statement logging so a failing `CREATE ROLE` never logs a password.
+- Decisions: role script moved to `infra/scripts/` (`folder-structure.md`); `database.md` §4 points to it as the source of truth, and definer functions use `SET search_path = pg_catalog, public, pg_temp`.
+- Tests: live checks on a fresh volume covered role attributes, database ACL and default ACLs. Permission denied for app CREATE TABLE and for app TEMP; readonly rejects writes; a wrong password is rejected over the network. Guard paths: empty password, `CLIENTFLOW_ENV` unset or `prod`, and re-run with the probe password absent from the server log. api healthz, `/api/docs`, mailpit API and web `/` return 200; uvicorn hot reload works. `make check` is green. code-reviewer: no Must-fix. security-reviewer: no Critical/High; M1 (TEMPORARY), M3 (password logging), L1 (dev guard), L4 (web caps) and L6 (mailpit pin) fixed.
+- Follow-ups: **P1 decision needed (M2):** FORCE RLS applies to the table owner, so owner-owned SECURITY DEFINER functions see zero rows. Proposal: a NOLOGIN `clientflow_definer BYPASSRLS` role owning only the pre-tenant functions, plus a schema test allow-listing BYPASSRLS roles; also `NULLIF(current_setting('app.current_firm', true), '')::uuid` in policies. **T1.2** mount writable `alembic/` + `alembic.ini` into api for `make migrate`. **T1.5** reuse `create_db_roles.sql` in testcontainers (needs `psql` + env vars; not idempotent). **T0.6** CI: `cp .env.example`, `up -d --wait`, budget for the first `pnpm install`. **T1.x** TrustedHostMiddleware (DNS rebinding on loopback ports). **T8.1** prod: no published DB/Valkey ports, Docker secrets instead of env vars, owner DSN only on the migrate container, `pg_hba` reject network superuser, Valkey auth, digest-pinned images, `read_only` app containers, BYPASSRLS allow-list smoke check.
+- Next: T0.5 pre-commit hooks.
 
 ### 2026-12-13 — T0.3 Frontend skeleton
 - Done: environment — Node 24.24.0 LTS installed into `~/.local` (SHA-256 + Node release GPG signature verified; Node 20 backup at `~/.local/share/node-v20.18.0-backup.tar.gz`), corepack 0.37.0, pnpm 12.29.0. `apps/web` via create-next-app 16.5.1 (Next 16.5.1, React 19.3.1, Tailwind 4.3.3 via `@tailwindcss/turbopack`, TS strict); design tokens (`design.md` §2) in `globals.css`, Inter + JetBrains Mono via `next/font`; placeholder home page; `next.config.ts` standalone, `poweredByHeader: false`, baseline headers (CSP `TODO(T8.6)`); ESLint core-web-vitals + typescript-eslint strict; Prettier + Tailwind plugin (defaults); Vitest 5 + jsdom + Testing Library; Playwright config + smoke spec; `.node-version` 24, `engines`; `.gitignore` keeps `.env.example`; Makefile `typecheck-web` → `next typegen && tsc --noEmit`.

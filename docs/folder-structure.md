@@ -47,7 +47,7 @@ clientflow/
 │   │   ├── seed_assets/demo/                  # synthetic, watermarked sample files
 │   │   ├── alembic/ env.py versions/ helpers/rls.py helpers/functions.py
 │   │   ├── evals/ dataset/ labels.jsonl run_eval.py reports/
-│   │   ├── scripts/ export_openapi.py create_db_roles.sql make_synthetic_docs.py
+│   │   ├── scripts/ export_openapi.py make_synthetic_docs.py
 │   │   ├── tests/
 │   │   │   ├── conftest.py                    # testcontainers PG18 + Valkey, migrated DB, factories
 │   │   │   ├── factories.py
@@ -79,7 +79,8 @@ clientflow/
 │   ├── monitoring/ prometheus.yml alerts.yml grafana/provisioning/ grafana/dashboards/*.json
 │   ├── r2/ cors.json lifecycle.json README.md
 │   ├── oracle/ README.md cloud-init.yaml
-│   └── scripts/ provision_vm.sh deploy.sh backup_db.sh restore_db.sh restore_drill.sh
+│   └── scripts/ create_db_roles.sql create_db_roles.dev.sql (dev compose only)
+│                provision_vm.sh deploy.sh backup_db.sh restore_db.sh restore_drill.sh
 ├── docs/                          # engineering docs (this folder)
 │   ├── PRD.md requirements.md architecture.md tech-stack.md design.md database.md api.md
 │   ├── security.md ai-validation.md folder-structure.md coding-standards.md testing.md

@@ -1,0 +1,130 @@
+# Local development stack: `make dev` (needs infra/compose/.env, see .env.example).
+# web http://localhost:3000 · api http://localhost:8000/api/docs · mailpit http://localhost:8025
+# Ports bind to 127.0.0.1 only; host ports are overridable in .env (*_HOST_PORT) if another
+# project already uses them. Celery worker/beat services are added with the Celery app (P5);
+# clamav (`scan`) and monitoring profiles come with their phases.
+name: clientflow
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: clientflow
+      POSTGRES_USER: postgres
+      CLIENTFLOW_ENV: dev # lets 20_create_db_roles.dev.sql create the BYPASSRLS readonly role
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in infra/compose/.env (copy .env.example)}
+      CLIENTFLOW_OWNER_PASSWORD: ${CLIENTFLOW_OWNER_PASSWORD:?set in infra/compose/.env (copy .env.example)}
+      CLIENTFLOW_APP_PASSWORD: ${CLIENTFLOW_APP_PASSWORD:?set in infra/compose/.env (copy .env.example)}
+      CLIENTFLOW_READONLY_PASSWORD: ${CLIENTFLOW_READONLY_PASSWORD:?set in infra/compose/.env (copy .env.example)}
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
+    volumes:
+      # Postgres 18 images keep data under /var/lib/postgresql/18/docker (PGDATA).
+      - pgdata:/var/lib/postgresql
+      - ../scripts/create_db_roles.sql:/docker-entrypoint-initdb.d/10_create_db_roles.sql:ro
+      - ../scripts/create_db_roles.dev.sql:/docker-entrypoint-initdb.d/20_create_db_roles.dev.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d clientflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  valkey:
+    image: valkey/valkey:9
+    ports:
+      - "127.0.0.1:${VALKEY_HOST_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    ports:
+      - "127.0.0.1:${MAILPIT_HOST_PORT:-8025}:8025" # web UI + API (E2E reads mail here)
+      - "127.0.0.1:${MAILPIT_SMTP_HOST_PORT:-1025}:1025" # SMTP
+    # Healthcheck is built into the image (`/mailpit readyz`).
+
+  api:
+    build:
+      context: ../../apps/api
+      target: dev
+    environment:
+      APP_ENV: local
+      # Dev convenience: `make migrate` runs Alembic inside this container. In prod the owner
+      # DSN goes only to the one-off migrate container, never to api/worker/beat.
+      DATABASE_URL: postgresql+psycopg://clientflow_app:${CLIENTFLOW_APP_PASSWORD:?set in infra/compose/.env}@postgres:5432/clientflow
+      MIGRATIONS_DATABASE_URL: postgresql+psycopg://clientflow_owner:${CLIENTFLOW_OWNER_PASSWORD:?set in infra/compose/.env}@postgres:5432/clientflow
+      VALKEY_URL: redis://valkey:6379/0
+      EMAIL_BACKEND: smtp
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+    env_file:
+      - path: ../../apps/api/.env # optional per-developer overrides (apps/api/.env.example, T1.1)
+        required: false
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
+    volumes:
+      - ../../apps/api/app:/app/app:ro
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+      mailpit: { condition: service_started }
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/healthz', timeout=2)"
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+
+  web:
+    image: node:24-slim
+    working_dir: /app
+    # Starts as root only to hand the fresh named volumes to `node`, then drops privileges;
+    # everything else (install, dev server, writes to the bind mount) runs as node (uid 1000,
+    # which matches the usual first Linux/WSL user; files it creates in apps/web are yours).
+    # corepack runs the pnpm version pinned in package.json ("packageManager").
+    command: >-
+      sh -c "chown node:node /app/node_modules /app/.next
+      && exec runuser -u node -- sh -c 'corepack pnpm install --frozen-lockfile
+      && exec corepack pnpm dev --hostname 0.0.0.0 --port 3000'"
+    environment:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      NEXT_TELEMETRY_DISABLED: "1"
+      WATCHPACK_POLLING: "true" # reliable file watching on WSL2 bind mounts
+    # Only what chown + runuser need; runuser is not setuid, so no-new-privileges is fine.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:${WEB_HOST_PORT:-3000}:3000"
+    volumes:
+      - ../../apps/web:/app
+      # Container-owned installs/builds so they never mix with the host's node_modules/.next.
+      - web_node_modules:/app/node_modules
+      - web_next:/app/.next
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 600s # first `pnpm install` into the empty volume can be slow
+
+volumes:
+  pgdata:
+  web_node_modules:
+  web_next:

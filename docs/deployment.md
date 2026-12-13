@@ -16,14 +16,15 @@ No separate staging VM (free limits). Use a **pre-deploy smoke run** of the prod
 
 ```bash
 git clone … && cd clientflow
-cp apps/api/.env.example apps/api/.env && cp apps/web/.env.example apps/web/.env
+cp infra/compose/.env.example infra/compose/.env    # dev DB passwords + optional host ports; compose reads it
+cp apps/api/.env.example apps/api/.env && cp apps/web/.env.example apps/web/.env   # from T1.1 (optional overrides)
 make dev        # docker compose -f infra/compose/compose.dev.yml up --build
 make migrate    # alembic upgrade head (as clientflow_owner)
 make seed-dev   # optional: a dev firm with sample data
 # web http://localhost:3000 · api http://localhost:8000/api/docs · mailpit http://localhost:8025 · grafana http://localhost:3001
 ```
 
-`compose.dev.yml` services: `postgres`, `valkey`, `mailpit`, `api` (uvicorn --reload, source mounted), `worker`, `worker-ai`, `beat`, `web` (next dev), optional profile `scan` (clamav) and `monitoring` (prometheus, grafana). Default `SCANNER_BACKEND=fake` to save RAM locally.
+`compose.dev.yml` services: `postgres` (18; init runs `infra/scripts/create_db_roles.sql` and the dev-only `create_db_roles.dev.sql`, passwords from `infra/compose/.env`), `valkey`, `mailpit`, `api` (Dockerfile `dev` target, uvicorn --reload, `app/` mounted read-only), `web` (`node:24-slim`, `pnpm dev`, container-owned `node_modules`/`.next` volumes); `worker`, `worker-ai`, `beat` are added with the Celery app (P5); optional profile `scan` (clamav) and `monitoring` (prometheus, grafana). Ports bind to `127.0.0.1`; host ports are overridable via `*_HOST_PORT` in `infra/compose/.env`. Default `SCANNER_BACKEND=fake` to save RAM locally.
 
 ## 3. Configuration (env vars — full list in `.env.example`)
 

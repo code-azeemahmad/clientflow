@@ -21,20 +21,27 @@ help: ## List available targets
 
 # --- Local stack ----------------------------------------------------------
 
-dev: ## Start the local stack (web :3000, api :8000, mailpit :8025)
+COMPOSE_ENV := infra/compose/.env
+
+$(COMPOSE_ENV):
+	@echo "Missing $(COMPOSE_ENV). Create it once with:" >&2
+	@echo "  cp infra/compose/.env.example $(COMPOSE_ENV)" >&2
+	@exit 1
+
+dev: $(COMPOSE_ENV) ## Start the local stack (web :3000, api :8000, mailpit :8025)
 	$(COMPOSE) up --build
 
-down: ## Stop the local stack
+down: $(COMPOSE_ENV) ## Stop the local stack
 	$(COMPOSE) down
 
-migrate: ## Apply Alembic migrations (owner role, via MIGRATIONS_DATABASE_URL)
+migrate: $(COMPOSE_ENV) ## Apply Alembic migrations (owner role, via MIGRATIONS_DATABASE_URL)
 	$(COMPOSE) exec api alembic upgrade head
 
 # TODO(T3.2): confirm the seed entry point once app/seed exists.
-seed-dev: ## Seed a dev firm with sample data
+seed-dev: $(COMPOSE_ENV) ## Seed a dev firm with sample data
 	$(COMPOSE) exec api python -m app.seed.dev
 
-psql: ## Open psql in the dev database (PSQL_USER=clientflow_owner by default)
+psql: $(COMPOSE_ENV) ## Open psql in the dev database (PSQL_USER=clientflow_owner by default)
 	$(COMPOSE) exec postgres psql -U $(PSQL_USER) -d $(DB_NAME)
 
 # --- Tests ----------------------------------------------------------------
