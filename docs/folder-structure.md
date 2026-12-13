@@ -79,7 +79,7 @@ clientflow/
 │   ├── monitoring/ prometheus.yml alerts.yml grafana/provisioning/ grafana/dashboards/*.json
 │   ├── r2/ cors.json lifecycle.json README.md
 │   ├── oracle/ README.md cloud-init.yaml
-│   └── scripts/ create_db_roles.sql create_db_roles.dev.sql (dev compose only)
+│   └── scripts/ create_db_roles.sql create_db_roles.dev.sql (dev compose only) check_forbidden_files.sh (CI)
 │                provision_vm.sh deploy.sh backup_db.sh restore_db.sh restore_drill.sh
 ├── docs/                          # engineering docs (this folder)
 │   ├── PRD.md requirements.md architecture.md tech-stack.md design.md database.md api.md

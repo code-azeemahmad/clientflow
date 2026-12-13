@@ -106,6 +106,12 @@ ai-eval.yml (manual): run evals with GEMINI_API_KEY secret, upload report artifa
 
 Build arm64 natively on GitHub's Arm Linux runners (`runs-on: ubuntu-24.04-arm`, available for public repos — verify) to avoid slow QEMU emulation.
 
+**`ci.yml` today (T0.6):** jobs `api`, `web`, `security` run on every PR, push to `main` and weekly (new advisories). They call the same Makefile targets as `make check`. `security` runs gitleaks (full history + tree, with a config written by the workflow; in-repo `.gitleaks.toml`, `.gitleaksignore` and `gitleaks:allow` are ignored so a PR cannot disable its own scan), `infra/scripts/check_forbidden_files.sh` (CI copy of the pre-commit file guards), pip-audit (runtime + dev deps, `--strict`) and `pnpm audit --audit-level high`. Actions are pinned by SHA; gitleaks is a checksum-verified binary; pnpm is the hash-pinned `packageManager` version. The other jobs above arrive with their phases (migrations/OpenAPI P1, e2e P4, images P8).
+
+**Audit findings without a fix:** don't weaken the gate. Add the advisory ID to the job (`pip-audit --ignore-vuln <ID>` / `pnpm.auditConfig.ignoreGhsas` in `apps/web/package.json`) with a comment naming the reason and a review date, and note it in `progress.md`.
+
+**GitHub settings (owner, once):** ruleset on `main` (PR required, required checks `api`/`web`/`security` from GitHub Actions, up to date before merge, no force push or deletion, no bypass); Actions → workflow permissions "read", no PR creation by Actions, approval required for fork PR workflows, only selected actions and SHA pinning required; secret scanning + push protection, Dependabot alerts, private vulnerability reporting.
+
 ## 7. Backups and recovery
 
 - `infra/scripts/backup_db.sh` (cron 02:30 UTC): `pg_dump -Fc` → `age -r $BACKUP_AGE_RECIPIENT` → upload to `clientflow-backups/YYYY/MM/DD.dump.age`; writes heartbeat metric; R2 lifecycle keeps 14 days.

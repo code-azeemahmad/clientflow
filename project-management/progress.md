@@ -5,7 +5,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P0 — Setup (in progress)
-- **Current task:** —
+- **Current task:** T0.6 (waiting on first GitHub run)
 - **Next task:** T0.6
 - **Blockers:** none
 - **Live URL:** not deployed yet
@@ -45,6 +45,12 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-14 — T0.6 CI workflow (in progress: not yet run on GitHub)
+- Done: `.github/workflows/ci.yml`. Jobs `api` (make lint-api/typecheck-api/test, uv 0.13.13 with lockfile + Python cache), `web` (corepack pnpm pinned with sha512 in `packageManager`, `COREPACK_DEFAULT_TO_LATEST=0`, version asserted, pnpm store cache, `--frozen-lockfile`, make lint-web/typecheck-web/test-web, `next build`) and `security` (gitleaks v8.30.1 checksum-verified binary: `git` full history + `dir`, with a workflow-written config, an empty ignore path and `--ignore-gitleaks-allow`; `infra/scripts/check_forbidden_files.sh`; pip-audit 2.10.1 on runtime + dev deps with `--exclude-newer`; `pnpm audit --audit-level high`). Triggers: PR, push to main, weekly, manual. `contents: read`, no persisted credentials, actions pinned by SHA, PR runs cancel superseded ones. Docs: `deployment.md` §6 (what runs now, audit triage, owner GitHub settings), `folder-structure.md`.
+- Decisions: no PR-diff guard for `gitleaks:allow` (made redundant by the flags, and it would trip on docs that mention it); `.next/` matches from `gitleaks dir` are local build output only, since the CI job builds nothing. Version couplings (uv with the Dockerfile, gitleaks with pre-commit) are kept in step by comments for now.
+- Tests: actionlint 1.7.12 (+shellcheck) clean; locally gitleaks git/dir clean on a fresh clone, pip-audit (all deps) clean, pnpm audit high clean; forbidden-files probes (`.env.local`, add-then-delete `.pem`, 600 KB file, conflict marker) all fail, `.env.example` allowed; `make check`, `next build` and pre-commit green. code-reviewer: Must-fix (unpinned pnpm from repo root) fixed, should-fix items applied. security-reviewer: H-1 (PR could disable its own scan), M-1, M-2, M-3, L-1, L-2 and L-3 fixed.
+- Pending: push to GitHub and get green on `main`; owner applies the GitHub settings in `deployment.md` §6. A one-time check: a PR with a fake `ghp_` token must fail `security`. Later: Dependabot/Renovate for actions, uv, npm, docker and pre-commit (ask first); CODEOWNERS for `.github/`; Node 25+ drops corepack (revisit when bumping `.node-version`); `.next/cache` caching; a `build-web` Make target.
 
 ### 2026-12-14 — T0.5 pre-commit hooks
 - Done: `.pre-commit-config.yaml` (`make hooks` = `pre-commit install`). External repos are pinned by SHA: pre-commit-hooks v6.0.0 (end-of-file-fixer, check-merge-conflict, detect-private-key, check-added-large-files 500 KB) and gitleaks v8.30.1 (official golang hook; v8.30.1 pinned by hand because autoupdate picks v8.30.0). Local `system` hooks run the locked tools: ruff check/format via `uv run --project apps/api --locked`; mypy via `make typecheck-api` (only on `app/`, `pyproject.toml`, `uv.lock`; serial); prettier `--write` and eslint run from `apps/web` with the path prefix stripped. `language: fail` hooks block `.env*` (except `.env.example`), keys (`pem/key/p12/pfx`) and `apps/api/evals/dataset/private/`. Generated files are excluded. Makefile `lint-api`/`typecheck-api`/`test` now use `uv run --locked`, matching the hooks. README/deployment setup mention `make hooks` and the re-stage-after-format flow.

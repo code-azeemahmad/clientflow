@@ -1,0 +1,159 @@
+# CI gate for every PR and push to main (docs/deployment.md §6). Job names (api, web, security)
+# are the required status checks on main, so keep them stable.
+# Jobs reuse the Makefile targets so CI, `make check` and the pre-commit hooks run the same
+# commands. Later tasks add: migration up/down + OpenAPI drift (P1), e2e (P4), images + Trivy (P8).
+# Actions are pinned by commit SHA (comment = release tag); bump them deliberately.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * 1" # weekly: new advisories / leaked-secret rules surface without a push
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  UV_VERSION: "0.13.13" # keep in step with apps/api/Dockerfile
+  GITLEAKS_VERSION: "8.30.1" # keep in step with .pre-commit-config.yaml
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb # linux_x64
+  PIP_AUDIT_VERSION: "2.10.1"
+  # Resolve pip-audit's own dependencies as of this date (bump with PIP_AUDIT_VERSION).
+  PIP_AUDIT_EXCLUDE_NEWER: "2026-12-14T00:00:00Z"
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+  COREPACK_DEFAULT_TO_LATEST: "0" # never fall back to an unpinned "latest" pnpm
+  NEXT_TELEMETRY_DISABLED: "1"
+  FORCE_COLOR: "1"
+
+jobs:
+  api:
+    name: api
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: apps/api/uv.lock
+          cache-python: true # Python 3.14 itself, from apps/api/.python-version
+      # --locked everywhere: a uv.lock out of step with pyproject.toml fails the job.
+      - name: Lint (ruff check + format --check)
+        run: make lint-api
+      - name: Type check (mypy strict)
+        run: make typecheck-api
+      - name: Tests (pytest; testcontainers use the runner's Docker)
+        run: make test
+
+  web:
+    name: web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: apps/web/.node-version
+          package-manager-cache: false # pnpm store is cached below
+      # Install the pinned pnpm as corepack's global default: Make targets run
+      # `pnpm --dir apps/web` from the repo root, where no package.json pins a version.
+      - name: Enable pnpm (version from apps/web/package.json "packageManager")
+        run: |
+          package_manager="$(jq -r .packageManager apps/web/package.json)" # pnpm@X+sha512.…
+          corepack enable
+          corepack install -g "$package_manager"
+          test "pnpm@$(pnpm --version)" = "${package_manager%%+*}"
+      - name: Locate pnpm store
+        id: pnpm-store
+        working-directory: apps/web
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ hashFiles('apps/web/pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - name: Install
+        working-directory: apps/web
+        run: pnpm install --frozen-lockfile
+      - name: Lint (eslint + prettier --check)
+        run: make lint-web
+      - name: Type check (next typegen + tsc)
+        run: make typecheck-web
+      - name: Unit tests (vitest)
+        run: make test-web
+      - name: Build (next build)
+        working-directory: apps/web
+        run: pnpm build
+
+  security:
+    name: security
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # gitleaks scans the full history, not just this commit
+          persist-credentials: false
+      - name: Install gitleaks (checksum-verified release binary)
+        run: |
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$tarball" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${tarball}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      # Redacted; any finding fails the job. Local hooks can be skipped (--no-verify), this
+      # cannot. The config lives outside the checkout and inline/file allowlists are ignored,
+      # so a PR cannot switch off its own scan. A real false positive needs a change here.
+      - name: Secret scan (gitleaks, full history + current tree)
+        run: |
+          printf '[extend]\nuseDefault = true\n' > "$RUNNER_TEMP/gitleaks.toml"
+          mkdir -p "$RUNNER_TEMP/no-gitleaksignore"
+          flags=(--config "$RUNNER_TEMP/gitleaks.toml" --ignore-gitleaks-allow
+                 --gitleaks-ignore-path "$RUNNER_TEMP/no-gitleaksignore"
+                 --redact --verbose --exit-code 1)
+          gitleaks git "${flags[@]}" .
+          gitleaks dir "${flags[@]}" .  # also catches content added in merge commits
+      # Mirrors the pre-commit file guards (.env files, keys, private eval data, >500 KB,
+      # conflict markers); on PRs also checks files added and removed again within the PR.
+      - name: Forbidden files
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: infra/scripts/check_forbidden_files.sh ${BASE_REF:+"origin/$BASE_REF"}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false # only uv export + uvx here; the api job owns the cache
+      # Runtime + dev deps (dev tools run in CI). --strict also fails if a package can't be audited.
+      - name: Python dependency audit (pip-audit, from uv.lock)
+        working-directory: apps/api
+        run: |
+          uv export --locked --no-emit-project --format requirements-txt \
+            -o "$RUNNER_TEMP/requirements.txt"
+          uvx --exclude-newer "$PIP_AUDIT_EXCLUDE_NEWER" "pip-audit==${PIP_AUDIT_VERSION}" \
+            --strict --disable-pip -r "$RUNNER_TEMP/requirements.txt"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: apps/web/.node-version
+          package-manager-cache: false
+      # Gate on high/critical (prod + dev deps: dev tools run in CI). A finding with no fix
+      # yet is triaged in docs/deployment.md §6 rather than silently ignored.
+      - name: JS dependency audit (pnpm audit, from pnpm-lock.yaml)
+        working-directory: apps/web
+        run: corepack enable && pnpm audit --audit-level high
