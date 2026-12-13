@@ -1,0 +1,57 @@
+# --- Secrets (never commit) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+.envrc
+id_rsa*
+id_ed25519*
+credentials.json
+service-account*.json
+*.sqlite
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# --- Node / Next.js ---
+node_modules/
+.next/
+/apps/web/out/
+.pnpm-store/
+*.tsbuildinfo
+next-env.d.ts
+npm-debug.log*
+pnpm-debug.log*
+*.log
+
+# --- Test output ---
+coverage/
+playwright-report/
+test-results/
+blob-report/
+
+# --- AI eval: private / real documents never leave the machine ---
+apps/api/evals/dataset/private/
+
+# --- Claude Code local overrides ---
+.claude/settings.local.json
+
+# --- OS / editors ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp

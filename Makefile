@@ -1,0 +1,76 @@
+# ClientFlow task runner. Run `make` or `make help` to list targets.
+# Backend: apps/api (uv). Frontend: apps/web (pnpm). Local stack: infra/compose/compose.dev.yml.
+
+SHELL := bash
+.SHELLFLAGS := -eu -o pipefail -c
+.DEFAULT_GOAL := help
+
+API_DIR   := apps/api
+WEB_DIR   := apps/web
+COMPOSE   := docker compose -f infra/compose/compose.dev.yml
+PNPM_WEB  := pnpm --dir $(WEB_DIR)
+PSQL_USER := clientflow_owner
+DB_NAME   := clientflow
+
+.PHONY: help dev down migrate seed-dev psql test test-web e2e lint lint-api lint-web \
+	typecheck typecheck-api typecheck-web check openapi
+
+help: ## List available targets
+	@awk 'BEGIN {FS = ":.*## "; printf "Usage: make <target>\n\nTargets:\n"} \
+		/^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+# --- Local stack ----------------------------------------------------------
+
+dev: ## Start the local stack (web :3000, api :8000, mailpit :8025)
+	$(COMPOSE) up --build
+
+down: ## Stop the local stack
+	$(COMPOSE) down
+
+migrate: ## Apply Alembic migrations (owner role, via MIGRATIONS_DATABASE_URL)
+	$(COMPOSE) exec api uv run alembic upgrade head
+
+# TODO(T3.2): confirm the seed entry point once app/seed exists.
+seed-dev: ## Seed a dev firm with sample data
+	$(COMPOSE) exec api uv run python -m app.seed.dev
+
+psql: ## Open psql in the dev database (PSQL_USER=clientflow_owner by default)
+	$(COMPOSE) exec postgres psql -U $(PSQL_USER) -d $(DB_NAME)
+
+# --- Tests ----------------------------------------------------------------
+
+test: ## Backend tests (pytest + testcontainers; Docker must be running)
+	cd $(API_DIR) && uv run pytest
+
+test-web: ## Frontend unit tests (vitest)
+	$(PNPM_WEB) test
+
+e2e: ## Playwright E2E against the local stack (run `make dev` first)
+	$(PNPM_WEB) exec playwright test
+
+# --- Quality --------------------------------------------------------------
+
+lint: lint-api lint-web ## Lint + format check (ruff, eslint, prettier)
+
+lint-api:
+	cd $(API_DIR) && uv run ruff check . && uv run ruff format --check .
+
+lint-web:
+	$(PNPM_WEB) lint && $(PNPM_WEB) exec prettier --check .
+
+typecheck: typecheck-api typecheck-web ## Type check (mypy strict, tsc)
+
+typecheck-api:
+	cd $(API_DIR) && uv run mypy app
+
+typecheck-web:
+	$(PNPM_WEB) exec tsc --noEmit
+
+check: lint typecheck test test-web ## Everything except e2e (run before every PR)
+
+# --- Contract -------------------------------------------------------------
+
+# TODO(T1.9): wire export script and RTK Query codegen config when they exist.
+openapi: ## Export contracts/openapi.json and regenerate the RTK Query client
+	cd $(API_DIR) && uv run python scripts/export_openapi.py
+	$(PNPM_WEB) exec rtk-query-codegen-openapi openapi-config.ts

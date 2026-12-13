@@ -1,0 +1,78 @@
+# Tasks
+
+Status: `todo` · `doing` · `done` · `blocked`. Only **one** task is `doing` at a time. Steps for each ID are in `docs/implementation-plan.md`. When you finish a task: set `done`, add the date, and log it in `progress.md`.
+
+| ID | Task | Phase | Status | Done on | Notes |
+|---|---|---|---|---|---|
+| T0.1 | Monorepo skeleton, Makefile | P0 | done | 2026-12-13 | Also wrote the 4 Claude hooks (+ tests) that settings.json referenced |
+| T0.2 | Backend skeleton (uv, FastAPI, ruff, mypy, pytest, Dockerfile) | P0 | todo | | |
+| T0.3 | Frontend skeleton (Next 16, TS strict, Tailwind 4, Vitest, Playwright); verify `proxy.ts` | P0 | todo | | |
+| T0.4 | `compose.dev.yml` + DB roles init | P0 | todo | | |
+| T0.5 | pre-commit hooks | P0 | todo | | |
+| T0.6 | CI workflow | P0 | todo | | |
+| T0.7 | Cloud accounts: domain → Cloudflare, Oracle A1 VM, R2/Resend/Gemini/Paddle/Sentry signups | P0 | todo | | Start in week 1 (capacity) |
+| T1.1 | Settings (`config.py`, `.env.example`) | P1 | todo | | |
+| T1.2 | DB layer, `tenant_session`, Alembic, RLS helper | P1 | todo | | |
+| T1.3 | RFC 9457 errors, structlog, request id | P1 | todo | | |
+| T1.4 | Migration 0001 (identity, firms, audit) + definer functions | P1 | todo | | |
+| T1.5 | Test harness + RLS schema test | P1 | todo | | |
+| T1.6 | `/readyz`, `/metrics` | P1 | todo | | |
+| T1.7 | Rate limiting + cache (Valkey) | P1 | todo | | |
+| T1.8 | Audit service | P1 | todo | | |
+| T1.9 | OpenAPI export + RTK Query codegen + drift check | P1 | todo | | |
+| T2.1 | Security primitives (argon2, tokens, TOTP, Fernet, QR) | P2 | todo | | |
+| T2.2 | Celery app + auth emails (Mailpit/Resend) | P2 | todo | | |
+| T2.3 | Signup + email verification | P2 | todo | | |
+| T2.4 | Login, sessions, CSRF, logout, me | P2 | todo | | |
+| T2.5 | TOTP MFA + recovery + authz matrix scaffold | P2 | todo | | |
+| T2.6 | Password reset, invites, members, firm settings | P2 | todo | | |
+| T2.7 | Web auth pages, route guard, staff shell, settings | P2 | todo | | |
+| T3.1 | Migration 0002 (clients, templates, requests, items, notifications) | P3 | todo | | |
+| T3.2 | Seeds (doc types, system templates) + provision firm | P3 | todo | | |
+| T3.3 | Clients API | P3 | todo | | |
+| T3.4 | Templates API | P3 | todo | | |
+| T3.5 | Requests API + status machine + plan limits | P3 | todo | | |
+| T3.6 | Items API + review actions | P3 | todo | | |
+| T3.7 | Dashboard summary + cache | P3 | todo | | |
+| T3.8 | Web: dashboard, clients, templates, request wizard/detail | P3 | todo | | |
+| T3.9 | Cross-tenant test matrix | P3 | todo | | |
+| T4.1 | Migration 0003 (portal links/sessions, uploads) | P4 | todo | | |
+| T4.2 | Storage adapter (R2) + CORS + Content-Length experiment | P4 | todo | | |
+| T4.3 | Send/rotate/preview portal links | P4 | todo | | |
+| T4.4 | Portal session + portal request API | P4 | todo | | |
+| T4.5 | Presign/complete/delete uploads | P4 | todo | | |
+| T4.6 | ClamAV scanner + scan task + expire_pending | P4 | todo | | |
+| T4.7 | Staff download/move/delete | P4 | todo | | |
+| T4.8 | Notifications | P4 | todo | | |
+| T4.9 | Web: portal + upload widget + staff review UI + bell | P4 | todo | | |
+| T5.1 | Email outbox + send task + Resend adapter | P5 | todo | | |
+| T5.2 | Request initial / rejected / complete emails | P5 | todo | | |
+| T5.3 | Reminder engine + manual nudge | P5 | todo | | |
+| T5.4 | Recurrence | P5 | todo | | |
+| T5.5 | Outbox API + page | P5 | todo | | |
+| T5.6 | Web reminder settings + email timeline; E2E loops | P5 | todo | | |
+| T6.1 | Migration 0005 (classifications) | P6 | todo | | |
+| T6.2 | LLM adapters (fake, Gemini, optional Anthropic) | P6 | todo | | |
+| T6.3 | Validation pipeline + checks + task | P6 | todo | | |
+| T6.4 | Review queue + revalidate + portal warnings API | P6 | todo | | |
+| T6.5 | Web: AI chips, review page, portal warnings | P6 | todo | | |
+| T6.6 | Synthetic dataset + eval script + report | P6 | todo | | |
+| T7.1 | Completion reports (CSV/HTML) | P7 | todo | | |
+| T7.2 | Audit log API + page | P7 | todo | | |
+| T7.3 | Billing: Paddle sandbox + webhooks + plan limits | P7 | todo | | |
+| T7.4 | Retention purge | P7 | todo | | |
+| T7.5 | Demo mode | P7 | todo | | |
+| T7.6 | Landing + security page | P7 | todo | | |
+| T8.1 | Prod Dockerfiles, compose.prod, Nginx | P8 | todo | | |
+| T8.2 | Provision VM + external services | P8 | todo | | |
+| T8.3 | Image + deploy workflows; first deploy | P8 | todo | | |
+| T8.4 | Backups + restore drill | P8 | todo | | |
+| T8.5 | Monitoring + alerts | P8 | todo | | |
+| T8.6 | Security pass | P8 | todo | | |
+| T8.7 | Runbooks | P8 | todo | | |
+| T8.8 | Performance smoke | P8 | todo | | |
+| T8.9 | Portfolio polish + v1.0.0 | P8 | todo | | |
+
+## Backlog (Version 1 — not before v1.0.0)
+
+ZIP export · staff upload on behalf · email bounce webhooks · daily digest · CSV client import · firm branding · PDF report · item comments · HEIC conversion · billing reconcile · k3s variant
