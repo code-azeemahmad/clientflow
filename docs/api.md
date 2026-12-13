@@ -4,7 +4,9 @@ The **generated** OpenAPI document (`contracts/openapi.json`) is the machine con
 
 ## 1. Conventions
 
-- Base path: `/api/v1`. JSON only. `snake_case` fields. UUID ids. ISO 8601 UTC timestamps; dates `YYYY-MM-DD`.
+- Base path: `/api/v1`. JSON only. Interactive docs at `/api/docs`, schema at `/api/openapi.json` — local/test only; disabled when `APP_ENV=production` (T1.1). The public contract is the committed `contracts/openapi.json`.
+- OpenAPI `operationId` = the route function name (e.g. `healthz`), so generated RTK Query hooks get clean names; keep route function names unique and descriptive.
+- `snake_case` fields. UUID ids. ISO 8601 UTC timestamps; dates `YYYY-MM-DD`.
 - Lists: cursor pagination `?limit=50&cursor=…` (max 100) → `{ "items": [...], "next_cursor": "…" | null }`.
 - Mutations require header `X-CSRF-Token` equal to cookie `cf_csrf` (set on login / portal session / first GET of `/auth/csrf`).
 - Request bodies ≤ 1 MB (Nginx + FastAPI). Files never go through the API.
@@ -149,7 +151,7 @@ Portal `state` values shown to clients: `uploading`, `checking` (scanning or val
 | Method | Route | Auth | Purpose |
 |---|---|---|---|
 | POST | `/webhooks/paddle` | W (`Paddle-Signature`, verify header name in Paddle docs) | Store raw event (idempotent), process in task, `200` fast |
-| GET | `/healthz` | P | Liveness |
+| GET | `/healthz` | P | Liveness → `200 {"status": "ok"}`; checks no dependencies |
 | GET | `/readyz` | I | DB + Valkey ping |
 | GET | `/metrics` | I (Nginx denies public) | Prometheus exposition |
 

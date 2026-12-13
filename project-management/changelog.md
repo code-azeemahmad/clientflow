@@ -7,6 +7,7 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 ### Added
 - Project documentation set (PRD, requirements, architecture, tech stack, design, database, API, security, AI validation, testing, deployment, roadmap, implementation plan, decisions) and Claude Code configuration (`CLAUDE.md`, `.claude/`, `.mcp.json`).
 - Monorepo skeleton, root `Makefile` (`make help`), `.gitignore`, `.editorconfig`, and Claude Code guardrail hooks with tests (T0.1).
+- Backend skeleton: FastAPI app factory with `GET /api/v1/healthz`, uv project, ruff/mypy/pytest config, hardened multi-stage API image (T0.2).
 
 <!-- Template for each release:
 ## [0.1.0] - YYYY-MM-DD  (P1 Foundation)

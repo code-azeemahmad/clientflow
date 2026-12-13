@@ -14,7 +14,7 @@ Enforced by tools wherever possible (`make lint`, `make typecheck`, pre-commit, 
 
 | Rule | Detail |
 |---|---|
-| Style | ruff format (line length 100); ruff lint rules `E,F,I,B,S,UP,SIM,RUF,N,PL` (tuned in `pyproject.toml`) |
+| Style | ruff format (line length 100); ruff lint rules `E,F,I,B,S,UP,SIM,RUF,N,PL,DTZ` (`DTZ` enforces tz-aware datetimes) (tuned in `pyproject.toml`) |
 | Types | Full type hints; mypy `--strict` on `app/` |
 | Layers | `router` → `service` → `models`/`integrations`. Routers never touch the ORM; services never import FastAPI |
 | Sessions | `with tenant_session(firm_id) as db:` — never create `Session()` directly |

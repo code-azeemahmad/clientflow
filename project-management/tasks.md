@@ -5,7 +5,7 @@ Status: `todo` · `doing` · `done` · `blocked`. Only **one** task is `doing` a
 | ID | Task | Phase | Status | Done on | Notes |
 |---|---|---|---|---|---|
 | T0.1 | Monorepo skeleton, Makefile | P0 | done | 2026-12-13 | Also wrote the 4 Claude hooks (+ tests) that settings.json referenced |
-| T0.2 | Backend skeleton (uv, FastAPI, ruff, mypy, pytest, Dockerfile) | P0 | todo | | |
+| T0.2 | Backend skeleton (uv, FastAPI, ruff, mypy, pytest, Dockerfile) | P0 | done | 2026-12-13 | |
 | T0.3 | Frontend skeleton (Next 16, TS strict, Tailwind 4, Vitest, Playwright); verify `proxy.ts` | P0 | todo | | |
 | T0.4 | `compose.dev.yml` + DB roles init | P0 | todo | | |
 | T0.5 | pre-commit hooks | P0 | todo | | |

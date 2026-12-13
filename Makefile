@@ -28,11 +28,11 @@ down: ## Stop the local stack
 	$(COMPOSE) down
 
 migrate: ## Apply Alembic migrations (owner role, via MIGRATIONS_DATABASE_URL)
-	$(COMPOSE) exec api uv run alembic upgrade head
+	$(COMPOSE) exec api alembic upgrade head
 
 # TODO(T3.2): confirm the seed entry point once app/seed exists.
 seed-dev: ## Seed a dev firm with sample data
-	$(COMPOSE) exec api uv run python -m app.seed.dev
+	$(COMPOSE) exec api python -m app.seed.dev
 
 psql: ## Open psql in the dev database (PSQL_USER=clientflow_owner by default)
 	$(COMPOSE) exec postgres psql -U $(PSQL_USER) -d $(DB_NAME)

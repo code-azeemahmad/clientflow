@@ -1,0 +1,79 @@
+[project]
+name = "clientflow-api"
+version = "0.1.0"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "alembic~=1.20.0",
+    "argon2-cffi>=25.1.0",
+    "boto3>=1.44.23",
+    "celery~=5.7.0",
+    "cryptography>=51.0.1",
+    "fastapi~=0.168.0",
+    "filetype>=1.2.0",
+    "google-genai>=3.9.0",
+    "jinja2>=3.1.6",
+    "prometheus-client>=0.26.0",
+    "psycopg[binary]~=3.3.0",
+    "pydantic~=2.14.0",
+    "pydantic-settings~=2.14.0",
+    "pyotp>=2.12.5",
+    "pypdf>=7.3.1",
+    "rapidfuzz>=3.14.7",
+    "redis>=8.2.0",
+    "segno>=1.6.6",
+    "sentry-sdk>=3.1.0",
+    "sqlalchemy~=2.1.0",
+    "structlog>=26.1.0",
+    "uvicorn~=0.56.0",
+]
+
+[dependency-groups]
+dev = [
+    "factory-boy>=3.3.3",
+    "freezegun>=1.5.5",
+    "httpx>=0.29.0",
+    "moto>=5.2.7",
+    "mypy>=2.4.1",
+    "pytest~=9.0",
+    "reportlab>=5.1.3",
+    "ruff>=0.17.7",
+    "testcontainers~=4.0",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "S", "UP", "SIM", "RUF", "N", "PL", "DTZ"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests: plain asserts and literal expected values (status codes) are the point.
+"tests/**" = ["S101", "PLR2004"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI dependency markers are evaluated once by design.
+extend-immutable-calls = [
+    "fastapi.Depends", "fastapi.Query", "fastapi.Path", "fastapi.Header",
+    "fastapi.Cookie", "fastapi.Body", "fastapi.Form", "fastapi.Security",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+files = ["app"]
+plugins = ["pydantic.mypy"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+[tool.pytest.ini_options]
+addopts = "-q -ra --strict-markers --strict-config"
+filterwarnings = ["error"]
+testpaths = ["tests"]
+pythonpath = ["."]
