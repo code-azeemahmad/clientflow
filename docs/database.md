@@ -1,0 +1,301 @@
+# ClientFlow — Database
+
+PostgreSQL 18. Migrations with Alembic (`apps/api/alembic/`). **Every schema change goes through a reviewed migration; never edit an applied migration.**
+
+## 1. Conventions
+
+- Primary keys: `uuid DEFAULT gen_random_uuid()` (except `audit_events`: `bigint GENERATED ALWAYS AS IDENTITY`).
+- Timestamps: `timestamptz` in UTC; firm timezone applied only in reminders, digests and UI.
+- Enumerations: `text` + `CHECK (... IN (...))`, not Postgres enum types (easier to change).
+- Tenant tables: `firm_id uuid NOT NULL REFERENCES firms(id) ON DELETE CASCADE`, **RLS enabled + forced**, composite indexes start with `firm_id`.
+- Secrets: tokens stored as SHA-256 (`bytea`); TOTP secrets encrypted with `FIELD_ENCRYPTION_KEY` (Fernet) before storage; never raw.
+- Plan limits live in code (`app/core/plans.py`), not in tables.
+- Extensions: `citext` (emails), `pg_trgm` (client search), `pgcrypto` not needed (`gen_random_uuid()` is core).
+- Naming: tables plural snake_case; FKs `<entity>_id`; indexes `ix_<table>_<cols>`; constraints `ck_/uq_/fk_` prefixes (set via SQLAlchemy `naming_convention`).
+
+## 2. Entity relationships
+
+```text
+firms 1─* memberships *─1 users 1─* sessions
+users 1─* auth_tokens, mfa_recovery_codes
+firms 1─* clients 1─* document_requests 1─* request_items 1─* uploads 1─* classifications
+firms 1─* checklist_templates 1─* template_items
+request_series 1─* document_requests
+document_requests 1─* portal_links 1─* portal_sessions
+document_requests 1─* email_messages
+firms 1─1 subscriptions   firms 1─* notifications   firms 1─* audit_events
+webhook_events (global, idempotency)
+```
+
+## 3. Tables
+
+### 3.1 Global (no RLS)
+
+```sql
+users(
+  id uuid PK, email citext NOT NULL UNIQUE,
+  password_hash text,                                   -- argon2id; NULL for demo users
+  full_name text NOT NULL CHECK (length(full_name) <= 120),
+  is_demo bool NOT NULL DEFAULT false,
+  email_verified_at timestamptz, mfa_secret_enc bytea, mfa_enabled_at timestamptz,
+  failed_login_count int NOT NULL DEFAULT 0, locked_until timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(), last_login_at timestamptz)
+
+sessions(
+  id uuid PK, user_id uuid NOT NULL → users ON DELETE CASCADE,
+  firm_id uuid NOT NULL → firms ON DELETE CASCADE,
+  token_hash bytea NOT NULL UNIQUE, mfa_verified bool NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(), last_seen_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL, revoked_at timestamptz, ip inet, user_agent text)
+  INDEX ix_sessions_user_id (user_id), INDEX ix_sessions_expires_at (expires_at)
+
+auth_tokens(                                            -- verify_email | reset_password | invite
+  id uuid PK, purpose text NOT NULL CHECK (purpose IN ('verify_email','reset_password','invite')),
+  user_id uuid → users ON DELETE CASCADE, firm_id uuid → firms ON DELETE CASCADE,
+  email citext, role text CHECK (role IN ('owner','staff')),
+  token_hash bytea NOT NULL UNIQUE, expires_at timestamptz NOT NULL, used_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now())
+
+mfa_recovery_codes(
+  id uuid PK, user_id uuid NOT NULL → users ON DELETE CASCADE,
+  code_hash bytea NOT NULL, used_at timestamptz)  INDEX (user_id)
+
+webhook_events(                                         -- Paddle (MVP), email provider (V1)
+  id uuid PK, provider text NOT NULL, event_id text NOT NULL, event_type text NOT NULL,
+  payload jsonb NOT NULL, received_at timestamptz NOT NULL DEFAULT now(),
+  processed_at timestamptz, error text, UNIQUE (provider, event_id))
+```
+
+> `sessions` carries `firm_id` but is resolved **before** the tenant is known, so it is accessed through `resolve_session(hash)` and is not RLS-protected. It is listed in the RLS-exemption allow-list in the schema test.
+
+### 3.2 Tenant root
+
+```sql
+firms(
+  id uuid PK, name text NOT NULL CHECK (length(name) BETWEEN 1 AND 120), slug text NOT NULL UNIQUE,
+  country char(2) NOT NULL DEFAULT 'GB', timezone text NOT NULL DEFAULT 'Europe/London',
+  ai_enabled bool NOT NULL DEFAULT true, ai_auto_accept bool NOT NULL DEFAULT false,
+  ai_confidence_threshold numeric(3,2) NOT NULL DEFAULT 0.90 CHECK (ai_confidence_threshold BETWEEN 0.50 AND 0.99),
+  retention_months smallint NOT NULL DEFAULT 12 CHECK (retention_months BETWEEN 3 AND 24),
+  reminder_defaults jsonb NOT NULL DEFAULT '{}',        -- validated by Pydantic model ReminderDefaults
+  storage_bytes_used bigint NOT NULL DEFAULT 0 CHECK (storage_bytes_used >= 0),
+  plan_code text NOT NULL DEFAULT 'trial' CHECK (plan_code IN ('trial','solo','practice','firm','demo')),
+  trial_ends_at timestamptz,
+  is_demo bool NOT NULL DEFAULT false, demo_expires_at timestamptz,
+  demo_uploads_used smallint NOT NULL DEFAULT 0, demo_ai_used smallint NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz,
+  CHECK (NOT is_demo OR demo_expires_at IS NOT NULL))
+  INDEX ix_firms_demo_expires (demo_expires_at) WHERE is_demo
+  -- RLS policy: id = current firm
+
+memberships(
+  id uuid PK, firm_id uuid NOT NULL → firms, user_id uuid NOT NULL → users ON DELETE CASCADE,
+  role text NOT NULL CHECK (role IN ('owner','staff')),
+  created_at timestamptz NOT NULL DEFAULT now(), UNIQUE (firm_id, user_id))
+  -- "at least one owner" enforced in service layer
+```
+
+### 3.3 Tenant data (RLS on every table)
+
+```sql
+clients(
+  id uuid PK, firm_id uuid NOT NULL,
+  display_name text NOT NULL CHECK (length(display_name) BETWEEN 1 AND 200),
+  email citext NOT NULL, secondary_names text[] NOT NULL DEFAULT '{}',
+  phone text, external_ref text, notes text CHECK (length(notes) <= 2000),
+  email_status text NOT NULL DEFAULT 'ok' CHECK (email_status IN ('ok','bounced','unsubscribed')),
+  archived_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())
+  UNIQUE INDEX uq_clients_firm_email (firm_id, email) WHERE archived_at IS NULL
+  INDEX (firm_id, display_name); GIN INDEX (display_name gin_trgm_ops)
+
+checklist_templates(
+  id uuid PK, firm_id uuid NOT NULL, name text NOT NULL, description text,
+  default_recurrence text NOT NULL DEFAULT 'none' CHECK (default_recurrence IN ('none','monthly','quarterly','annual')),
+  is_archived bool NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (firm_id, name))
+
+template_items(
+  id uuid PK, firm_id uuid NOT NULL, template_id uuid NOT NULL → checklist_templates ON DELETE CASCADE,
+  title text NOT NULL CHECK (length(title) <= 200), help_text text CHECK (length(help_text) <= 1000),
+  expected_doc_type text NOT NULL DEFAULT 'other',       -- validated against seed/doc_types.yaml
+  required bool NOT NULL DEFAULT true, allow_multiple bool NOT NULL DEFAULT true, position smallint NOT NULL,
+  UNIQUE (template_id, position) DEFERRABLE INITIALLY DEFERRED)
+
+request_series(
+  id uuid PK, firm_id uuid NOT NULL, client_id uuid NOT NULL → clients,
+  template_id uuid → checklist_templates ON DELETE SET NULL,
+  recurrence text NOT NULL CHECK (recurrence IN ('monthly','quarterly','annual')),
+  anchor_date date NOT NULL, due_offset_days smallint NOT NULL DEFAULT 14 CHECK (due_offset_days BETWEEN 1 AND 90),
+  lead_days smallint NOT NULL DEFAULT 3 CHECK (lead_days BETWEEN 0 AND 30),
+  next_period_start date NOT NULL, active bool NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now())
+  INDEX (next_period_start) WHERE active
+
+document_requests(
+  id uuid PK, firm_id uuid NOT NULL, client_id uuid NOT NULL → clients,
+  series_id uuid → request_series ON DELETE SET NULL,
+  title text NOT NULL CHECK (length(title) <= 200),
+  period_start date, period_end date, due_date date NOT NULL,
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','sent','in_progress','complete','cancelled')),
+  assigned_user_id uuid → users, created_by uuid NOT NULL → users,
+  reminders_enabled bool NOT NULL DEFAULT true,
+  reminder_interval_days smallint NOT NULL DEFAULT 3 CHECK (reminder_interval_days BETWEEN 1 AND 30),
+  overdue_interval_days smallint NOT NULL DEFAULT 2 CHECK (overdue_interval_days BETWEEN 1 AND 30),
+  send_on_due_date bool NOT NULL DEFAULT true,
+  max_reminders smallint NOT NULL DEFAULT 6 CHECK (max_reminders BETWEEN 0 AND 20),
+  reminder_count smallint NOT NULL DEFAULT 0, next_reminder_at timestamptz, last_reminder_at timestamptz,
+  last_manual_nudge_at timestamptz,
+  sent_at timestamptz, completed_at timestamptz, cancelled_at timestamptz, purge_after timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (period_end IS NULL OR period_start <= period_end),
+  UNIQUE (series_id, period_start))
+  INDEX (firm_id, status, due_date); INDEX (firm_id, client_id, created_at DESC)
+  INDEX (next_reminder_at) WHERE status IN ('sent','in_progress') AND reminders_enabled
+  INDEX (purge_after) WHERE purge_after IS NOT NULL
+
+request_items(
+  id uuid PK, firm_id uuid NOT NULL, request_id uuid NOT NULL → document_requests ON DELETE CASCADE,
+  title text NOT NULL, help_text text, expected_doc_type text NOT NULL DEFAULT 'other',
+  required bool NOT NULL DEFAULT true, allow_multiple bool NOT NULL DEFAULT true, position smallint NOT NULL,
+  status text NOT NULL DEFAULT 'missing'
+    CHECK (status IN ('missing','received','accepted','rejected','not_applicable','na_proposed')),
+  status_note text CHECK (length(status_note) <= 1000),
+  reviewed_by uuid → users, reviewed_at timestamptz, updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (request_id, position) DEFERRABLE INITIALLY DEFERRED)
+  INDEX (firm_id, request_id, status)
+
+uploads(
+  id uuid PK, firm_id uuid NOT NULL, request_id uuid NOT NULL → document_requests ON DELETE CASCADE,
+  item_id uuid → request_items ON DELETE SET NULL,
+  uploaded_by_kind text NOT NULL CHECK (uploaded_by_kind IN ('client','staff','seed')),
+  uploaded_by_user uuid → users,
+  object_key text NOT NULL UNIQUE,                       -- firms/{firm_id}/req/{request_id}/{upload_id}
+  original_filename text NOT NULL CHECK (length(original_filename) <= 255),
+  declared_content_type text NOT NULL CHECK (declared_content_type IN ('application/pdf','image/jpeg','image/png')),
+  detected_content_type text,
+  size_bytes bigint NOT NULL CHECK (size_bytes BETWEEN 1 AND 26214400), page_count smallint,
+  status text NOT NULL DEFAULT 'pending_upload' CHECK (status IN
+    ('pending_upload','scanning','clean','infected','rejected_type','abandoned','deleted')),
+  scan_result text, scanned_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(), completed_at timestamptz, deleted_at timestamptz)
+  INDEX (firm_id, request_id, created_at); INDEX (item_id)
+  INDEX (status, created_at) WHERE status IN ('pending_upload','scanning')
+
+classifications(
+  id uuid PK, firm_id uuid NOT NULL, upload_id uuid NOT NULL → uploads ON DELETE CASCADE,
+  provider text NOT NULL, model text NOT NULL, prompt_version text NOT NULL,
+  doc_type text, period_start date, period_end date, document_year smallint,
+  name_match_score numeric(3,2), is_legible bool, confidence numeric(3,2),
+  decision text NOT NULL CHECK (decision IN ('verified','mismatch','needs_review','unreadable','error')),
+  reason_codes text[] NOT NULL DEFAULT '{}', reasons text CHECK (length(reasons) <= 500),
+  input_tokens int, output_tokens int, cost_usd numeric(10,6), latency_ms int,
+  created_at timestamptz NOT NULL DEFAULT now())
+  INDEX (upload_id, created_at DESC); INDEX (firm_id, decision, created_at)
+
+portal_links(
+  id uuid PK, firm_id uuid NOT NULL, request_id uuid NOT NULL → document_requests ON DELETE CASCADE,
+  client_id uuid NOT NULL → clients, token_hash bytea NOT NULL UNIQUE,
+  expires_at timestamptz NOT NULL, revoked_at timestamptz, last_used_at timestamptz,
+  use_count int NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now())
+  INDEX (request_id)
+
+portal_sessions(
+  id uuid PK, firm_id uuid NOT NULL, link_id uuid → portal_links ON DELETE CASCADE,
+  request_id uuid NOT NULL → document_requests ON DELETE CASCADE,
+  created_by_staff uuid → users,                         -- set for "Open as client" previews
+  token_hash bytea NOT NULL UNIQUE, expires_at timestamptz NOT NULL, ip inet, user_agent text,
+  created_at timestamptz NOT NULL DEFAULT now())
+
+email_messages(
+  id uuid PK, firm_id uuid NOT NULL, request_id uuid → document_requests ON DELETE SET NULL,
+  client_id uuid → clients ON DELETE SET NULL, to_email citext NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('request_initial','reminder','item_rejected','request_complete','member_invite','digest')),
+  template_name text NOT NULL, template_context jsonb NOT NULL DEFAULT '{}',   -- NEVER contains raw tokens
+  idempotency_key text NOT NULL UNIQUE, subject text NOT NULL, provider_message_id text UNIQUE,
+  status text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','sent','delivered','bounced','complained','failed','suppressed')),
+  error text, created_at timestamptz NOT NULL DEFAULT now(), sent_at timestamptz)
+  INDEX (firm_id, request_id, created_at); INDEX (firm_id, created_at DESC)
+
+notifications(
+  id uuid PK, firm_id uuid NOT NULL, user_id uuid → users ON DELETE CASCADE,   -- NULL = all firm staff
+  kind text NOT NULL, title text NOT NULL CHECK (length(title) <= 200), link_path text,
+  payload jsonb NOT NULL DEFAULT '{}', read_at timestamptz, created_at timestamptz NOT NULL DEFAULT now())
+  INDEX (firm_id, user_id, read_at, created_at DESC)
+
+subscriptions(
+  id uuid PK, firm_id uuid NOT NULL UNIQUE, provider text NOT NULL DEFAULT 'paddle',
+  provider_customer_id text, provider_subscription_id text UNIQUE, plan_code text NOT NULL,
+  billing_interval text CHECK (billing_interval IN ('month','year')),
+  status text NOT NULL CHECK (status IN ('trialing','active','past_due','paused','canceled')),
+  current_period_end timestamptz, cancel_at timestamptz, updated_at timestamptz NOT NULL DEFAULT now())
+
+audit_events(                                           -- append-only
+  id bigint GENERATED ALWAYS AS IDENTITY PK, firm_id uuid NOT NULL,
+  actor_kind text NOT NULL CHECK (actor_kind IN ('user','client','system')), actor_id uuid,
+  action text NOT NULL,                                 -- e.g. auth.login, document.downloaded, item.rejected
+  entity_type text NOT NULL, entity_id uuid, ip inet, user_agent text,
+  metadata jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now())
+  INDEX (firm_id, created_at DESC); INDEX (firm_id, entity_type, entity_id)
+```
+
+**18 tables.** Request status `complete` is derived in `requests/service.py::recompute_status()` after every item change, never set directly by clients.
+
+`na_proposed` = client said "I don't have this"; staff confirms → `not_applicable` or reverts → `missing`.
+
+## 4. Roles, RLS and pre-tenant functions
+
+```sql
+CREATE ROLE clientflow_owner LOGIN;                 -- owns schema; Alembic only
+CREATE ROLE clientflow_app   LOGIN NOBYPASSRLS;     -- API + workers
+GRANT USAGE ON SCHEMA public TO clientflow_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO clientflow_app;
+REVOKE UPDATE, DELETE ON audit_events FROM clientflow_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE clientflow_owner IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO clientflow_app;
+
+-- alembic/helpers/rls.py::enable_rls(table) emits:
+ALTER TABLE <t> ENABLE ROW LEVEL SECURITY;
+ALTER TABLE <t> FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON <t>
+  USING      (firm_id = current_setting('app.current_firm', true)::uuid)
+  WITH CHECK (firm_id = current_setting('app.current_firm', true)::uuid);
+-- firms uses: USING (id = current_setting('app.current_firm', true)::uuid)
+```
+
+Pre-tenant functions (`SECURITY DEFINER`, owner `clientflow_owner`, `SET search_path = public`, `EXECUTE` granted to `clientflow_app`, **return ids only**):
+
+| Function | Returns | Used by |
+|---|---|---|
+| `resolve_session(p_hash bytea)` | `session_id, user_id, firm_id, mfa_verified, expires_at` | staff auth dependency |
+| `resolve_portal_token(p_hash bytea)` | `link_id, firm_id, request_id, client_id` | `POST /portal/session` |
+| `resolve_portal_session(p_hash bytea)` | `portal_session_id, firm_id, request_id` | portal dependency |
+| `memberships_for_user(p_user uuid)` | `firm_id, role` | login (pick firm) |
+| `due_reminder_requests(p_now timestamptz, p_limit int)` | `firm_id, request_id` | `reminders.scan_due` |
+| `due_recurrences(p_today date)` | `firm_id, series_id` | `recurrence.generate_due` |
+| `purgeable_requests(p_now timestamptz)` | `firm_id, request_id` | `retention.purge` |
+| `expired_demo_firms(p_now timestamptz, p_limit int)` | `firm_id` | `demo.cleanup_expired` |
+| `resolve_subscription(p_provider_sub text)` | `firm_id` | Paddle webhook |
+| `stale_pending_uploads(p_before timestamptz)` | `firm_id, upload_id` | `uploads.expire_pending` |
+
+> **Verify in Phase 1:** table owners bypass RLS unless `FORCE ROW LEVEL SECURITY` is set; `clientflow_app` is not the owner anyway. Confirm against the PostgreSQL 18 `ALTER TABLE` / `CREATE POLICY` docs and keep the test `tests/security/test_rls_enforced.py`.
+
+## 5. Migration strategy
+
+1. One linear Alembic history; autogenerate is a **draft** only — review every file.
+2. RLS, grants and functions are written with explicit `op.execute()` (via `alembic/helpers/rls.py` and `helpers/functions.py`).
+3. Migrations run as `clientflow_owner` in a one-off container **before** new app containers start (`make migrate`, deploy workflow).
+4. Expand → migrate → contract for breaking changes (add nullable → backfill task → add constraint next release → drop old later).
+5. CI runs `upgrade head → downgrade -1 → upgrade head` on a fresh Postgres 18.
+6. Schema test asserts: every table with `firm_id` (except the allow-list `sessions`, `auth_tokens`) has RLS enabled **and** forced.
+7. Seed data (system templates, doc types) lives in `app/seed/*.yaml` and is copied into a firm by `firms/service.py` at sign-up — never in migrations.
+8. `CREATE INDEX CONCURRENTLY` in an autocommit block once a table passes ~100k rows.
+
+## 6. Seed / reference data
+
+`app/seed/doc_types.yaml` — allowed `expected_doc_type` codes (labels, country):
+`bank_statement, sales_invoice, purchase_receipt, expense_receipt, rental_statement, mortgage_statement, p60, p11d, payslip, pension_statement, dividend_voucher, interest_certificate, vat_return, id_document, proof_of_address, contract, other`.
+
+`app/seed/system_templates.yaml` — *UK MTD quarterly* (bank statements, sales invoices, expense receipts, rental statements), *UK year-end* (P60, P11D, pension, interest, dividends, mortgage), *General onboarding* (ID, proof of address, signed engagement letter).
+
+`apps/api/seed_assets/demo/` — synthetic PDFs/PNGs for demo firms (generated, fictitious names, clearly watermarked "SAMPLE").

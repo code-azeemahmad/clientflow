@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "clientflow-db": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@bytebase/dbhub",
+        "--dsn",
+        "${CLIENTFLOW_DEV_DB_READONLY_URL:-postgresql://clientflow_readonly:readonly@localhost:5432/clientflow}"
+      ]
+    },
+    "playwright": {
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@latest"]
+    },
+    "github": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": {
+        "Authorization": "Bearer ${GITHUB_PAT}"
+      }
+    }
+  }
+}

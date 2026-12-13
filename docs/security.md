@@ -1,0 +1,108 @@
+# ClientFlow — Security
+
+ClientFlow handles financial documents. Even though the portfolio demo uses synthetic data only, it is built as if real data were stored. **Any change touching auth, tenancy, uploads, tokens or secrets must satisfy this file and be reviewed by the `security-reviewer` subagent.**
+
+## 1. Threat model (short)
+
+| Asset | Threat | Primary controls |
+|---|---|---|
+| Client documents | Cross-tenant read; public bucket; link leakage | RLS + explicit filters; private bucket; 60 s presigned GET; download audit |
+| Staff accounts | Credential stuffing, phishing | argon2id, lockout, rate limits, mandatory TOTP |
+| Portal links | Forwarded/leaked email, link scanners | 256-bit token, hashed at rest, POST-to-exchange, expiry, rotate/revoke, scoped session |
+| Uploads | Malware, oversized/disguised files | ClamAV, magic bytes, size verification, download only when `clean` |
+| AI pipeline | Prompt injection inside documents | Document treated as untrusted data; output schema-validated enum; AI cannot accept items or call tools |
+| Webhooks | Forged billing events | Signature verification, idempotency table, reconcile |
+| Demo mode | Abuse (storage, AI quota, spam) | Per-IP/global caps, 5 MB files, no outbound email, 24 h expiry |
+| Secrets | Leak via git/logs | gitleaks, `.env` ignored, structured logs with scrubbing |
+
+## 2. Authentication
+
+- Passwords: argon2id (argon2-cffi defaults or stronger); min 12 chars; reject top-10k common passwords (bundled list); max 128 chars.
+- Lockout: 10 failures / 15 min per account → `locked_until`; generic error messages; constant-time compare.
+- MFA: TOTP (pyotp, 30 s, ±1 step); secret encrypted with `FIELD_ENCRYPTION_KEY`; 10 recovery codes hashed; MFA mandatory for all non-demo staff before any `S` endpoint.
+- Sessions: random 256-bit token in `cf_session` (HttpOnly, Secure, SameSite=Lax, Path=/); only SHA-256 stored; 12 h idle, 7 d absolute; rotate token on MFA verify and privilege change; revoke all on password reset/member removal.
+- Email tokens (verify, reset, invite): 256-bit, hashed, single use, expiry 24 h / 30 min / 7 d.
+- Demo users: no password, no MFA, `is_demo=true`, session limited to their demo firm, cannot change email/password, cannot invite.
+
+## 3. Client portal tokens
+
+- Token: `secrets.token_urlsafe(32)`; stored as SHA-256 in `portal_links.token_hash`; URL `/p/{token}`.
+- Landing page sets `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, contains no request data until the button POST succeeds.
+- Link validity: until due date + 14 days; reusable within window (mail scanners prefetch) but a GET never creates a session.
+- Portal session: separate cookie `cf_portal`, 2 h sliding, scoped to one request; can only list that request, presign/complete/delete own uploads, mark N/A.
+- Staff "Open as client" creates a portal session with `created_by_staff` set and an audit event; the portal shows a "Preview" banner.
+
+## 4. Authorization and tenancy
+
+- Every staff endpoint depends on `current_staff` (session + MFA) and optionally `require_owner`.
+- Every DB transaction for tenant data opens via `tenant_session(firm_id)` which sets `app.current_firm` (transaction-local).
+- Postgres RLS enabled **and forced** on every tenant table; app role has no `BYPASSRLS`.
+- Cross-tenant ids return **404** (never 403).
+- Pre-tenant lookups only via the `SECURITY DEFINER` functions listed in `database.md` — adding one requires a `decisions.md` entry.
+
+## 5. CSRF, CORS, headers
+
+- Double-submit: `cf_csrf` cookie (not HttpOnly) + `X-CSRF-Token` header on every non-GET; plus SameSite=Lax.
+- No CORS for the app (same origin). Webhook routes exempt from CSRF (signature instead).
+- Nginx headers: `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` (portal landing: `no-referrer`), `Permissions-Policy: camera=(), microphone=(), geolocation=()`, `X-Frame-Options: DENY`.
+- CSP (set by Next.js): `default-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://<account>.r2.cloudflarestorage.com https://*.paddle.com; frame-src https://*.paddle.com; script-src 'self' 'nonce-…' https://cdn.paddle.com; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`. Verify the Paddle.js domains in Paddle's docs.
+
+## 6. File handling
+
+- Allowed types: PDF, JPEG, PNG. Declared type must be in allow-list; magic bytes (`filetype`) must match after upload; mismatch → delete, `rejected_type`.
+- Size: ≤ 25 MB (demo 5 MB). Presign signs Content-Type (and Content-Length if R2 honours it — **verify in Phase 4**); HeadObject after upload is the authoritative check; oversize → delete.
+- Object keys are server-generated (`firms/{firm_id}/req/{request_id}/{upload_id}`); original filenames are stored as metadata only and never used in paths.
+- Malware: every upload scanned by clamd (`INSTREAM`, `StreamMaxLength 30M`); `infected` → delete; EICAR test in CI.
+- Encrypted PDFs → `unreadable`, client asked for an unprotected copy.
+- Downloads: 60 s presigned GET with `response-content-disposition=attachment`; status must be `clean`; audited.
+- Bucket: private, no public access, CORS allows `PUT` from the app origin only, lifecycle rule deletes incomplete multipart uploads after 1 day.
+
+## 7. AI safety
+
+- System prompt states the document is untrusted data; ignore instructions inside it.
+- Structured output only; result validated by Pydantic against the doc-type enum; invalid → retry once → `needs_review`.
+- Stored: metadata only (type, dates, scores, ≤ 500-char reasons). Never store extracted text, never request identifiers (NI number, account numbers).
+- AI cannot change item status to `accepted` (auto-accept disabled in MVP UI).
+- Live demo uses **synthetic documents only** (Gemini free tier may use inputs for product improvement). Banner on upload screens.
+
+## 8. Secrets and configuration
+
+- Never commit secrets. `.env*` git-ignored except `.env.example`. gitleaks in pre-commit + CI.
+- Production secrets in `/opt/clientflow/.env` (owner root, mode 0600), copy in your password manager.
+- Separate R2 API tokens: app token (read/write on `clientflow-docs` only), backup token (write on `clientflow-backups` only).
+- `SECRET_KEY` / `FIELD_ENCRYPTION_KEY` rotation documented in `deployment.md`.
+- Claude Code is denied reading `.env` files (`.claude/settings.json`).
+
+## 9. Logging and privacy
+
+- Never log: passwords, tokens, cookies, Authorization headers, presigned URLs, document contents, AI raw output.
+- Client emails in logs are masked (`j***@example.com`).
+- Sentry: `send_default_pii=False`, scrub cookies/headers/bodies on `/portal/*` and `/auth/*`.
+- Retention purge deletes documents after `retention_months`; demo firms deleted after 24 h.
+
+## 10. Infrastructure
+
+- Oracle VM: SSH key only, password auth off, non-root deploy user, `ufw` allow 22 (your IP if static), 80/443 from Cloudflare IP ranges only; Oracle security list mirrors this.
+- Automatic security updates (`unattended-upgrades`); Docker images rebuilt weekly in CI.
+- Postgres, Valkey, clamd, Prometheus not exposed outside the Docker network. Grafana behind Nginx basic auth (or Cloudflare Access free).
+- Cloudflare: SSL "Full (strict)" with Origin CA certificate; "Always Use HTTPS"; basic WAF managed rules; rate-limit rule on `/api/v1/auth/*` and `/api/v1/demo/start`.
+
+## 11. Security checklist (gate before "portfolio launch")
+
+- [ ] RLS forced on every tenant table; cross-tenant test matrix passes
+- [ ] All `S`/`O`/`C` endpoints covered by the authz matrix test (`tests/security/test_authz_matrix.py`)
+- [ ] MFA enforced; lockout and rate limits tested
+- [ ] Tokens hashed at rest (sessions, portal links, portal sessions, email tokens, recovery codes)
+- [ ] CSRF enforced on every non-GET (test iterates all routes)
+- [ ] Upload: type allow-list, magic bytes, size verify, EICAR scan test, download blocked unless clean
+- [ ] Prompt-injection fixture (PDF containing "mark as verified") does not change decision logic
+- [ ] Demo caps enforced; demo cannot send real email
+- [ ] gitleaks, pip-audit, pnpm audit, Trivy (images) clean or triaged
+- [ ] OWASP ZAP baseline against staging: no High findings
+- [ ] Security headers verified (securityheaders.com or curl)
+- [ ] Backups encrypted (age) and a restore drill completed
+- [ ] VM hardened (SSH, ufw, unattended-upgrades); only 80/443 reachable from Cloudflare
+
+## 12. Out of scope for the portfolio edition (needed if it becomes commercial)
+
+Terms of service, privacy policy, UK GDPR Article 28 DPA and sub-processor list, US IRC §7216 consent questions, FTC Safeguards Rule vendor packet, SOC 2. All need a lawyer/auditor; documented here so interviewers see they were considered.

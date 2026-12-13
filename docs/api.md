@@ -1,0 +1,178 @@
+# ClientFlow — API
+
+The **generated** OpenAPI document (`contracts/openapi.json`) is the machine contract; this file is the human design. When they disagree, fix the code or this file in the same PR.
+
+## 1. Conventions
+
+- Base path: `/api/v1`. JSON only. `snake_case` fields. UUID ids. ISO 8601 UTC timestamps; dates `YYYY-MM-DD`.
+- Lists: cursor pagination `?limit=50&cursor=…` (max 100) → `{ "items": [...], "next_cursor": "…" | null }`.
+- Mutations require header `X-CSRF-Token` equal to cookie `cf_csrf` (set on login / portal session / first GET of `/auth/csrf`).
+- Request bodies ≤ 1 MB (Nginx + FastAPI). Files never go through the API.
+- Rate limits (Valkey sliding window): see §5. Over limit → `429` + `Retry-After`.
+- Idempotent creates accept optional `Idempotency-Key` header (V1; not required in MVP).
+- After changing any route or schema: `make openapi` (exports `contracts/openapi.json` and regenerates `apps/web/src/lib/api/generated.ts`). CI fails on drift.
+
+## 2. Error format (RFC 9457 problem details)
+
+```json
+{
+  "type": "https://app.clientflow.example/errors/validation_failed",
+  "title": "Validation failed",
+  "status": 422,
+  "code": "validation_failed",
+  "detail": "One or more fields are invalid.",
+  "errors": [{ "field": "due_date", "code": "must_not_be_past", "message": "Due date cannot be in the past." }],
+  "request_id": "req_01J…"
+}
+```
+
+| `code` | HTTP | When |
+|---|---|---|
+| `validation_failed` | 422 | Pydantic or domain validation |
+| `unauthenticated` | 401 | No/expired session |
+| `mfa_required` | 401 | Session exists but MFA not verified |
+| `csrf_failed` | 403 | Missing/mismatched CSRF token |
+| `forbidden` | 403 | Authenticated but role insufficient |
+| `not_found` | 404 | Missing **or belongs to another tenant** |
+| `conflict` | 409 | State conflict (e.g. last owner, accepted item delete) |
+| `plan_limit_exceeded` | 402 | Plan or demo quota exceeded (`limit` field included) |
+| `rate_limited` | 429 | Too many requests |
+| `upstream_unavailable` | 503 | Storage/LLM/email provider down |
+| `internal_error` | 500 | Unexpected (no details leaked) |
+
+## 3. Auth legend
+
+**P** public (rate-limited) · **PM** staff session, MFA not yet verified · **S** staff session with MFA verified (demo sessions count as verified) · **O** owner role · **C** client portal session · **W** webhook signature · **I** internal network only.
+
+## 4. Endpoints
+
+### Auth
+| Method | Route | Auth | Purpose | Request → Response |
+|---|---|---|---|---|
+| GET | `/auth/csrf` | P | Issue `cf_csrf` cookie | → `204` |
+| POST | `/auth/signup` | P | Create firm + owner, send verification | `{firm_name, full_name, email, password, country, timezone}` → `202` (same response if email exists) |
+| POST | `/auth/verify-email` | P | Confirm email | `{token}` → `204` |
+| POST | `/auth/login` | P | Password step; sets `cf_session` (mfa_verified=false) | `{email, password}` → `200 {mfa_enrolled}`; generic `401` |
+| POST | `/auth/mfa/enroll` | PM | Start TOTP enrolment | → `200 {otpauth_uri}` |
+| POST | `/auth/mfa/verify` | PM | Verify TOTP; first time returns recovery codes | `{code}` → `200 {recovery_codes?: string[10]}` |
+| POST | `/auth/mfa/recover` | PM | Use recovery code | `{code}` → `204` |
+| POST | `/auth/logout` | S | Revoke session | → `204` |
+| GET | `/auth/me` | S | Current user, firm, role, plan, usage, `is_demo` | → `{user, firm, role, plan, usage:{active_clients, staff_users, storage_bytes}, is_demo}` |
+| POST | `/auth/password/forgot` | P | Send reset link | `{email}` → `202` always |
+| POST | `/auth/password/reset` | P | Reset + revoke all sessions | `{token, new_password}` → `204` |
+| POST | `/auth/invites/accept` | P | Join firm | `{token, full_name, password}` → `204` |
+
+### Demo
+| Method | Route | Auth | Purpose | Request → Response |
+|---|---|---|---|---|
+| POST | `/demo/start` | P (5/IP/day) | Create seeded demo firm, log in | → `201 {redirect: "/dashboard"}`; `429`/`402` when caps hit |
+| GET | `/outbox` | S | List emails of this firm (demo: suppressed ones) | → page `{id, kind, to_email, subject, status, created_at}` |
+| GET | `/outbox/{id}/preview` | S | Rendered HTML preview (portal link replaced by "Open as client") | → `text/html` |
+
+### Firm and members
+| Method | Route | Auth | Purpose | Request → Response |
+|---|---|---|---|---|
+| GET | `/firm` | S | Firm settings | → `{firm}` |
+| PATCH | `/firm` | O | Update name, timezone, ai_enabled, ai_confidence_threshold, retention_months, reminder_defaults | partial → `200 {firm}` |
+| GET | `/firm/members` | S | Members | → `{items:[{user_id, full_name, email, role}]}` |
+| POST | `/firm/invites` | O | Invite staff (seat limit) | `{email, role}` → `201` |
+| DELETE | `/firm/members/{user_id}` | O | Remove; revoke sessions | → `204`; `409` last owner |
+
+### Clients
+| Method | Route | Auth | Purpose | Request → Response |
+|---|---|---|---|---|
+| GET | `/clients` | S | Search/list | `?q=&archived=false&cursor=` → page `{id, display_name, email, open_requests, email_status}` |
+| POST | `/clients` | S | Create | `{display_name, email, secondary_names?, phone?, external_ref?, notes?}` → `201 {client}` |
+| GET | `/clients/{id}` | S | Workspace | → `{client, requests:[summary]}` |
+| PATCH | `/clients/{id}` | S | Edit | partial → `200 {client}` |
+| POST | `/clients/{id}/archive` | S | Archive | `{cancel_open_requests: bool}` → `200` |
+
+### Templates and doc types
+| Method | Route | Auth | Purpose | Request → Response |
+|---|---|---|---|---|
+| GET | `/doc-types` | S | Allowed doc types | → `{items:[{code, label, country}]}` |
+| GET | `/templates` | S | List | → `{items:[…]}` |
+| POST | `/templates` | S | Create with items | `{name, description?, default_recurrence, items:[{title, help_text?, expected_doc_type, required, allow_multiple}]}` → `201` |
+| GET / PUT / DELETE | `/templates/{id}` | S | Read / replace incl. items / archive | PUT full body → `200`; DELETE → `204` |
+
+### Requests and items
+| Method | Route | Auth | Purpose | Request → Response |
+|---|---|---|---|---|
+| GET | `/dashboard/summary` | S | Counts (cached 30 s in Valkey per firm) | → `{open, overdue, due_7d, awaiting_review, completion_pct}` |
+| GET | `/requests` | S | List | `?status=&client_id=&due_before=&assigned_to=&cursor=` → page `{id, client, title, due_date, status, progress:{done,total}, overdue}` |
+| POST | `/requests` | S | Create from template/ad hoc, optional recurrence | `{client_id, template_id?, title, period_start?, period_end?, due_date, items?, recurrence?:{rule, due_offset_days, lead_days}, reminders?:{…}, send_now}` → `201 {request}`; `402` active-client limit |
+| GET | `/requests/{id}` | S | Full detail | → `{request, items:[{…, uploads:[{…, classification}]}], emails:[…]}` |
+| PATCH | `/requests/{id}` | S | Edit title, due date, reminders, assignee | partial → `200` |
+| POST | `/requests/{id}/send` | S | Send initial email, create portal link | → `200 {sent_at}` |
+| POST | `/requests/{id}/remind` | S | Manual nudge (1/h) | → `202`; `429` |
+| POST | `/requests/{id}/cancel` | S | Cancel | → `200` |
+| POST | `/requests/{id}/portal-link` | S | Rotate link | → `200 {url, expires_at}` |
+| POST | `/requests/{id}/preview-portal` | S | "Open as client": creates staff-flagged portal session cookie | → `200 {redirect: "/p/preview"}` (audited) |
+| GET | `/requests/{id}/report` | S | Completion report | `?format=csv|html` |
+| POST | `/requests/{id}/items` | S | Add item | `{title, expected_doc_type, required, allow_multiple, help_text?}` → `201` |
+| PATCH | `/requests/{id}/items/{item_id}` | S | accept / reject (note required) / not_applicable / missing / reorder | `{status?, status_note?, position?}` → `200` |
+| DELETE | `/requests/{id}/items/{item_id}` | S | Remove (`409` if accepted uploads) | → `204` |
+
+### Uploads and review
+| Method | Route | Auth | Purpose | Request → Response |
+|---|---|---|---|---|
+| GET | `/uploads/{id}/download-url` | S | 60 s presigned GET, clean only, audited | → `{url, expires_at}` |
+| PATCH | `/uploads/{id}` | S | Move to another item | `{item_id}` → `200` |
+| DELETE | `/uploads/{id}` | S | Delete object + mark deleted | → `204` |
+| POST | `/uploads/{id}/revalidate` | S | Re-run AI | → `202` |
+| GET | `/review-queue` | S | Mismatch/needs_review/received | → page |
+
+### Notifications, audit, billing
+| Method | Route | Auth | Purpose | Request → Response |
+|---|---|---|---|---|
+| GET | `/notifications` | S | List | `?unread=true&cursor=` → page; header `X-Unread-Count` |
+| POST | `/notifications/read` | S | Mark read | `{ids:[…]} | {all:true}` → `204` |
+| GET | `/audit-events` | O | Audit log | `?action=&entity_type=&entity_id=&cursor=` → page |
+| GET | `/billing/subscription` | O | Plan, status, usage vs limits | → `{…}` |
+| POST | `/billing/checkout` | O | Paddle sandbox checkout params | `{plan_code, interval}` → `{price_id, customer_email, custom_data:{firm_id}, client_token}` |
+| POST | `/billing/portal` | O | Paddle customer portal URL | → `{url}` |
+
+### Client portal
+| Method | Route | Auth | Purpose | Request → Response |
+|---|---|---|---|---|
+| POST | `/portal/session` | P (10/min/IP) | Exchange link token for `cf_portal` | `{token}` → `200 {firm_name, request_title}`; generic `404` |
+| GET | `/portal/request` | C | Client view | → `{firm:{name}, request:{title, due_date, status}, items:[{id, title, help_text, status, status_note, uploads:[{id, filename, state, warning?}]}], is_preview}` |
+| POST | `/portal/uploads` | C | Presign | `{item_id, filename, content_type, size_bytes}` → `201 {upload_id, url, headers:{Content-Type}, expires_at}` |
+| POST | `/portal/uploads/{id}/complete` | C | Confirm | → `202 {state:"scanning"}` |
+| DELETE | `/portal/uploads/{id}` | C | Remove own upload (item not accepted) | → `204` |
+| POST | `/portal/items/{id}/not-applicable` | C | "I don't have this" | `{note}` → `200` |
+| POST | `/portal/logout` | C | End session | → `204` |
+
+Portal `state` values shown to clients: `uploading`, `checking` (scanning or validating), `looks_good`, `warning` (with friendly message), `rejected_by_staff`, `accepted`, `file_rejected` (infected/wrong type).
+
+### Webhooks and ops
+| Method | Route | Auth | Purpose |
+|---|---|---|---|
+| POST | `/webhooks/paddle` | W (`Paddle-Signature`, verify header name in Paddle docs) | Store raw event (idempotent), process in task, `200` fast |
+| GET | `/healthz` | P | Liveness |
+| GET | `/readyz` | I | DB + Valkey ping |
+| GET | `/metrics` | I (Nginx denies public) | Prometheus exposition |
+
+## 5. Rate limits
+
+| Scope | Limit |
+|---|---|
+| `POST /auth/login` | 10 / 15 min per IP+email; 50 / 15 min per IP |
+| `POST /auth/signup`, `/auth/password/forgot` | 5 / hour per IP |
+| `POST /demo/start` | 5 / day per IP; 200 active demo firms global |
+| `POST /portal/session` | 10 / min per IP |
+| `POST /portal/uploads` | 30 / hour per portal session |
+| Authenticated API (default) | 300 / min per session |
+| `POST /requests/{id}/remind` | 1 / hour per request |
+
+## 6. Plans (in `app/core/plans.py`)
+
+| plan_code | Active clients | Staff users | Storage | Notes |
+|---|---|---|---|---|
+| trial | 10 | 2 | 1 GB | 14 days |
+| solo | 25 | 1 | 10 GB | Sandbox price £15/mo |
+| practice | 100 | 5 | 50 GB | £45/mo |
+| firm | 300 | unlimited | 150 GB | £99/mo |
+| demo | 10 | 1 | 100 MB | 24 h, 20 uploads, 10 AI checks |
+
+"Active client" = client with ≥ 1 request in `sent`/`in_progress` in the current billing period.

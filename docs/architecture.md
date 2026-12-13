@@ -1,0 +1,182 @@
+# ClientFlow — Architecture
+
+> Read this before adding any module, endpoint, task or service. **Do not introduce new services, layers or frameworks without an entry in `decisions.md`.**
+
+## 1. Style: a modular monolith on one VM
+
+- **One FastAPI app** (`apps/api`) = REST API + Celery workers from the same Python package.
+- **One Next.js app** (`apps/web`) = staff dashboard, client portal, marketing pages.
+- **Everything runs in Docker Compose** on one Oracle Cloud Always Free Arm VM, behind Nginx and Cloudflare.
+- **Same origin:** Nginx serves `/` → Next.js and `/api/` → FastAPI on one domain, so cookies are first-party and no CORS is needed for the app.
+
+## 2. System diagram
+
+```text
+                    ┌──────────────── Cloudflare Free (DNS, proxy, TLS, WAF) ────────────────┐
+ Staff browser ───► │  https://app.clientflow.example                                         │
+ Client phone  ───► │                                                                         │
+                    └──────────────────────────────┬──────────────────────────────────────────┘
+                                                   │ HTTPS, "Full (strict)", Cloudflare Origin CA cert
+┌──────────── Oracle Cloud Always Free VM (Arm A1, 2 OCPU / 12 GB, Ubuntu, Docker Compose) ──────────────┐
+│ nginx ──┬── /api/*  ───► api      (FastAPI + uvicorn, 2 workers)  ──┐                                  │
+│         ├── /*      ───► web      (Next.js 16 standalone)           │                                  │
+│         └── /grafana/ ─► grafana  (behind Cloudflare Access / basic auth)                             │
+│                                                                     │ SQL as clientflow_app (RLS)      │
+│ worker   (Celery: queues default, emails)  ─────────────────────────┼──► postgres 18 ◄── backup cron   │
+│ worker-ai (Celery: queue ai, concurrency 2) ────────────────────────┤                     │            │
+│ beat     (Celery beat, exactly one) ────────────────────────────────┼──► valkey 9 (broker, rate limit, │
+│ clamav   (clamd, port 3310, internal only) ◄── worker scans         │                    cache)      │
+│ prometheus ◄── scrapes api /metrics, node-exporter, postgres-exporter, celery metrics                   │
+│ grafana   ── dashboards + alerts (email)                                                             │
+└───────┬─────────────────────────────┬──────────────────────────┬─────────────────────┬───────────────┘
+        │ presign/HEAD/GET/DELETE     │ send email               │ validate document   │ age-encrypted dump
+        ▼                             ▼                          ▼                     ▼
+ Cloudflare R2 bucket          Resend (free)             Google Gemini API      R2 bucket `clientflow-backups`
+ `clientflow-docs` (private)   Mailpit locally           (free tier, synthetic  
+        ▲                                                docs only)             Paddle Sandbox ──webhooks──► /api
+        └── browser PUTs files directly (presigned URL)                          Sentry, UptimeRobot (external)
+```
+
+## 3. Components and responsibilities
+
+| Component | Responsibility | Talks to |
+|---|---|---|
+| `nginx` | TLS termination (origin cert), routing, gzip, security headers, request size cap 1 MB on `/api` | web, api, grafana |
+| `web` (Next.js) | UI. Server Components render shells; client components fetch via RTK Query against `/api/v1` | api (browser: same origin; server: `http://api:8000` on Docker network) |
+| `api` (FastAPI) | Auth, business rules, presigning, webhooks, metrics | postgres, valkey, R2, Celery (enqueue) |
+| `worker` | Emails, reminders, recurrence, scan, retention, demo cleanup, exports | postgres, valkey, R2, clamav, Resend |
+| `worker-ai` | AI validation (separate queue so slow LLM calls never block emails) | postgres, R2, Gemini |
+| `beat` | Periodic triggers only; **never** holds state | valkey |
+| `postgres` | System of record; RLS tenancy | — |
+| `valkey` | Celery broker/results, rate-limit counters, short-TTL caches | — |
+| `clamav` | Malware scanning via clamd `INSTREAM` | — |
+| `prometheus` / `grafana` / exporters | Metrics, dashboards, alerting | — |
+
+## 4. Backend architecture (`apps/api`)
+
+Layering inside each domain module (`app/modules/<name>/`):
+
+```text
+router.py   HTTP only: parse, call service, map result → schema. No ORM, no business rules.
+schemas.py  Pydantic v2 request/response models (extra="forbid", length caps, enums).
+service.py  Business rules + transactions. Never imports FastAPI. Called by routers AND Celery tasks.
+models.py   SQLAlchemy 2.x ORM models.
+```
+
+Cross-cutting (`app/core/`): `config.py` (pydantic-settings), `db.py` (engine + `tenant_session(firm_id)`), `security.py` (argon2id, token hashing, TOTP, field encryption), `deps.py` (`current_staff`, `require_owner`, `current_portal`), `errors.py` (RFC 9457), `csrf.py`, `ratelimit.py` (Valkey), `logging.py` (structlog), `plans.py`, `metrics.py`.
+
+External systems sit behind adapters in `app/integrations/` with a `base.py` Protocol, a real implementation and a `fake.py` used by tests:
+
+| Adapter | Real | Fake / local |
+|---|---|---|
+| `StorageClient` | `s3compat.py` (boto3 → Cloudflare R2) | `fake.py` (in-memory) / moto in tests |
+| `MalwareScanner` | `clamav.py` (clamd INSTREAM over TCP) | `fake.py` (EICAR-aware) |
+| `EmailSender` | `resend.py` | `smtp.py` → Mailpit locally; `outbox.py` for demo firms |
+| `DocumentValidator` (LLM) | `gemini.py` (default), `anthropic.py` (optional) | `fake.py` (deterministic by filename) |
+| `BillingProvider` | `paddle.py` (sandbox) | `fake.py` |
+
+**Data access:** synchronous SQLAlchemy 2.x on psycopg 3 for both API (`def` endpoints run in FastAPI's threadpool) and Celery. One data layer, no async/sync duplication.
+
+### Request lifecycle
+
+```text
+nginx → RequestIdMiddleware (X-Request-ID) → CSRF check (non-GET) → rate limit
+ → auth dependency (staff session | portal session) → tenant_session(firm_id)
+     BEGIN; SELECT set_config('app.current_firm', :firm_id, true);   -- transaction-local
+ → router → service → COMMIT → response (errors mapped to RFC 9457 by one handler)
+```
+
+## 5. Multi-tenancy
+
+- Pool model: one schema, `firm_id` on every tenant table, **RLS enabled and forced** with policy `firm_id = current_setting('app.current_firm', true)::uuid`. A missing setting yields NULL → no rows (fails closed).
+- App and workers connect as `clientflow_app` (not owner, `NOBYPASSRLS`). Alembic runs as `clientflow_owner`.
+- Services also filter by `firm_id` explicitly (defence in depth).
+- Pre-tenant lookups (portal token → firm, webhook → firm, reminder scan across firms, demo cleanup) use narrow `SECURITY DEFINER` functions that return ids only. Full list in `database.md`.
+- A schema test fails CI if any table with `firm_id` lacks forced RLS.
+
+## 6. Authentication flows
+
+```text
+STAFF                                              CLIENT (no account)
+POST /auth/login (argon2id)                        Email: https://app…/p/{token}  (256-bit; only SHA-256 stored)
+ └► sessions row (token hashed), mfa_verified=false  └► landing page (Referrer-Policy: no-referrer) + button
+POST /auth/mfa/verify (TOTP) → mfa_verified=true        └► POST /portal/session {token} → resolve_portal_token()
+Cookie cf_session: HttpOnly, Secure, SameSite=Lax         └► portal_sessions row; cookie cf_portal (2 h sliding)
+Roles: owner | staff; demo users skip MFA              Scope: one firm + client + request; upload / N/A only
+CSRF: SameSite=Lax + X-CSRF-Token header must equal cf_csrf cookie on every non-GET
+```
+
+## 7. Upload → scan → validate → review flow
+
+```text
+1 Portal  POST /portal/uploads {item_id, filename, content_type, size_bytes}
+          API checks: session scope, item open, type allowed, size ≤ limit, plan storage, demo quota
+          INSERT uploads(status='pending_upload', key='firms/{fid}/req/{rid}/{uuid}')
+          ◄ presigned PUT (expires 5 min; Content-Type signed; Content-Length signed where supported)
+2 Browser PUT file directly to R2 (XHR progress bar)
+3 Portal  POST /portal/uploads/{id}/complete
+          API: HeadObject → size/type must match declared; else DeleteObject + status='rejected_type'
+          status='scanning'; enqueue uploads.scan(id)
+4 worker  uploads.scan: stream object → clamd INSTREAM
+            OK    → magic-byte check + pypdf (encrypted? page count) → status='clean'
+                    item.status='received'; notification; enqueue classification.validate (queue ai) if firm.ai_enabled
+            FOUND → DeleteObject, status='infected', notify staff, portal shows "file rejected"
+5 worker-ai classification.validate → see ai-validation.md → classifications row → portal warning if mismatch
+6 Portal polls GET /portal/request every 5 s while any upload is scanning/validating, then stops
+7 Staff  GET /uploads/{id}/download-url → status must be 'clean' → presigned GET 60 s (attachment) → audit event
+8 Staff  PATCH item accept|reject → reject queues item_rejected email; all required done → request complete
+```
+
+## 8. Background jobs
+
+| Task | Queue | Trigger | Rules |
+|---|---|---|---|
+| `emails.send(message_id)` | emails | enqueued by services | Unique idempotency key; retry 5× exponential; demo firms → `suppressed` |
+| `reminders.scan_due` | default | beat every 5 min | `due_reminder_requests(now, 500)` → enqueue `send_one` each |
+| `reminders.send_one(request_id)` | default | scan | Locked re-check; skip complete/cancelled/quiet hours/max reached; key `reminder:{rid}:{n}`; compute `next_reminder_at` |
+| `recurrence.generate_due` | default | beat hourly | Create + send next period request; idempotent on `(series_id, period_start)` |
+| `uploads.scan(upload_id)` | default | upload complete | See §7 |
+| `uploads.expire_pending` | default | beat hourly | `pending_upload` > 1 h → `abandoned` + delete object |
+| `classification.validate(upload_id)` | ai | clean upload | `acks_late`, 3 retries, rate limit 10/min (free tier), 60 s timeout |
+| `retention.purge` | default | beat daily 02:00 UTC | Delete expired documents; audit |
+| `demo.cleanup_expired` | default | beat every 30 min | Delete expired demo firms + storage prefix |
+| `metrics.export_queue_depth` | default | beat every 1 min | Gauge per queue for Prometheus |
+
+All tasks take ids (never ORM objects), open their own `tenant_session(firm_id)`, and are safe to run twice.
+
+## 9. Frontend architecture (`apps/web`)
+
+- **Route groups:** `(marketing)` static pages; `(auth)` login/signup/mfa/reset/invite; `(staff)` dashboard, clients, requests, templates, review, notifications, outbox (demo), settings, billing, audit; `p/[token]` client portal.
+- **Route guard:** `src/proxy.ts` (Next 16 naming; confirm against Next docs) redirects to `/login` when `cf_session` is absent. Authority is `GET /api/v1/auth/me`.
+- **State:** Redux Toolkit store with **RTK Query** API slice generated from `contracts/openapi.json` (`@rtk-query/codegen-openapi`). UI-only state stays in React state; RTK slices only for cross-page UI state (toasts, demo banner).
+- **Portal bundle stays tiny:** no charts, no heavy libraries; upload uses `XMLHttpRequest` for progress.
+- **Styling:** Tailwind CSS v4 + local shadcn-style primitives; see `design.md`.
+
+## 10. Configuration and environments
+
+| Env | Where | Notes |
+|---|---|---|
+| `local` | `docker compose -f infra/compose/compose.dev.yml up` | Mailpit for email, fake LLM by default, a dev R2 bucket **or** fake storage (`STORAGE_BACKEND=fake`) |
+| `test` | CI + `make test` | testcontainers Postgres 18 + Valkey; moto for S3 API; all adapters fake |
+| `production` | Oracle VM, `compose.prod.yml` | Images from GHCR (arm64); secrets in `/opt/clientflow/.env` (0600) |
+
+All settings are typed in `app/core/config.py`; every variable is documented in `.env.example`.
+
+## 11. Observability
+
+- Logs: JSON to stdout (structlog) with `request_id`, `firm_id`, `user_id`; Docker log rotation (10 MB × 5).
+- Metrics: `prometheus_client` in API (`/metrics`, internal only), node-exporter, postgres-exporter; Celery queue depth gauge.
+- Dashboards: API latency/error rate, queue depth, uploads by status, AI decisions + latency, emails by status, host CPU/RAM/disk.
+- Alerts (Grafana → email): 5xx > 2 % for 5 min, queue depth > 200 for 10 min, disk > 80 %, backup not run in 26 h, beat heartbeat missing.
+- Errors: Sentry (web + api + workers) with PII scrubbing.
+
+## 12. Where new code goes (rules)
+
+| You are adding… | Put it in… |
+|---|---|
+| A business rule | the domain's `service.py` |
+| An HTTP endpoint | the domain's `router.py` + `schemas.py`, then regenerate OpenAPI and the RTK Query client |
+| Slow or external work | a Celery task in `workers/tasks/` calling a service function |
+| A new external system | `integrations/<name>/` with `base.py` + real + `fake.py` |
+| A table/column | SQLAlchemy model + reviewed Alembic migration (+ RLS if it has `firm_id`) |
+| A page | the right route group in `apps/web/src/app/` |

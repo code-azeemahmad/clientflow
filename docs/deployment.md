@@ -1,0 +1,138 @@
+# ClientFlow — Deployment & Infrastructure
+
+Target: **$0/month**. One Oracle Cloud Always Free Arm VM behind Cloudflare. Images built in GitHub Actions (arm64), pushed to GHCR, pulled on the VM.
+
+## 1. Environments
+
+| Env | Runs where | Data | Email | LLM | Storage |
+|---|---|---|---|---|---|
+| local | Docker Compose on your laptop | Local PG | Mailpit (`http://localhost:8025`) | `fake` (or Gemini key) | `fake` or dev R2 bucket `clientflow-dev` |
+| test/CI | GitHub Actions | testcontainers | fake | fake | moto |
+| production | Oracle VM | PG container + nightly backups | Resend (demo firms suppressed) | Gemini free tier | R2 `clientflow-docs` |
+
+No separate staging VM (free limits). Use a **pre-deploy smoke run** of the production compose file in CI (`compose.prod.yml` with test env) and keep production deploys manual (`workflow_dispatch` with an image tag).
+
+## 2. Local development
+
+```bash
+git clone … && cd clientflow
+cp apps/api/.env.example apps/api/.env && cp apps/web/.env.example apps/web/.env
+make dev        # docker compose -f infra/compose/compose.dev.yml up --build
+make migrate    # alembic upgrade head (as clientflow_owner)
+make seed-dev   # optional: a dev firm with sample data
+# web http://localhost:3000 · api http://localhost:8000/api/docs · mailpit http://localhost:8025 · grafana http://localhost:3001
+```
+
+`compose.dev.yml` services: `postgres`, `valkey`, `mailpit`, `api` (uvicorn --reload, source mounted), `worker`, `worker-ai`, `beat`, `web` (next dev), optional profile `scan` (clamav) and `monitoring` (prometheus, grafana). Default `SCANNER_BACKEND=fake` to save RAM locally.
+
+## 3. Configuration (env vars — full list in `.env.example`)
+
+| Var | Example | Notes |
+|---|---|---|
+| `APP_ENV` | `production` | `local` / `test` / `production` |
+| `APP_BASE_URL` | `https://app.clientflow.example` | Used in emails/links |
+| `SECRET_KEY` | 64 random bytes | Signing CSRF values |
+| `FIELD_ENCRYPTION_KEY` | Fernet key | TOTP secrets |
+| `DATABASE_URL` / `MIGRATIONS_DATABASE_URL` | `postgresql+psycopg://clientflow_app:…@postgres/clientflow` / `…clientflow_owner…` | Two roles |
+| `VALKEY_URL` | `redis://valkey:6379/0` | Broker + rate limits + cache |
+| `STORAGE_BACKEND`, `S3_ENDPOINT_URL`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET` | `s3compat`, `https://<acct>.r2.cloudflarestorage.com` | R2 token scoped to one bucket |
+| `SCANNER_BACKEND`, `CLAMD_HOST`, `CLAMD_PORT` | `clamav`, `clamav`, `3310` | |
+| `EMAIL_BACKEND`, `RESEND_API_KEY`, `EMAIL_FROM_DOMAIN` | `resend` | `smtp` → Mailpit locally |
+| `LLM_PROVIDER`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `AI_RATE_LIMIT` | `gemini` | see `ai-validation.md` |
+| `PADDLE_ENV`, `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_CLIENT_TOKEN`, `PADDLE_PRICE_IDS` | `sandbox` | |
+| `SENTRY_DSN_API`, `NEXT_PUBLIC_SENTRY_DSN` | | |
+| `DEMO_ENABLED`, `DEMO_MAX_ACTIVE`, `DEMO_PER_IP_DAILY` | `true`, `200`, `5` | |
+| `BACKUP_AGE_RECIPIENT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_*` | | Separate write-only R2 token |
+
+## 4. One-time cloud setup (checklist)
+
+1. **Domain** → add to Cloudflare (free); nameservers switched.
+2. **Oracle Cloud:** create account (choose home region carefully), create VM: shape `VM.Standard.A1.Flex` **2 OCPU / 12 GB**, Ubuntu 24.04 aarch64, 100 GB boot volume, your SSH key. If "Out of host capacity", retry later or pick another availability domain.
+3. **Oracle networking:** VCN security list ingress 22 (your IP), 80, 443; reserve a public IP.
+4. **Provision VM:** `infra/scripts/provision_vm.sh` → creates `deploy` user, disables password SSH, installs Docker Engine + compose plugin, `ufw` (allow 22, 80/443 from Cloudflare ranges only), `unattended-upgrades`, Docker log rotation, `/opt/clientflow` layout, cron for backups.
+5. **Cloudflare:** DNS `A app → VM IP` (proxied); SSL/TLS "Full (strict)"; create Origin CA certificate → `/opt/clientflow/certs/`; Always Use HTTPS; WAF managed rules on; rate-limit rule for `/api/v1/auth/*` and `/api/v1/demo/start`; optional Cloudflare Access (free) on `/grafana`.
+6. **R2:** buckets `clientflow-docs`, `clientflow-backups`; API tokens (app: object read/write on docs; backup: write on backups); CORS from `infra/r2/cors.json` (PUT/GET from `https://app.clientflow.example`, header `Content-Type`); lifecycle: abort incomplete multipart after 1 day; backups expire after 14 days.
+7. **Resend:** add domain `mail.clientflow.example`; add SPF, DKIM records in Cloudflare; DMARC `v=DMARC1; p=none; rua=mailto:…` (Gmail sender rules).
+8. **Gemini:** API key in Google AI Studio.
+9. **Paddle sandbox:** account, products/prices for solo/practice/firm (monthly/yearly), webhook → `https://app.clientflow.example/api/v1/webhooks/paddle`, client-side token.
+10. **Sentry** projects (web, api); **UptimeRobot** monitors (`/api/v1/healthz`, `/`).
+11. **GitHub:** repo public; secrets `VM_HOST`, `VM_SSH_KEY`, `GHCR` uses `GITHUB_TOKEN`; environment `production` with required manual approval.
+12. Copy `.env` to `/opt/clientflow/.env` (0600).
+
+## 5. Production compose (shape)
+
+```yaml
+# infra/compose/compose.prod.yml (abridged)
+services:
+  nginx:      { image: nginx:1-alpine, ports: ["80:80","443:443"], volumes: [../nginx:/etc/nginx:ro, /opt/clientflow/certs:/certs:ro], depends_on: [web, api] }
+  web:        { image: ghcr.io/<you>/clientflow-web:${TAG}, env_file: /opt/clientflow/.env }
+  api:        { image: ghcr.io/<you>/clientflow-api:${TAG}, command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2 --proxy-headers }
+  worker:     { image: ghcr.io/<you>/clientflow-api:${TAG}, command: celery -A app.workers.celery_app worker -Q default,emails -c 2 }
+  worker-ai:  { image: ghcr.io/<you>/clientflow-api:${TAG}, command: celery -A app.workers.celery_app worker -Q ai -c 2 }
+  beat:       { image: ghcr.io/<you>/clientflow-api:${TAG}, command: celery -A app.workers.celery_app beat }
+  migrate:    { image: ghcr.io/<you>/clientflow-api:${TAG}, command: alembic upgrade head, profiles: ["migrate"] }
+  postgres:   { image: postgres:18, volumes: [pgdata:/var/lib/postgresql/data] }
+  valkey:     { image: valkey/valkey:9, command: valkey-server --appendonly yes }
+  clamav:     { image: clamav/clamav:<arm64-tag>, volumes: [clamdb:/var/lib/clamav] }
+  prometheus: { image: prom/prometheus, volumes: [../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro] }
+  grafana:    { image: grafana/grafana, environment: [GF_SERVER_ROOT_URL=https://app.clientflow.example/grafana/, GF_SERVER_SERVE_FROM_SUB_PATH=true] }
+  node-exporter: { image: prom/node-exporter }
+  postgres-exporter: { image: prometheuscommunity/postgres-exporter }
+# all services: restart: unless-stopped, healthchecks, mem_limit per RAM budget (tech-stack.md), json-file log rotation
+```
+
+## 6. CI/CD
+
+```text
+PR / push to main ── ci.yml
+  ├─ api: ruff, mypy, pytest (testcontainers), migration up/down, openapi drift
+  ├─ web: eslint, tsc, vitest, next build
+  ├─ e2e: compose (fake LLM/scanner) + playwright           (main + PRs labelled e2e)
+  ├─ security: gitleaks, pip-audit, pnpm audit
+  └─ images (main only): docker buildx --platform linux/arm64 → ghcr.io/<you>/clientflow-{api,web}:sha-<short>, Trivy scan
+
+deploy.yml (workflow_dispatch: tag) — environment "production" (manual approval)
+  1 ssh deploy@VM "cd /opt/clientflow && TAG=<tag> docker compose pull"
+  2 run migrate profile (alembic upgrade head as clientflow_owner)
+  3 docker compose up -d --remove-orphans
+  4 smoke: curl /api/v1/healthz, /, POST /demo/start (expect 201), check Celery heartbeat
+  5 on failure: redeploy previous TAG (runbooks/rollback.md)
+
+security-scan.yml (weekly): Trivy on latest images, ZAP baseline against production
+ai-eval.yml (manual): run evals with GEMINI_API_KEY secret, upload report artifact
+```
+
+Build arm64 natively on GitHub's Arm Linux runners (`runs-on: ubuntu-24.04-arm`, available for public repos — verify) to avoid slow QEMU emulation.
+
+## 7. Backups and recovery
+
+- `infra/scripts/backup_db.sh` (cron 02:30 UTC): `pg_dump -Fc` → `age -r $BACKUP_AGE_RECIPIENT` → upload to `clientflow-backups/YYYY/MM/DD.dump.age`; writes heartbeat metric; R2 lifecycle keeps 14 days.
+- Documents in R2 are not backed up separately (portfolio, synthetic); note this as a commercial-path gap.
+- `restore_db.sh <date>` restores into a scratch database; `restore_drill.sh` runs monthly and compares row counts.
+- RPO 24 h, RTO 4 h. Keep the `age` private key offline (password manager).
+
+## 8. Monitoring and alerts
+
+- Prometheus scrapes: `api:8000/metrics`, node-exporter, postgres-exporter, Celery queue-depth gauge (exposed via API metrics registry from Valkey `LLEN`).
+- Grafana dashboards (provisioned JSON): *API* (RPS, p95, 5xx), *Jobs* (queue depth, task failures, reminder sends), *Uploads & AI* (statuses, decisions, latency), *Host* (CPU, RAM, disk), *Postgres*.
+- Alert rules (Grafana → email): 5xx > 2 % 5 min; queue depth > 200 10 min; disk > 80 %; RAM > 90 % 10 min; backup heartbeat > 26 h; Celery beat heartbeat stale > 15 min.
+- UptimeRobot: homepage + `/api/v1/healthz` every 5 min.
+- Sentry: errors from web/api/workers.
+
+## 9. Maintenance cadence
+
+| When | What |
+|---|---|
+| Weekly | Merge Renovate PRs; rebuild images (base image patches); review Sentry |
+| Monthly | Next.js security release check; restore drill; review Oracle usage stays within Always Free |
+| Quarterly | Rotate R2 tokens, Resend key, `SECRET_KEY` (sessions invalidated — fine for demo) |
+
+## 10. Cost summary
+
+| Item | Cost |
+|---|---|
+| Oracle VM, Cloudflare, R2 (≤ 10 GB), Resend free, Gemini free, Paddle sandbox, GitHub public, Sentry, UptimeRobot | $0 |
+| Domain | $0 (Student Pack `.me`, 1 yr) or ~$10/yr |
+| **Total** | **$0–1/month** |
+
+Free-tier risks: Oracle limit changes (already halved in 2026) or capacity; Gemini free-tier terms/limits; R2 > 10 GB (demo cleanup prevents). Fallback if Oracle is lost: any 8 GB VPS (~$10/mo) runs the same compose file unchanged. Never switch production to the fake scanner; if RAM is short, drop the monitoring containers first.

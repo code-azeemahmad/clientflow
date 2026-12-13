@@ -1,0 +1,74 @@
+# ClientFlow — Testing Strategy
+
+Goal: prove the full loop works and that tenant isolation and auth cannot regress. Tests run offline (fakes for storage, scanner, email, LLM, billing) except Postgres and Valkey, which are **real** (testcontainers) because RLS cannot be tested on SQLite.
+
+## 1. Test pyramid
+
+| Layer | Tool | Location | What | Runs |
+|---|---|---|---|---|
+| Unit | pytest | `apps/api/tests/unit/` | Pure logic: reminder schedule, quiet hours, recurrence periods, AI decision checks, plan limits, token hashing, status machines | every commit |
+| Integration (API + DB) | pytest + httpx `ASGITransport` + testcontainers PG18/Valkey + moto | `tests/integration/` | Endpoints end-to-end through services and RLS; Celery tasks run eagerly | every PR |
+| Security | pytest | `tests/security/` | RLS forced on all tables, cross-tenant matrix, authz matrix, CSRF on all non-GET routes, token replay/expiry, rate limits, upload abuse | every PR |
+| Migrations | pytest + Alembic | `tests/integration/test_migrations.py` | upgrade → downgrade -1 → upgrade on fresh DB | every PR |
+| Frontend unit | Vitest + Testing Library | `apps/web/tests/unit/` | Status mapping, formatters, upload helper, form schemas, key components | every PR |
+| E2E | Playwright (+ axe) | `apps/web/tests/e2e/` | Real stack via `compose.dev.yml` with fake LLM + fake scanner + Mailpit | every PR to `main` (≈ 5 min) |
+| AI eval | `evals/run_eval.py` | `apps/api/evals/` | Accuracy/recall/cost on synthetic set | manual workflow |
+| Security scans | gitleaks, pip-audit, pnpm audit, Trivy, ZAP baseline | CI | Secrets, CVEs, web vulns | PR + weekly |
+| Performance smoke | k6 (optional) or `locust` | `infra/scripts/` | Dashboard p95 with 300 clients seeded | before launch |
+
+Coverage target: ≥ 80 % lines on `app/modules/*/service.py` and `app/core/`; don't chase coverage on routers/integrations.
+
+## 2. Fixtures and data
+
+- `conftest.py`: session-scoped containers; migrate once; each test in a transaction rolled back, **connected as `clientflow_app`** (so RLS applies).
+- `factories.py`: `make_firm()`, `make_staff(firm, role)`, `make_client(firm)`, `make_request(client, items=…)`, `make_upload(item, status=…)`.
+- Helper clients: `staff_client(user)` (logged-in + MFA + CSRF), `portal_client(request)`.
+- Time control: `freezegun` for reminders/recurrence/retention.
+- EICAR string for scanner tests (fake scanner flags it; one CI job runs real clamd).
+
+## 3. Must-have test cases by phase
+
+| Phase | Tests |
+|---|---|
+| P1 Foundation | health/readiness; RFC 9457 error shape; request-id propagation; `tenant_session` sets setting; **schema test: every `firm_id` table has RLS enabled+forced** |
+| P2 Auth | signup no-enumeration; verify token single-use/expiry; login lockout; MFA enrol/verify/recovery; MFA required on S routes; session idle/absolute expiry; logout revokes; reset revokes all; invite flow; CSRF required |
+| P3 Core | client CRUD + uniqueness; template CRUD; request create from template copies items; status machine transitions (table-driven); plan limit 402; **cross-tenant 404 for every resource** |
+| P4 Portal/uploads | link → POST exchange only; GET doesn't create session; portal scope (other request 404); presign validation (type/size/item state); complete with wrong size → deleted; scan clean → received; EICAR → infected + deleted; download only clean + audited; expire_pending |
+| P5 Jobs | reminder due calc; quiet hours; max reminders; stop on complete; manual nudge 1/h; recurrence idempotent (run twice → 1 request); email idempotency key; demo emails suppressed; notifications created |
+| P6 AI | checks table-driven (type/period/name/legible combos → decision); invalid JSON → retry → needs_review; quota error → graceful; injection fixture with fake provider returning injected text still validated by enum; demo AI cap |
+| P7 Reports/billing/demo | CSV columns; HTML report renders; audit entries for listed actions; Paddle webhook signature (valid/invalid), idempotent replay, plan update; demo start caps (per IP, global); demo cleanup deletes firm + objects |
+| P8 Deploy | Smoke test script against staging/prod; ZAP baseline; backup + restore drill |
+
+## 4. E2E scenarios (Playwright)
+
+1. **staff-onboarding:** signup → open Mailpit → verify → login → MFA enrol (TOTP generated in test with the secret) → dashboard.
+2. **request-loop:** create client → request from *UK MTD quarterly* → send → read portal link from Mailpit → portal upload PDF → "Looks good" → staff accepts all → request complete → report CSV downloads.
+3. **reject-loop:** staff rejects with note → client email in Mailpit → client re-uploads → accepted.
+4. **mismatch-warning:** fake LLM returns wrong_type for filename `*-wrongtype.pdf` → portal warning visible.
+5. **demo:** landing → "Try the demo" → dashboard with seeded data → "Open as client" → portal preview banner → Outbox shows suppressed email.
+6. **a11y:** axe on landing, login, dashboard, request detail, portal (no serious/critical violations).
+
+## 5. Acceptance criteria (major features)
+
+| Feature | Accepted when |
+|---|---|
+| Auth | E2E 1 passes; all P2 tests green; MFA cannot be bypassed on any S route (authz matrix) |
+| Tenant isolation | Cross-tenant matrix covers every `S` route with a foreign id → 404; RLS schema test green |
+| Request loop | E2E 2 and 3 pass; request status derived correctly in all table-driven cases |
+| Uploads | Only clean files downloadable; oversize and wrong-type files deleted; EICAR blocked (real clamd job) |
+| Reminders | Simulated 30-day timeline (freezegun) sends exactly the expected reminders, none in quiet hours, none after completion |
+| Recurrence | Quarterly series over 1 year produces exactly 4 requests, each once |
+| AI | Eval report meets targets in `ai-validation.md`; portal warning appears ≤ 10 s locally with fake provider |
+| Demo | E2E 5 passes; caps enforced; expired demo firms removed within 30 min of expiry |
+| Billing | Sandbox checkout completes; webhook updates plan; replayed webhook is a no-op |
+| Ops | Fresh VM → deployed via workflow; restore drill restores yesterday's backup into a scratch DB and row counts match |
+
+## 6. Commands
+
+```bash
+make test            # backend unit + integration + security
+make test-web        # vitest
+make e2e             # compose up (test profile) + playwright
+make check           # lint + typecheck + test + test-web (run before every PR)
+uv run python -m evals.run_eval --provider gemini   # manual AI eval
+```
