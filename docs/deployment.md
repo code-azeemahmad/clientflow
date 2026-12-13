@@ -18,6 +18,7 @@ No separate staging VM (free limits). Use a **pre-deploy smoke run** of the prod
 git clone … && cd clientflow
 cp infra/compose/.env.example infra/compose/.env    # dev DB passwords + optional host ports; compose reads it
 cp apps/api/.env.example apps/api/.env && cp apps/web/.env.example apps/web/.env   # from T1.1 (optional overrides)
+make hooks      # pre-commit install (first commit builds gitleaks once, a few minutes)
 make dev        # docker compose -f infra/compose/compose.dev.yml up --build
 make migrate    # alembic upgrade head (as clientflow_owner)
 make seed-dev   # optional: a dev firm with sample data

@@ -8,7 +8,7 @@ Status: `todo` · `doing` · `done` · `blocked`. Only **one** task is `doing` a
 | T0.2 | Backend skeleton (uv, FastAPI, ruff, mypy, pytest, Dockerfile) | P0 | done | 2026-12-13 | |
 | T0.3 | Frontend skeleton (Next 16, TS strict, Tailwind 4, Vitest, Playwright); verify `proxy.ts` | P0 | done | 2026-12-13 | Node 24 LTS installed; D-26 test deps |
 | T0.4 | `compose.dev.yml` + DB roles init | P0 | done | 2026-12-13 | host ports overridable (`*_HOST_PORT`) |
-| T0.5 | pre-commit hooks | P0 | todo | | |
+| T0.5 | pre-commit hooks | P0 | done | 2026-12-14 | gitleaks scans staged only; full scan in T0.6 |
 | T0.6 | CI workflow | P0 | todo | | |
 | T0.7 | Cloud accounts: domain → Cloudflare, Oracle A1 VM, R2/Resend/Gemini/Paddle/Sentry signups | P0 | todo | | Start in week 1 (capacity) |
 | T1.1 | Settings (`config.py`, `.env.example`) | P1 | todo | | |

@@ -6,7 +6,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 - **Phase:** P0 — Setup (in progress)
 - **Current task:** —
-- **Next task:** T0.5
+- **Next task:** T0.6
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -45,6 +45,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-14 — T0.5 pre-commit hooks
+- Done: `.pre-commit-config.yaml` (`make hooks` = `pre-commit install`). External repos are pinned by SHA: pre-commit-hooks v6.0.0 (end-of-file-fixer, check-merge-conflict, detect-private-key, check-added-large-files 500 KB) and gitleaks v8.30.1 (official golang hook; v8.30.1 pinned by hand because autoupdate picks v8.30.0). Local `system` hooks run the locked tools: ruff check/format via `uv run --project apps/api --locked`; mypy via `make typecheck-api` (only on `app/`, `pyproject.toml`, `uv.lock`; serial); prettier `--write` and eslint run from `apps/web` with the path prefix stripped. `language: fail` hooks block `.env*` (except `.env.example`), keys (`pem/key/p12/pfx`) and `apps/api/evals/dataset/private/`. Generated files are excluded. Makefile `lint-api`/`typecheck-api`/`test` now use `uv run --locked`, matching the hooks. README/deployment setup mention `make hooks` and the re-stage-after-format flow.
+- Decisions: kept the golang gitleaks hook over `gitleaks-docker`, which pulls an unpinned `:latest`. The first build takes about 6 min once per machine and was OOM-killed while the dev stack was running on this 6 GB WSL box. No `.gitleaks.toml` yet: full history and tree scans are clean, and no allowlist is needed.
+- Tests: `pre-commit run -a` clean (12 hooks). Probes: ghp_ token blocked (redacted output), ruff unused import, mypy type error, eslint `any`, missing EOF newline fixed, prettier rewrite, `.env.probe` and `.pem` blocked, `.env.example` allowed; filenames with spaces, leading dashes and shell metacharacters are safe. `make check` green. code-reviewer: no Must-fix (3 Should-fix applied). security-reviewer: no Critical/High; M-1 wording and L-1 blocking hooks applied; full gitleaks history and tree scans clean.
+- Follow-ups: **T0.6** must be the real gate, because hooks can be skipped (`--no-verify`, `SKIP=`): checkout `fetch-depth: 0` + `gitleaks git --redact` at v8.30.1 (pinned binary or digest-pinned image) failing on findings; re-run `make lint`/`make typecheck`; make the security job a required check on `main`; flag diffs adding `gitleaks:allow` or touching `.gitleaksignore`/`.gitleaks.toml`. **Ask the owner:** enable GitHub secret scanning + push protection (free for public repos) and Dependabot for the `pre-commit` ecosystem. Optional `.gitleaks.toml` (`useDefault = true` + DSN-with-credentials rule, allowlisting only the exact dev placeholders). **T1.9:** if `scripts/*.py` appears at the repo root, extend the ruff hooks/Makefile to cover it.
+- Next: T0.6 CI.
 
 ### 2026-12-13 — T0.4 Local compose (dev stack + DB roles)
 - Done: `infra/compose/compose.dev.yml` (project `clientflow`): postgres 18, valkey 9, mailpit v1.35.1, api (Dockerfile `dev` target: dev deps, uvicorn `--reload`, `app/` mounted read-only, uid 10001, `cap_drop ALL`, no-new-privileges), web (`node:24-slim`, corepack pnpm, container-owned `node_modules`/`.next` volumes, drops to `node` via `runuser`, caps limited to CHOWN/SETUID/SETGID). All ports bind to 127.0.0.1 and are overridable with `*_HOST_PORT`. Secrets come from the gitignored `infra/compose/.env` (`.env.example` committed; compose fails with `:?` if a variable is missing; `make dev/down/migrate/seed-dev/psql` print the `cp` hint if the file is missing). `infra/scripts/create_db_roles.sql` (owner + app, NOBYPASSRLS, app has CONNECT only with no TEMPORARY, default privileges, EXECUTE revoked from PUBLIC) and `create_db_roles.dev.sql` (BYPASSRLS `clientflow_readonly` for the MCP server; refuses unless `CLIENTFLOW_ENV=dev`). Both read passwords via `\getenv`, reject unset or empty values, and suppress statement logging so a failing `CREATE ROLE` never logs a password.

@@ -13,7 +13,7 @@ PSQL_USER := clientflow_owner
 DB_NAME   := clientflow
 
 .PHONY: help dev down migrate seed-dev psql test test-web e2e lint lint-api lint-web \
-	typecheck typecheck-api typecheck-web check openapi
+	typecheck typecheck-api typecheck-web check hooks openapi
 
 help: ## List available targets
 	@awk 'BEGIN {FS = ":.*## "; printf "Usage: make <target>\n\nTargets:\n"} \
@@ -47,7 +47,7 @@ psql: $(COMPOSE_ENV) ## Open psql in the dev database (PSQL_USER=clientflow_owne
 # --- Tests ----------------------------------------------------------------
 
 test: ## Backend tests (pytest + testcontainers; Docker must be running)
-	cd $(API_DIR) && uv run pytest
+	cd $(API_DIR) && uv run --locked pytest
 
 test-web: ## Frontend unit tests (vitest)
 	$(PNPM_WEB) test
@@ -60,7 +60,7 @@ e2e: ## Playwright E2E against the local stack (run `make dev` first)
 lint: lint-api lint-web ## Lint + format check (ruff, eslint, prettier)
 
 lint-api:
-	cd $(API_DIR) && uv run ruff check . && uv run ruff format --check .
+	cd $(API_DIR) && uv run --locked ruff check . && uv run --locked ruff format --check .
 
 lint-web:
 	$(PNPM_WEB) lint && $(PNPM_WEB) exec prettier --check .
@@ -68,12 +68,15 @@ lint-web:
 typecheck: typecheck-api typecheck-web ## Type check (mypy strict, tsc)
 
 typecheck-api:
-	cd $(API_DIR) && uv run mypy app
+	cd $(API_DIR) && uv run --locked mypy app
 
 typecheck-web:
 	$(PNPM_WEB) typecheck
 
 check: lint typecheck test test-web ## Everything except e2e (run before every PR)
+
+hooks: ## Install git pre-commit hooks (convenience only; CI is the gate)
+	pre-commit install
 
 # --- Contract -------------------------------------------------------------
 
