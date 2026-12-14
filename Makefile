@@ -80,7 +80,7 @@ hooks: ## Install git pre-commit hooks (convenience only; CI is the gate)
 
 # --- Contract -------------------------------------------------------------
 
-# TODO(T1.9): wire export script and RTK Query codegen config when they exist.
+# Generated files: never edit by hand. CI (web job) runs this and fails on any diff.
 openapi: ## Export contracts/openapi.json and regenerate the RTK Query client
-	cd $(API_DIR) && uv run python scripts/export_openapi.py
-	$(PNPM_WEB) exec rtk-query-codegen-openapi openapi-config.ts
+	cd $(API_DIR) && uv run --locked python scripts/export_openapi.py
+	$(PNPM_WEB) exec rtk-query-codegen-openapi openapi-config.mjs

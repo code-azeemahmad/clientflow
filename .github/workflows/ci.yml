@@ -1,7 +1,7 @@
 # CI gate for every PR and push to main (docs/deployment.md §6). Job names (api, web, security)
 # are the required status checks on main, so keep them stable.
 # Jobs reuse the Makefile targets so CI, `make check` and the pre-commit hooks run the same
-# commands. Later tasks add: migration up/down + OpenAPI drift (P1), e2e (P4), images + Trivy (P8).
+# commands. OpenAPI drift runs in the web job (T1.9). Later: e2e (P4), images + Trivy (P8).
 # Actions are pinned by commit SHA (comment = release tag); bump them deliberately.
 name: CI
 
@@ -91,6 +91,22 @@ jobs:
       - name: Install
         working-directory: apps/web
         run: pnpm install --frozen-lockfile
+      # Contract drift (T1.9): regenerate contracts/openapi.json and the RTK Query client from
+      # the code; any difference from the committed files fails the job.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: apps/api/uv.lock
+          cache-python: true
+      - name: OpenAPI contract drift (make openapi + git diff)
+        run: |
+          make openapi
+          git add --intent-to-add contracts apps/web/src/lib/api/generated.ts
+          if ! git diff --exit-code -- contracts apps/web/src/lib/api/generated.ts; then
+            echo "::error::Generated contract is stale. Run 'make openapi' and commit the result."
+            exit 1
+          fi
       - name: Lint (eslint + prettier --check)
         run: make lint-web
       - name: Type check (next typegen + tsc)
