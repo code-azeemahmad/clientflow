@@ -20,7 +20,7 @@ Enforced by tools wherever possible (`make lint`, `make typecheck`, pre-commit, 
 | Sessions | `with tenant_session(firm_id) as db:` — never create `Session()` directly |
 | Endpoints | `def` (sync) endpoints; never block on external I/O in a request except storage presign/HEAD (fast) |
 | Schemas | Pydantic v2, `model_config = ConfigDict(extra="forbid")`; string length caps; enums as `Literal`/`StrEnum` |
-| Errors | Raise domain exceptions from `core/errors.py` (`NotFound`, `Forbidden`, `Conflict`, `PlanLimitExceeded`, `ValidationFailed`, `UpstreamUnavailable`); never `HTTPException` inside services |
+| Errors | Raise domain exceptions from `core/errors.py` (`NotFoundError`, `ForbiddenError`, `ConflictError`, `PlanLimitExceededError`, `ValidationFailedError`, `UpstreamUnavailableError`, … one per `code` in `api.md` §2; ruff `N818` requires the `Error` suffix); never `HTTPException` inside services |
 | Time | `datetime.now(UTC)` only; tz-aware everywhere; `zoneinfo` for firm timezones |
 | Tasks | Thin Celery wrappers: take ids, call one service function, be idempotent; set `name=` explicitly |
 | Logging | `log = structlog.get_logger()`; events as `snake_case` strings with key/values: `log.info("upload_scanned", upload_id=…, result=…)` |

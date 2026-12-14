@@ -77,7 +77,7 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
 ## 9. Logging and privacy
 
 - Never log: passwords, tokens, cookies, Authorization headers, presigned URLs, document contents, AI raw output.
-- Client emails in logs are masked (`j***@example.com`).
+- Client emails in logs are masked (`j***@example.com`) by the scrub processor in `app/core/logging.py`. The processor also redacts values whose key names a secret: it matches key segments (snake, kebab and camel case), e.g. password, token, cookie, auth/authorization, bearer, jwt, csrf, session, api/private/access key, secret, credentials, dsn, presigned, signature, otp/totp/mfa, pin, refresh/recovery. In every string, including the event and the exception text, it strips URL query strings (presigned signatures), Bearer/Basic credentials, `secret=value` pairs, DSN passwords and Pydantic `input` echoes. It applies at any depth, including Pydantic models and dataclasses. Standard-library loggers (uvicorn, SQLAlchemy, httpx) go through the same processor; `uvicorn.access` is silenced in code because its lines carry query strings. It is a safety net: still never pass those values to a logger. Tracebacks are logged without local variables; the access log (`request_finished`) never includes query strings. `X-Request-ID` from upstream is accepted only if it matches a strict pattern (no log or header injection); in production Nginx overwrites it, so clients cannot choose the id.
 - Sentry: `send_default_pii=False`, scrub cookies/headers/bodies on `/portal/*` and `/auth/*`.
 - Retention purge deletes documents after `retention_months`; demo firms deleted after 24 h.
 

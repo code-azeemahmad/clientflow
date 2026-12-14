@@ -11,6 +11,9 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict
 
 from app.core.config import Settings, get_settings
+from app.core.errors import PROBLEM_RESPONSES, register_error_handlers
+from app.core.logging import configure_logging
+from app.core.middleware import RequestContextMiddleware
 
 API_PREFIX = "/api/v1"
 
@@ -38,15 +41,22 @@ def healthz() -> HealthResponse:
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Build the app. Without `settings`, reads the environment and fails fast if invalid."""
     settings = settings or get_settings()
+    configure_logging()
+    # Interactive docs and the live schema are for local/test only (docs/api.md §1); the
+    # public contract is the committed contracts/openapi.json (`app.openapi()` still works).
+    is_production = settings.app_env == "production"
     app = FastAPI(
         title="ClientFlow API",
         version="0.1.0",
-        docs_url="/api/docs",
+        docs_url=None if is_production else "/api/docs",
         redoc_url=None,
-        openapi_url="/api/openapi.json",
+        openapi_url=None if is_production else "/api/openapi.json",
         generate_unique_id_function=_operation_id,
+        responses=PROBLEM_RESPONSES,  # every route documents the problem shape
     )
     app.state.settings = settings
+    register_error_handlers(app)
+    app.add_middleware(RequestContextMiddleware, base_url=str(settings.app_base_url))
     app.include_router(ops_router, prefix=API_PREFIX)
     return app
 

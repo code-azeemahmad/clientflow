@@ -4,7 +4,7 @@ The **generated** OpenAPI document (`contracts/openapi.json`) is the machine con
 
 ## 1. Conventions
 
-- Base path: `/api/v1`. JSON only. Interactive docs at `/api/docs`, schema at `/api/openapi.json` — local/test only; disabled when `APP_ENV=production` (T1.1). The public contract is the committed `contracts/openapi.json`.
+- Base path: `/api/v1`. JSON only. Interactive docs at `/api/docs`, schema at `/api/openapi.json` — local/test only; disabled when `APP_ENV=production` (T1.3). The public contract is the committed `contracts/openapi.json`.
 - OpenAPI `operationId` = the route function name (e.g. `healthz`), so generated RTK Query hooks get clean names; keep route function names unique and descriptive.
 - `snake_case` fields. UUID ids. ISO 8601 UTC timestamps; dates `YYYY-MM-DD`.
 - Lists: cursor pagination `?limit=50&cursor=…` (max 100) → `{ "items": [...], "next_cursor": "…" | null }`.
@@ -15,6 +15,8 @@ The **generated** OpenAPI document (`contracts/openapi.json`) is the machine con
 - After changing any route or schema: `make openapi` (exports `contracts/openapi.json` and regenerates `apps/web/src/lib/api/generated.ts`). CI fails on drift.
 
 ## 2. Error format (RFC 9457 problem details)
+
+Every non-2xx response is `Content-Type: application/problem+json` with this shape (model `Problem` in `app/core/errors.py`). OpenAPI documents it as `application/problem+json` for 422 and 500 on every route; routes add their other statuses via `responses=`. `request_id` equals the `X-Request-ID` response header, which every response carries: the incoming `X-Request-ID` if it matches `[A-Za-z0-9._:-]{8,128}`, otherwise a new `req_<uuid7 hex>`. The header is client-controlled until Nginx overwrites it (`proxy_set_header X-Request-ID $request_id;`, deployment.md §5), so treat it as a correlation hint, never as proof. `errors` appears only for `validation_failed`, `limit` only for `plan_limit_exceeded`; `rate_limited` also sets `Retry-After`. Request validation errors list `field` (dotted path without `body`/`query`), Pydantic's error `code` and message (≤ 200 chars), never the submitted value; custom validators (`value_error`, `assertion_error`) always show `Invalid value.`, because their messages may interpolate the input. Nonstandard framework status codes map to 400/500.
 
 ```json
 {
@@ -38,9 +40,11 @@ The **generated** OpenAPI document (`contracts/openapi.json`) is the machine con
 | `not_found` | 404 | Missing **or belongs to another tenant** |
 | `conflict` | 409 | State conflict (e.g. last owner, accepted item delete) |
 | `plan_limit_exceeded` | 402 | Plan or demo quota exceeded (`limit` field included) |
-| `rate_limited` | 429 | Too many requests |
+| `rate_limited` | 429 | Too many requests (+ `Retry-After`) |
+| `method_not_allowed` | 405 | Route exists, method doesn't (+ `Allow`) |
+| `http_error` | other 4xx/5xx | Any other framework-level HTTP error (5xx also logged as `http_error`) |
 | `upstream_unavailable` | 503 | Storage/LLM/email provider down |
-| `internal_error` | 500 | Unexpected (no details leaked) |
+| `internal_error` | 500 | Unexpected (no details leaked; logged as `unhandled_error` with the request id) |
 
 ## 3. Auth legend
 
