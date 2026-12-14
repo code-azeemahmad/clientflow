@@ -87,6 +87,18 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
 - Oracle VM: SSH key only, password auth off, non-root deploy user, `ufw` allow 22 (your IP if static), 80/443 from Cloudflare IP ranges only; Oracle security list mirrors this.
 - Automatic security updates (`unattended-upgrades`); Docker images rebuilt weekly in CI.
 - Postgres, Valkey, clamd, Prometheus not exposed outside the Docker network. Grafana behind Nginx basic auth (or Cloudflare Access free).
+- Application rate limits (`app/core/ratelimit.py`, `app/core/deps.py`, api.md §5):
+  - They key on `request.client.host`, with IPv6 collapsed to its /64 so rotating addresses does not buy fresh buckets. Forwarding headers are never parsed in app code, because clients can forge them.
+  - Behind Nginx this is the real client IP only if uvicorn trusts the Nginx container. `--proxy-headers` alone trusts only 127.0.0.1, so prod also needs `--forwarded-allow-ips` set to the Nginx address only (never `*`) (T8). Nginx sets `X-Forwarded-For` from `$remote_addr`, which `real_ip_header CF-Connecting-IP` with `set_real_ip_from` limited to Cloudflare ranges has already resolved.
+  - Without this, every client shares one bucket.
+  - Identities are HMAC'd (key derived from `SECRET_KEY`) before reaching Valkey.
+  - Limits fail closed (503), except the default per-session limit.
+  - T8: Valkey `maxmemory-policy noeviction`, because eviction would silently drop `rl:` keys and Celery data.
+- JSON cache (`app/core/cache.py`):
+  - It fails open.
+  - `firm_id` is a required keyword, taken from the authenticated context; a hit skips RLS.
+  - It never holds secrets, tokens, document contents or access decisions (memberships, sessions, plan gates), because invalidation is best effort.
+  - TTL ≤ 1 h, and keys are never logged.
 - Cloudflare: SSL "Full (strict)" with Origin CA certificate; "Always Use HTTPS"; basic WAF managed rules; rate-limit rule on `/api/v1/auth/*` and `/api/v1/demo/start`.
 
 ## 11. Security checklist (gate before "portfolio launch")
@@ -94,6 +106,7 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
 - [ ] RLS forced on every tenant table; cross-tenant test matrix passes
 - [ ] All `S`/`O`/`C` endpoints covered by the authz matrix test (`tests/security/test_authz_matrix.py`)
 - [ ] MFA enforced; lockout and rate limits tested
+- [ ] Rate limits see the real client IP in prod (uvicorn `--forwarded-allow-ips` = Nginx only; two clients get separate buckets; IPv6 bucketed by /64); Valkey `noeviction`
 - [ ] Tokens hashed at rest (sessions, portal links, portal sessions, email tokens, recovery codes)
 - [ ] Nginx denies `/api/v1/metrics` and `/api/v1/readyz` publicly and sets `X-Request-ID` itself; the api port is not published outside the Docker network
 - [ ] CSRF enforced on every non-GET (test iterates all routes)

@@ -161,6 +161,26 @@ Portal `state` values shown to clients: `uploading`, `checking` (scanning or val
 
 ## 5. Rate limits
 
+Implemented in `app/core/ratelimit.py` (T1.7). It uses no FastAPI, so services can call it.
+
+How it counts:
+- Each limit is a sliding window: a sorted set in Valkey, updated atomically by a Lua script.
+- Hits are timed by Valkey's own clock (`TIME`), and only allowed hits count.
+- Keys are `rl:{scope}:{HMAC-SHA256(identity)}`, with the HMAC key derived from `SECRET_KEY`. No IP or email is stored, and none can be brute-forced back out of a key.
+
+How routes and services use it:
+- **Routes** use `app/core/deps.py::rate_limit(scope, "10/15m", key=…, fail_open=False)`.
+  - The default key is `client_ip(request)`: IPv4 as is, IPv6 as its /64.
+  - A `key` that returns `None` falls back to the client IP. It never skips the limit.
+  - Key on resolved, server-side ids (the session id after lookup), never on raw cookies or headers.
+- **Services** call `enforce(scope, parse_rate(...), identity(ip, email))`. `identity` trims, case-folds and JSON-joins the parts.
+  - Check the wider scope first (per IP, then per IP + email).
+
+Responses and failures:
+- Over the limit → `429 rate_limited` + `Retry-After` (seconds, rounded up; correct even after a limit is lowered).
+- Valkey unreachable → **fails closed** with `503 upstream_unavailable`.
+  - Only the default authenticated per-session limit uses `fail_open=True`, so a Valkey outage cannot take the whole API down.
+
 | Scope | Limit |
 |---|---|
 | `POST /auth/login` | 10 / 15 min per IP+email; 50 / 15 min per IP |

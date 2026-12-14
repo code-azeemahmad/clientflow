@@ -63,7 +63,7 @@ service.py  Business rules + transactions. Never imports FastAPI. Called by rout
 models.py   SQLAlchemy 2.x ORM models.
 ```
 
-Cross-cutting (`app/core/`): `config.py` (pydantic-settings), `db.py` (engine + `tenant_session(firm_id)`), `security.py` (argon2id, token hashing, TOTP, field encryption), `deps.py` (`current_staff`, `require_owner`, `current_portal`), `errors.py` (RFC 9457), `csrf.py`, `ratelimit.py` (Valkey), `logging.py` (structlog), `plans.py`, `metrics.py`.
+Cross-cutting (`app/core/`): `config.py` (pydantic-settings), `db.py` (engine + `tenant_session(firm_id)`), `security.py` (argon2id, token hashing, TOTP, field encryption), `deps.py` (`rate_limit`, `client_ip`; later `current_staff`, `require_owner`, `current_portal`), `errors.py` (RFC 9457), `csrf.py`, `ratelimit.py` (Valkey sliding window, no FastAPI; fails closed unless `fail_open`), `cache.py` (`get_or_set(..., firm_id=)` JSON cache ≤ 1 h, fails open; never caches access decisions), `valkey.py`, `logging.py` (structlog), `plans.py`, `metrics.py`.
 
 External systems sit behind adapters in `app/integrations/` with a `base.py` Protocol, a real implementation and a `fake.py` used by tests:
 
