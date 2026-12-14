@@ -160,7 +160,7 @@ All tasks take ids (never ORM objects), open their own `tenant_session(firm_id)`
 | `test` | CI + `make test` | testcontainers Postgres 18 + Valkey; moto for S3 API; all adapters fake |
 | `production` | Oracle VM, `compose.prod.yml` | Images from GHCR (arm64); secrets in `/opt/clientflow/.env` (0600) |
 
-All settings are typed in `app/core/config.py`; every variable is documented in `.env.example`.
+All settings are typed in `app/core/config.py` (`get_settings()`, cached; `create_app()` loads them first so a bad config fails at boot); every variable is documented in `apps/api/.env.example`. `APP_ENV` is required, and `production` refuses fake adapters and missing secrets (`deployment.md` §3).
 
 ## 11. Observability
 

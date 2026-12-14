@@ -71,6 +71,7 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
 - Production secrets in `/opt/clientflow/.env` (owner root, mode 0600), copy in your password manager.
 - Separate R2 API tokens: app token (read/write on `clientflow-docs` only), backup token (write on `clientflow-backups` only).
 - `SECRET_KEY` / `FIELD_ENCRYPTION_KEY` rotation documented in `deployment.md`.
+- Settings (`app/core/config.py`): every secret, including both DSNs and `VALKEY_URL`, is `SecretStr` (masked in `repr`/logs). `pydantic.ValidationError` keeps the raw input in `.errors()`/`.json()` and in validator locals, so `get_settings()` converts it into `SettingsError`, whose message names variables only and which chains no exception (`__cause__`/`__context__` are `None`). Never log or return `Settings` as a whole. In production, startup fails unless secrets are present (blank counts as missing) and strong enough (`SECRET_KEY` >= 64 chars, valid Fernet key), `DATABASE_URL` does not use `clientflow_owner` and differs from `MIGRATIONS_DATABASE_URL`, and public URLs are https and not loopback. When Sentry/structlog arrive (T1.3, P8): `include_local_variables=False`, no `show_locals`.
 - Claude Code is denied reading `.env` files (`.claude/settings.json`).
 
 ## 9. Logging and privacy

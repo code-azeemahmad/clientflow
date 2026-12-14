@@ -4,9 +4,9 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 ## Current state
 
-- **Phase:** P0 — Setup (in progress)
+- **Phase:** P1 — Foundation (in progress; P0 only has the manual T0.7 left)
 - **Current task:** —
-- **Next task:** T0.7
+- **Next task:** T1.2 (owner: T0.7 in parallel)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -15,7 +15,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Phase | Status | Exit criteria met on |
 |---|---|---|
 | P0 Setup | doing | |
-| P1 Foundation | todo | |
+| P1 Foundation | doing | |
 | P2 Auth & firm | todo | |
 | P3 Core domain | todo | |
 | P4 Portal & uploads | todo | |
@@ -45,6 +45,14 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-14 — T1.1 Settings
+- Done: `app/core/config.py` — pydantic-settings `Settings` (frozen, `extra="forbid"`, `hide_input_in_errors`, `env_ignore_empty`, env-only: no dotenv) for every API variable in `deployment.md` §3 plus `SMTP_HOST`/`SMTP_PORT`. `APP_ENV` required (no default). Every env: the selected adapter needs its variables. Production: required secrets/URLs (blank = missing), no `fake` adapters, email `resend`, https + non-loopback `APP_BASE_URL`, https `S3_ENDPOINT_URL`, `SECRET_KEY` >= 64 chars, valid Fernet key, `DATABASE_URL` not `clientflow_owner` and not equal to `MIGRATIONS_DATABASE_URL`; one error lists all problems by name. Secrets (incl. both DSNs and `VALKEY_URL`) are `SecretStr`. `get_settings()` (lru_cache) turns `ValidationError` into `SettingsError` with names only and no chained exception. `create_app(settings=None)` loads settings first (fail fast at import) and sets `app.state.settings`. Docs: `deployment.md` §3 (Prod column, what is not read by the API), `architecture.md` §10, `security.md` §8.
+- Decisions: `MIGRATIONS_DATABASE_URL` stays allowed in production (the migrate container will run Alembic with `APP_ENV=production`); `PADDLE_ENV=sandbox` allowed in production (portfolio); `PADDLE_PRICE_IDS` is JSON `{"<plan>:<interval>": "pri_…"}`; `ANTHROPIC_MODEL` has no default until the id is verified; `BACKUP_*` (backup script) and `NEXT_PUBLIC_SENTRY_DSN` (web) are not API settings. Fernet (AES-128-CBC + HMAC) kept as documented.
+- Tests: 106 backend (unit `tests/unit/test_config.py`, integration `test_app_settings.py`: fail-fast in `create_app`, OpenAPI has no setting values; no secret in `repr`/`str`/`ValidationError` text/`SettingsError` traceback). `make check` green. Manual: `APP_ENV=production python -c "import app.main"` fails listing names only. code-reviewer: no Must-fix; empty-value bypass, doc wording, test gaps fixed. security-reviewer: no Critical; H1 blank secrets, H2 `errors()`/`json()` leak, M1 Valkey password, M2 OpenAPI test, L2 owner DSN, L3 loopback URL, L5 doc, L7 S3 https fixed.
+- Owner to-do: add `apps/api/.env.example` and `apps/web/.env.example` (Claude's `.env.*` deny rule blocks writing them; drafts were handed over in the session).
+- Follow-ups: L1 (optional low-entropy `SECRET_KEY` check), L4 (`case_sensitive=False`: lowercase duplicates; would need aliases to change). **T1.3/P8:** Sentry `include_local_variables=False`, no structlog `show_locals`; never log `Settings`. **T1.9:** `scripts/export_openapi.py` must set `APP_ENV` (importing `app.main` builds the app). **T1.2:** `db.py` raises clearly when `DATABASE_URL` is unset outside production.
+- Next: T1.2 DB layer, `tenant_session`, Alembic, RLS helper.
 
 ### 2026-12-14 — T0.6 CI workflow
 - Done: `.github/workflows/ci.yml`. Jobs `api` (make lint-api/typecheck-api/test, uv 0.13.13 with lockfile + Python cache), `web` (corepack pnpm pinned with sha512 in `packageManager`, `COREPACK_DEFAULT_TO_LATEST=0`, version asserted, pnpm store cache, `--frozen-lockfile`, make lint-web/typecheck-web/test-web, `next build`) and `security` (gitleaks v8.30.1 checksum-verified binary: `git` full history + `dir`, with a workflow-written config, an empty ignore path and `--ignore-gitleaks-allow`; `infra/scripts/check_forbidden_files.sh`; pip-audit 2.10.1 on runtime + dev deps with `--exclude-newer`; `pnpm audit --audit-level high`). Triggers: PR, push to main, weekly, manual. `contents: read`, no persisted credentials, actions pinned by SHA, PR runs cancel superseded ones. Docs: `deployment.md` §6 (what runs now, audit triage, owner GitHub settings), `folder-structure.md`.

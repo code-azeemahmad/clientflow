@@ -27,24 +27,30 @@ make seed-dev   # optional: a dev firm with sample data
 
 `compose.dev.yml` services: `postgres` (18; init runs `infra/scripts/create_db_roles.sql` and the dev-only `create_db_roles.dev.sql`, passwords from `infra/compose/.env`), `valkey`, `mailpit`, `api` (Dockerfile `dev` target, uvicorn --reload, `app/` mounted read-only), `web` (`node:24-slim`, `pnpm dev`, container-owned `node_modules`/`.next` volumes); `worker`, `worker-ai`, `beat` are added with the Celery app (P5); optional profile `scan` (clamav) and `monitoring` (prometheus, grafana). Ports bind to `127.0.0.1`; host ports are overridable via `*_HOST_PORT` in `infra/compose/.env`. Default `SCANNER_BACKEND=fake` to save RAM locally.
 
-## 3. Configuration (env vars — full list in `.env.example`)
+## 3. Configuration (env vars)
 
-| Var | Example | Notes |
-|---|---|---|
-| `APP_ENV` | `production` | `local` / `test` / `production` |
-| `APP_BASE_URL` | `https://app.clientflow.example` | Used in emails/links |
-| `SECRET_KEY` | 64 random bytes | Signing CSRF values |
-| `FIELD_ENCRYPTION_KEY` | Fernet key | TOTP secrets |
-| `DATABASE_URL` / `MIGRATIONS_DATABASE_URL` | `postgresql+psycopg://clientflow_app:…@postgres/clientflow` / `…clientflow_owner…` | Two roles |
-| `VALKEY_URL` | `redis://valkey:6379/0` | Broker + rate limits + cache |
-| `STORAGE_BACKEND`, `S3_ENDPOINT_URL`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET` | `s3compat`, `https://<acct>.r2.cloudflarestorage.com` | R2 token scoped to one bucket |
-| `SCANNER_BACKEND`, `CLAMD_HOST`, `CLAMD_PORT` | `clamav`, `clamav`, `3310` | |
-| `EMAIL_BACKEND`, `RESEND_API_KEY`, `EMAIL_FROM_DOMAIN` | `resend` | `smtp` → Mailpit locally |
-| `LLM_PROVIDER`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `AI_RATE_LIMIT` | `gemini` | see `ai-validation.md` |
-| `PADDLE_ENV`, `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_CLIENT_TOKEN`, `PADDLE_PRICE_IDS` | `sandbox` | |
-| `SENTRY_DSN_API`, `NEXT_PUBLIC_SENTRY_DSN` | | |
-| `DEMO_ENABLED`, `DEMO_MAX_ACTIVE`, `DEMO_PER_IP_DAILY` | `true`, `200`, `5` | |
-| `BACKUP_AGE_RECIPIENT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_*` | | Separate write-only R2 token |
+API settings are typed in `apps/api/app/core/config.py` and documented per variable in `apps/api/.env.example`. `APP_ENV` is required. With `APP_ENV=production` the API refuses to start unless every **Prod** variable below is set, no adapter is `fake`, email is `resend`, `APP_BASE_URL` is https and not localhost, `S3_ENDPOINT_URL` is https, `DATABASE_URL` neither uses `clientflow_owner` nor equals `MIGRATIONS_DATABASE_URL`, `SECRET_KEY` has at least 64 characters and `FIELD_ENCRYPTION_KEY` is a valid Fernet key. Boot errors are a `SettingsError` naming variables, never values: first any value that does not parse (bad DSN prefix, port out of range, …), then — once every value parses — one error listing all missing variables and cross-field problems. Empty values (`VAR=`) count as unset. `PADDLE_ENV=sandbox` is allowed in production (portfolio edition). In every environment, a selected adapter needs its own variables (e.g. `STORAGE_BACKEND=s3compat` needs the four `S3_*`).
+
+| Var | Example | Prod | Notes |
+|---|---|---|---|
+| `APP_ENV` | `production` | ✔ | `local` / `test` / `production`; no default |
+| `APP_BASE_URL` | `https://app.clientflow.example` | https | Used in emails/links; default `http://localhost:3000` |
+| `SECRET_KEY` | 64 random bytes (`secrets.token_urlsafe(64)`) | ✔ | Signing CSRF values |
+| `FIELD_ENCRYPTION_KEY` | Fernet key | ✔ | TOTP secrets |
+| `DATABASE_URL` / `MIGRATIONS_DATABASE_URL` | `postgresql+psycopg://clientflow_app:…@postgres/clientflow` / `…clientflow_owner…` | ✔ / — | Two roles. The owner DSN is not required by the API; give it only to the migrate container |
+| `VALKEY_URL` | `redis://valkey:6379/0` | ✔ | Broker + rate limits + cache |
+| `STORAGE_BACKEND`, `S3_ENDPOINT_URL`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET` | `s3compat`, `https://<acct>.r2.cloudflarestorage.com` | ✔ | `fake` \| `s3compat`; R2 token scoped to one bucket |
+| `SCANNER_BACKEND`, `CLAMD_HOST`, `CLAMD_PORT` | `clamav`, `clamav`, `3310` | ✔ | `fake` \| `clamav` |
+| `EMAIL_BACKEND`, `SMTP_HOST`, `SMTP_PORT`, `RESEND_API_KEY`, `EMAIL_FROM_DOMAIN` | `resend` | ✔ (resend) | `fake` \| `smtp` (Mailpit locally) \| `resend` |
+| `LLM_PROVIDER`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `AI_RATE_LIMIT` | `gemini` | ✔ (provider key) | see `ai-validation.md`; `AI_RATE_LIMIT` is `<n>/s\|m\|h` |
+| `PADDLE_ENV`, `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_CLIENT_TOKEN`, `PADDLE_PRICE_IDS` | `sandbox` | ✔ (all but env) | `PADDLE_PRICE_IDS` is JSON `{"<plan>:<interval>": "pri_…"}` |
+| `SENTRY_DSN_API` | | | Optional |
+| `DEMO_ENABLED`, `DEMO_MAX_ACTIVE`, `DEMO_PER_IP_DAILY` | `true`, `200`, `5` | | Defaults `false`, `200`, `5` |
+
+Not read by the API:
+- `NEXT_PUBLIC_SENTRY_DSN`: web, documented in `apps/web/.env.example`.
+- `BACKUP_AGE_RECIPIENT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_*`: backup script (P8), with a separate write-only R2 token.
+- `CLIENTFLOW_*_PASSWORD`, `*_HOST_PORT`: dev compose only (`infra/compose/.env.example`).
 
 ## 4. One-time cloud setup (checklist)
 
