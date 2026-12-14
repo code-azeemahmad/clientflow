@@ -25,6 +25,7 @@ DB_NAME = "clientflow"
 # Pristine copy taken before any test connects: CREATE DATABASE ... TEMPLATE copies the
 # schema privileges and default privileges set by the role script (they live per database).
 TEMPLATE_DB_NAME = "clientflow_template"
+UNREACHABLE_VALKEY = "redis://127.0.0.1:1/0"  # nothing listens on port 1
 
 
 def _reset_connection_caches() -> None:
@@ -208,6 +209,16 @@ def valkey_client(valkey: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[redi
         yield client
     finally:
         client.close()
+
+
+@pytest.fixture
+def unreachable_valkey(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`VALKEY_URL` points at a port where nothing listens: every call fails fast."""
+    from app.core.config import get_settings  # noqa: PLC0415
+
+    monkeypatch.setenv("VALKEY_URL", UNREACHABLE_VALKEY)
+    get_settings.cache_clear()
+    _reset_connection_caches()
 
 
 @pytest.fixture

@@ -21,10 +21,10 @@ clientflow/
 │   │   │   │   ├── config.py                  # pydantic-settings (every env var typed)
 │   │   │   │   ├── db.py                      # engine, tenant_session(firm_id), system_session()
 │   │   │   │   ├── security.py                # argon2id, tokens, TOTP, Fernet field encryption
-│   │   │   │   ├── deps.py                    # current_staff, require_owner, current_portal
+│   │   │   │   ├── deps.py                    # rate_limit, client_ip; current_staff, require_owner, current_portal
 │   │   │   │   ├── errors.py                  # domain exceptions → RFC 9457
 │   │   │   │   ├── csrf.py  ratelimit.py      # double-submit CSRF; Valkey sliding window
-│   │   │   │   ├── cache.py                   # tiny Valkey JSON cache helper (TTL)
+│   │   │   │   ├── cache.py                   # Valkey JSON cache: get_or_set(..., firm_id=), fails open
 │   │   │   │   ├── logging.py                 # structlog, request-id middleware, scrubbing
 │   │   │   │   ├── plans.py                   # plan limits
 │   │   │   │   ├── metrics.py                 # prometheus_client metrics (multiprocess-aware)

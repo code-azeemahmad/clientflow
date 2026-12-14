@@ -28,7 +28,6 @@ from app.main import create_app
 from tests.support import API_ROOT
 
 BASE_URL = "https://app.clientflow.example"
-UNREACHABLE_VALKEY = "redis://127.0.0.1:1/0"  # nothing listens on port 1
 
 
 def get_item(item_id: str) -> dict[str, str]:
@@ -100,16 +99,6 @@ def test_readyz_is_a_503_problem_without_database(
     assert [(e["check"], e["error"]) for e in failed] == [
         ("database", "DatabaseNotConfiguredError")
     ]
-
-
-@pytest.fixture
-def unreachable_valkey(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.core.config import get_settings  # noqa: PLC0415
-    from tests.conftest import _reset_connection_caches  # noqa: PLC0415
-
-    monkeypatch.setenv("VALKEY_URL", UNREACHABLE_VALKEY)
-    get_settings.cache_clear()
-    _reset_connection_caches()
 
 
 @pytest.mark.usefixtures("migrated_app", "unreachable_valkey")

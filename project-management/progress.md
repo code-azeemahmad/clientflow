@@ -6,7 +6,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 - **Phase:** P1 — Foundation (in progress; P0 only has the manual T0.7 left)
 - **Current task:** —
-- **Next task:** T1.7 (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
+- **Next task:** T1.8 (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -46,6 +46,37 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-14 — T1.7 Rate limiting + cache (Valkey)
+- **Merged before this:** T1.6 as PR #10 (squash `64cd0a6`), CI green on the PR and on `main`.
+- **Done:**
+  - `app/core/ratelimit.py` (no FastAPI):
+    - `parse_rate("10/15m")`.
+    - Sliding window: a sorted set updated by an atomic Lua script, timed by Valkey `TIME`. Refused hits are not recorded. `Retry-After` stays correct after a limit is lowered.
+    - Keys are `rl:{scope}:{HMAC-SHA256}`, with the key derived from `SECRET_KEY`.
+    - `identity(*parts)` normalises the parts and JSON-joins them.
+    - `enforce(..., fail_open=False)`: over the limit → 429 + `Retry-After`; Valkey down → 503, unless `fail_open`.
+  - `app/core/deps.py`:
+    - `client_ip` (IPv6 → /64; IPv4-mapped → IPv4).
+    - `rate_limit(scope, rate, key=, fail_open=)`. A `None` key falls back to the client IP. Scope and rate are validated at import.
+  - `app/core/cache.py`:
+    - `get_or_set(key, ttl, fn, *, firm_id)` and `invalidate(*keys, firm_id)`.
+    - Entries live under `cache:global:` or `cache:firm:{id}:`. Values are JSON, round-tripped on a miss too. TTL ≤ 1 h.
+    - Fails open, and keys are never logged.
+  - Shared `unreachable_valkey` fixture in conftest.
+  - Docs: `api.md` §5, `architecture.md`, `security.md` §10/§11, `folder-structure.md`.
+- **Decisions:**
+  - Limits fail closed by default; only the default per-session API limit will be `fail_open`.
+  - The client IP comes only from `request.client.host`, with proxy trust in uvicorn (T8).
+- **Tests:** 410 backend: parsing, IPv6 bucketing, HMAC keys, sliding, refused hits not recorded, lowered limit, Valkey clock, 5-thread concurrency, 429/503 over HTTP, `None` key fallback, fail-open, cache hit/miss shape, firm namespacing, corrupt-entry repair, non-JSON values rejected, Valkey down.
+- **Reviews:**
+  - code-reviewer: no Must-fix. Applied: FastAPI split out to `deps.py`, `fail_open`, consistent return shape, required `firm_id`.
+  - security-reviewer: no Critical or High. Applied: M1 (IPv6 /64), M2 (`None` key no longer skips), and L1–L8: HMAC, `identity()`, `fail_open`, Valkey clock, retry-after after a lowered limit, firm-scoped cache, no access decisions cached and TTL ≤ 1 h, keys not logged.
+  - Not done: register the Lua script once per client (minor overhead); no stampede lock (documented).
+- **Follow-ups:**
+  - **T8:** uvicorn `--forwarded-allow-ips` = Nginx only; Nginx `set_real_ip_from` limited to Cloudflare ranges; Valkey `maxmemory-policy noeviction`.
+  - **T2.3/T2.4:** login runs `enforce` per IP, then per `identity(ip, email)`. The default per-session limit is keyed on the resolved session id, with `fail_open=True`.
+- **Next:** T1.8 Audit service.
 
 ### 2026-12-14 — T1.6 `/readyz`, `/metrics`
 - Merged before this: T1.5 as PR #9 (squash `8f55384`), CI green on the PR and `main`.
