@@ -27,7 +27,9 @@ clientflow/
 │   │   │   │   ├── cache.py                   # tiny Valkey JSON cache helper (TTL)
 │   │   │   │   ├── logging.py                 # structlog, request-id middleware, scrubbing
 │   │   │   │   ├── plans.py                   # plan limits
-│   │   │   │   └── metrics.py                 # prometheus_client registry
+│   │   │   │   ├── metrics.py                 # prometheus_client metrics (multiprocess-aware)
+│   │   │   │   ├── ops.py                     # /healthz /readyz /metrics router
+│   │   │   │   └── valkey.py                  # process-wide Valkey client (redis-py)
 │   │   │   ├── models.py                      # imports every modules/*/models.py (Alembic, schema tests)
 │   │   │   ├── modules/                       # each: router.py schemas.py service.py models.py
 │   │   │   │   ├── auth/ firms/ clients/ templates/ requests/ items/

@@ -4,38 +4,21 @@
 is the ASGI entry point used by uvicorn (`uvicorn app.main:app`).
 """
 
-from typing import Literal
-
-from fastapi import APIRouter, FastAPI
+from fastapi import FastAPI
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, ConfigDict
 
 from app.core.config import Settings, get_settings
 from app.core.errors import PROBLEM_RESPONSES, register_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
+from app.core.ops import ops_router
 
 API_PREFIX = "/api/v1"
-
-
-class HealthResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    status: Literal["ok"]
 
 
 def _operation_id(route: APIRoute) -> str:
     """Use the route function name as the OpenAPI operationId (clean RTK Query hook names)."""
     return route.name
-
-
-ops_router = APIRouter(tags=["ops"])
-
-
-@ops_router.get("/healthz", response_model=HealthResponse)
-def healthz() -> HealthResponse:
-    """Liveness probe: the process is up and serving requests. No dependencies are checked."""
-    return HealthResponse(status="ok")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

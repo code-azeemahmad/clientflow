@@ -27,13 +27,18 @@ DB_NAME = "clientflow"
 TEMPLATE_DB_NAME = "clientflow_template"
 
 
-def _reset_db_caches() -> None:
+def _reset_connection_caches() -> None:
+    """Drop the cached engine, session factory and Valkey client (they read settings)."""
     from app.core.db import get_engine, get_sessionmaker  # noqa: PLC0415
+    from app.core.valkey import get_valkey  # noqa: PLC0415
 
     if get_engine.cache_info().currsize:
         get_engine().dispose()
     get_engine.cache_clear()
     get_sessionmaker.cache_clear()
+    if get_valkey.cache_info().currsize:
+        get_valkey().close()
+    get_valkey.cache_clear()
 
 
 @pytest.fixture(autouse=True)
@@ -45,10 +50,10 @@ def isolated_settings_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         monkeypatch.delenv(name.upper(), raising=False)
     monkeypatch.setenv("APP_ENV", "test")
     get_settings.cache_clear()
-    _reset_db_caches()
+    _reset_connection_caches()
     yield
     get_settings.cache_clear()
-    _reset_db_caches()
+    _reset_connection_caches()
 
 
 @pytest.fixture
@@ -130,9 +135,15 @@ def migrated_database(postgres: PostgresUrls) -> Iterator[PostgresUrls]:
     Tests that commit to it (`migrated_app`) must use fresh ids (uuid4) and never assume
     empty tables; prefer the `db` fixture, which rolls everything back.
     """
+    from app.core.config import get_settings  # noqa: PLC0415
+
     with _scratch(postgres) as urls, pytest.MonkeyPatch.context() as patch:
         patch.setenv("MIGRATIONS_DATABASE_URL", urls.owner)
-        command.upgrade(alembic_config(), "head")
+        get_settings.cache_clear()  # may hold settings cached by an earlier test
+        try:
+            command.upgrade(alembic_config(), "head")
+        finally:
+            get_settings.cache_clear()
         yield urls
 
 
@@ -190,6 +201,7 @@ def valkey_client(valkey: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[redi
 
     monkeypatch.setenv("VALKEY_URL", valkey)
     get_settings.cache_clear()
+    _reset_connection_caches()
     client = redis.Redis.from_url(valkey)
     client.flushdb()
     try:
@@ -230,7 +242,7 @@ def _point_app_at(urls: PostgresUrls, monkeypatch: pytest.MonkeyPatch) -> Postgr
 
     monkeypatch.setenv("DATABASE_URL", urls.app)
     get_settings.cache_clear()
-    _reset_db_caches()
+    _reset_connection_caches()
     return urls
 
 

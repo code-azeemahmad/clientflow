@@ -6,7 +6,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 - **Phase:** P1 — Foundation (in progress; P0 only has the manual T0.7 left)
 - **Current task:** —
-- **Next task:** T1.6 (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
+- **Next task:** T1.7 (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -46,6 +46,15 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-14 — T1.6 `/readyz`, `/metrics`
+- Merged before this: T1.5 as PR #9 (squash `8f55384`), CI green on the PR and `main`.
+- Done: `app/core/ops.py` (ops router moved out of `main.py`): `/healthz`; `/readyz` (`SELECT 1` as the app with `statement_timeout 2s`, Valkey `PING`; `503` problem `upstream_unavailable`, failing check logged by exception type only); `/metrics`. Both internal endpoints out of OpenAPI and access log. `app/core/metrics.py`: `http_request_duration_seconds` (method ∈ known set or `OTHER`, route **name**, status or `aborted`) and `http_request_errors_total` (5xx + aborted), recorded by `RequestContextMiddleware` (never fails the request: `metrics_failed` logged); multiprocess-aware via `PROMETHEUS_MULTIPROC_DIR`. `app/core/valkey.py` (cached client, 2 s timeouts). Engine `connect_timeout 5s`. Docs: `api.md` §4, `architecture.md` §11, `deployment.md` §8, `security.md` §11, `folder-structure.md`.
+- Decisions: route label = route name, because FastAPI 0.168 includes routers lazily and `scope["route"].path` lacks the prefix. Container healthcheck stays on `/healthz`; `/readyz` gates deploys.
+- Tests: 336 backend (readiness ok / no DB / unreachable Valkey < 3 s; labels, unmatched, unknown methods, 5xx and mid-stream abort counted, metrics failure isolated, two-process multiprocess aggregation, OpenAPI exclusion, quiet logs). Fixed `migrated_database` reading stale cached settings.
+- Reviews: code-reviewer Must-fix 1 (mid-stream abort recorded as 200) and 2 (metrics exception could replace the response) fixed; Should-fix 3–7 and nits applied. Not done (by design, T8): in-app guard for `/metrics` — Nginx deny is a launch checklist item.
+- Follow-ups: **T8:** compose.prod `PROMETHEUS_MULTIPROC_DIR` tmpfs on api only, `--workers 2 --no-access-log`, Nginx deny for metrics/readyz.
+- Next: T1.7 Rate limiting + cache.
 
 ### 2026-12-14 — T1.5 Test harness + RLS schema test
 - Merged before this: D-28 revoke firm DELETE as PR #8 (squash `c6fe090`), CI green on the PR and `main`.

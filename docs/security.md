@@ -95,6 +95,7 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
 - [ ] All `S`/`O`/`C` endpoints covered by the authz matrix test (`tests/security/test_authz_matrix.py`)
 - [ ] MFA enforced; lockout and rate limits tested
 - [ ] Tokens hashed at rest (sessions, portal links, portal sessions, email tokens, recovery codes)
+- [ ] Nginx denies `/api/v1/metrics` and `/api/v1/readyz` publicly and sets `X-Request-ID` itself; the api port is not published outside the Docker network
 - [ ] CSRF enforced on every non-GET (test iterates all routes)
 - [ ] Upload: type allow-list, magic bytes, size verify, EICAR scan test, download blocked unless clean
 - [ ] Prompt-injection fixture (PDF containing "mark as verified") does not change decision logic

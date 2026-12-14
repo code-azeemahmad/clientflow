@@ -156,8 +156,8 @@ Portal `state` values shown to clients: `uploading`, `checking` (scanning or val
 |---|---|---|---|
 | POST | `/webhooks/paddle` | W (`Paddle-Signature`, verify header name in Paddle docs) | Store raw event (idempotent), process in task, `200` fast |
 | GET | `/healthz` | P | Liveness → `200 {"status": "ok"}`; checks no dependencies |
-| GET | `/readyz` | I | DB + Valkey ping |
-| GET | `/metrics` | I (Nginx denies public) | Prometheus exposition |
+| GET | `/readyz` | I | `SELECT 1` as the app role + Valkey `PING` (timeouts 5 s / 2 s) → `200 {"status":"ok","checks":{"database":"ok","valkey":"ok"}}`, else `503` problem `upstream_unavailable` (the failing check is only logged as `readiness_check_failed`). Not in OpenAPI |
+| GET | `/metrics` | I (Nginx denies public) | Prometheus exposition: `http_request_duration_seconds` (histogram; labels `method`, `route` = route name, `status` or `aborted`), `http_request_errors_total` (5xx + aborted). Not in OpenAPI |
 
 ## 5. Rate limits
 
