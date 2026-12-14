@@ -28,7 +28,7 @@ Versions were checked against npm/PyPI and official sites on **2026-12-13**. Pin
 | Next.js | 16.5.x | Web app (App Router, standalone output) | Developer skill | Yes |
 | React | 19.3.x | UI | — | Yes |
 | TypeScript | 5.x (strict) | Types | — | Yes |
-| Redux Toolkit + RTK Query (+ react-redux 9.x bindings, D-29 pending approval) | current 2.x | API data fetching/caching, cross-page UI state | Developer skill; RTK Query codegen from OpenAPI gives typed hooks; react-redux provides the React hooks (`useDispatch`/`useSelector`, RTK Query hooks) | Yes |
+| Redux Toolkit + RTK Query (+ react-redux 9.x bindings, D-29) | current 2.x | API data fetching/caching, cross-page UI state | Developer skill; RTK Query codegen from OpenAPI gives typed hooks; react-redux provides the React hooks (`useDispatch`/`useSelector`, RTK Query hooks) | Yes |
 | @rtk-query/codegen-openapi | current | Generates the API slice from `contracts/openapi.json` | Keeps FE/BE types in sync | Yes |
 | Tailwind CSS | 4.3.x | Styling | Developer skill | Yes |
 | react-hook-form + zod | zod 4.x | Forms + client validation (server stays authoritative) | — | Yes |

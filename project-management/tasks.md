@@ -19,7 +19,7 @@ Status: `todo` · `doing` · `done` · `blocked`. Only **one** task is `doing` a
 | T1.6 | `/readyz`, `/metrics` | P1 | done | 2026-12-14 | route-name labels; multiprocess + Nginx deny planned for T8 |
 | T1.7 | Rate limiting + cache (Valkey) | P1 | done | 2026-12-14 | HMAC keys, IPv6 /64, fail closed (opt-in open); cache firm-scoped, fails open |
 | T1.8 | Audit service | P1 | done | 2026-12-14 | AuditAction constants; same-transaction record; metadata redaction + caps |
-| T1.9 | OpenAPI export + RTK Query codegen + drift check | P1 | doing | | |
+| T1.9 | OpenAPI export + RTK Query codegen + drift check | P1 | done | 2026-12-14 | D-29 (react-redux approved); drift check proven on PR #13 |
 | T2.1 | Security primitives (argon2, tokens, TOTP, Fernet, QR) | P2 | todo | | |
 | T2.2 | Celery app + auth emails (Mailpit/Resend) | P2 | todo | | |
 | T2.3 | Signup + email verification | P2 | todo | | |
