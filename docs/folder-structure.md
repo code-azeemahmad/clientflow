@@ -45,7 +45,7 @@ clientflow/
 │   │   │   │              retention.py demo.py metrics.py billing.py
 │   │   │   └── seed/ doc_types.yaml system_templates.yaml demo_dataset.yaml
 │   │   ├── seed_assets/demo/                  # synthetic, watermarked sample files
-│   │   ├── alembic/ env.py versions/ helpers/rls.py helpers/functions.py
+│   │   ├── alembic.ini  alembic/ env.py script.py.mako versions/ helpers/{rls,functions,identifiers}.py
 │   │   ├── evals/ dataset/ labels.jsonl run_eval.py reports/
 │   │   ├── scripts/ export_openapi.py make_synthetic_docs.py
 │   │   ├── tests/

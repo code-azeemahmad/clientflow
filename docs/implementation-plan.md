@@ -45,7 +45,7 @@ Legend: 📁 files · ✅ done when.
 **T1.1 Settings** — `app/core/config.py` (pydantic-settings, all vars from `deployment.md` §3, `APP_ENV` switch); `.env.example` documents every var. ✅ startup fails fast on missing required vars in production.
 
 **T1.2 Database layer + Alembic**
-1. `core/db.py`: engine (psycopg, pool_pre_ping), `SessionLocal`, `tenant_session(firm_id)` context manager → `BEGIN; set_config('app.current_firm', firm_id, true)`; `system_session()` for definer functions only.
+1. `core/db.py`: engine (psycopg, pool_pre_ping), session factory (`get_sessionmaker()`), `tenant_session(firm_id)` context manager → `BEGIN; set_config('app.current_firm', firm_id, true)` (re-applied by an `after_begin` event); `system_session()` for definer functions only.
 2. SQLAlchemy `MetaData(naming_convention=…)`; Alembic `env.py` uses `MIGRATIONS_DATABASE_URL`; `file_template` per coding standards.
 3. `alembic/helpers/rls.py::enable_rls(table, column="firm_id")`; `helpers/functions.py` to create/drop definer functions.
 ✅ empty migration up/down works.

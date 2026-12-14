@@ -88,10 +88,10 @@ nginx → RequestIdMiddleware (X-Request-ID) → CSRF check (non-GET) → rate l
 
 ## 5. Multi-tenancy
 
-- Pool model: one schema, `firm_id` on every tenant table, **RLS enabled and forced** with policy `firm_id = current_setting('app.current_firm', true)::uuid`. A missing setting yields NULL → no rows (fails closed).
+- Pool model: one schema, `firm_id` on every tenant table, **RLS enabled and forced** with policy `firm_id = NULLIF(current_setting('app.current_firm', true), '')::uuid`. A missing setting yields NULL → no rows (fails closed).
 - App and workers connect as `clientflow_app` (not owner, `NOBYPASSRLS`). Alembic runs as `clientflow_owner`.
 - Services also filter by `firm_id` explicitly (defence in depth).
-- Pre-tenant lookups (portal token → firm, webhook → firm, reminder scan across firms, demo cleanup) use narrow `SECURITY DEFINER` functions that return ids only. Full list in `database.md`.
+- Pre-tenant lookups (portal token → firm, webhook → firm, reminder scan across firms, demo cleanup) use narrow `SECURITY DEFINER` functions that return ids only, owned by the NOLOGIN `clientflow_definer` role (BYPASSRLS, D-27) and called through `system_session()`. Full list in `database.md`.
 - A schema test fails CI if any table with `firm_id` lacks forced RLS.
 
 ## 6. Authentication flows

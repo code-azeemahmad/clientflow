@@ -6,7 +6,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 - **Phase:** P1 — Foundation (in progress; P0 only has the manual T0.7 left)
 - **Current task:** —
-- **Next task:** T1.2 (owner: T0.7 in parallel)
+- **Next task:** T1.3 (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -29,6 +29,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Item | Result | Date |
 |---|---|---|
 | Next 16 route guard file name | `proxy.ts` with named export `proxy` (`middleware.ts` deprecated) | 2026-12-13 |
+| FORCE RLS applies to the table owner (database.md §4) | Yes (PG 18 docs); superusers/BYPASSRLS always bypass → definer role D-27 | 2026-12-14 |
 | R2 signed Content-Length enforced? | | |
 | clamav arm64 image tag | | |
 | Gemini model id + free-tier limits | | |
@@ -45,6 +46,15 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-14 — T1.2 DB layer, `tenant_session`, Alembic, RLS helper
+- Done: `app/core/db.py` — `Base` with the naming convention, lazy `get_engine()` (`pool_pre_ping`, `hide_parameters`; `DatabaseNotConfiguredError` without `DATABASE_URL`), `get_sessionmaker()` with an `after_begin` event that sets `app.current_firm` transaction-locally on every transaction (firm or `''`), `tenant_session(firm_id)` (UUID only) and `system_session()`. Alembic: `alembic.ini` (`YYYYMMDD_HHMM_<slug>`, ruff post-write hook), `env.py` (URL from `MIGRATIONS_DATABASE_URL`, refuses any current/session user but `clientflow_owner`, advisory lock + `lock_timeout 5s`, offline mode without credentials), `script.py.mako`, empty `baseline` revision that revokes `alembic_version` from the app. `alembic/helpers/` (imported as `helpers`): `rls.py` (`enable_rls`/`disable_rls`, NULLIF policy), `functions.py` (`DefinerFunction`, create/drop under `SET LOCAL ROLE clientflow_definer` with transient CREATE on `public`, `grant/revoke_definer_select`), `identifiers.py`. Role script: `clientflow_definer` NOLOGIN BYPASSRLS (owner is a SET-only member), USAGE only on `public`, app-role `statement_timeout 15s` / `idle_in_transaction_session_timeout 30s`. Image ships `alembic/` + `alembic.ini` (after the dependency layer); dev compose mounts them read-only. mypy now also covers `alembic/helpers`. Docs: `database.md` §1, §4, §5, `architecture.md` §5, `security.md` §4, `testing.md` §2, `deployment.md` §2, `folder-structure.md`, `implementation-plan.md`, D-27.
+- Decisions: D-27 definer role (owner's choice). A `db.commit()` inside a session block commits, then any further statement raises (tested) — the block owns the transaction. Migrations need an advisory lock and lock timeout. Owner-only Alembic checks both `current_user` and `session_user`.
+- Tests: 161 backend (testcontainers PG 18 with the real role script; pristine template + per-test scratch databases for migrations). Covered: tenant setting set/cleared on the same pooled connection, session-level value overridden, rollback on exception, no statement after a stray commit, RLS isolation / WITH CHECK / forced owner / disable, definer function reads across firms with pinned `search_path`, owner `clientflow_definer`, no PUBLIC EXECUTE, helpers through Alembic `op`, role boundary (only the definer bypasses RLS, SET-only membership, app cannot SET ROLE / CREATE / TEMP, app timeouts), migrations upgrade → downgrade -1 → upgrade, owner-only, offline SQL, app has no privilege on `alembic_version`. `make check` green. Runtime image builds and runs `alembic upgrade head --sql`. Not run: `make migrate` on the dev stack (needs the volume recreated).
+- Reviews: code-reviewer no Must-fix (Should-fix 1–6 applied; nits mostly applied). database-specialist Must-fix `alembic_version` DML + concurrent migrations fixed; Should-fix 3–8 applied (pool sizing deferred). security-reviewer no Critical/High; M1 (same as alembic_version), M2 (standing CREATE for the definer), L1/L2 (session-level GUC, stray commit) fixed.
+- Owner to-do: recreate the dev database once — `make down && docker volume rm clientflow_pgdata && make dev`, then `make migrate`.
+- Follow-ups: **T1.4:** `create_extension`/`drop_extension` helpers (citext, pg_trgm as owner — verified to work), `enable_rls("firms", column="id")`, `grant_definer_select` before each function, `REVOKE UPDATE, DELETE ON audit_events`; explicit `name=` for check constraints, partial unique and GIN indexes. **T1.5:** schema test — exactly one `tenant_isolation` policy per tenant table matching the helper text, BYPASSRLS allow-list (`clientflow_definer`; `clientflow_readonly` dev only), definer has no CREATE on `public`, `alembic_version` in the allow-list and closed to the app; migrate-once + per-test rollback on top of the T1.2 fixtures. **T1.3/T1.6:** dispose the engine in the app lifespan; pool sizing (`pool_size`, `max_overflow`, `pool_timeout`) for the VM's connection limit, record in `deployment.md`. **P5 Celery:** dispose/clear the engine in `worker_process_init` (fork safety). **T8:** health check that `pg_db_role_setting` for `clientflow_app` holds only the two timeouts (SQL injection could `ALTER ROLE ... SET`), plus recovery runbook; Trivy rescan of the API image.
+- Next: T1.3 Errors + logging (RFC 9457, structlog, request id).
 
 ### 2026-12-14 — T1.1 Settings
 - Done: `app/core/config.py` — pydantic-settings `Settings` (frozen, `extra="forbid"`, `hide_input_in_errors`, `env_ignore_empty`, env-only: no dotenv) for every API variable in `deployment.md` §3 plus `SMTP_HOST`/`SMTP_PORT`. `APP_ENV` required (no default). Every env: the selected adapter needs its variables. Production: required secrets/URLs (blank = missing), no `fake` adapters, email `resend`, https + non-loopback `APP_BASE_URL`, https `S3_ENDPOINT_URL`, `SECRET_KEY` >= 64 chars, valid Fernet key, `DATABASE_URL` not `clientflow_owner` and not equal to `MIGRATIONS_DATABASE_URL`; one error lists all problems by name. Secrets (incl. both DSNs and `VALKEY_URL`) are `SecretStr`. `get_settings()` (lru_cache) turns `ValidationError` into `SettingsError` with names only and no chained exception. `create_app(settings=None)` loads settings first (fail fast at import) and sets `app.state.settings`. Docs: `deployment.md` §3 (Prod column, what is not read by the API), `architecture.md` §10, `security.md` §8.

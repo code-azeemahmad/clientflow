@@ -2,6 +2,8 @@
 # (tests, evals, local envs, any stray key or credentials file) never reaches the daemon.
 *
 !app/
+!alembic/
+!alembic.ini
 !pyproject.toml
 !uv.lock
 !.python-version

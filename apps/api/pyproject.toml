@@ -64,7 +64,9 @@ known-first-party = ["app"]
 [tool.mypy]
 python_version = "3.14"
 strict = true
-files = ["app"]
+files = ["app", "alembic/helpers"]
+# alembic/helpers is importable as `helpers` (see alembic/env.py)
+mypy_path = "alembic"
 plugins = ["pydantic.mypy"]
 
 [tool.pydantic-mypy]
@@ -76,4 +78,5 @@ warn_required_dynamic_aliases = true
 addopts = "-q -ra --strict-markers --strict-config"
 filterwarnings = ["error"]
 testpaths = ["tests"]
-pythonpath = ["."]
+# "alembic" exposes alembic/helpers as `helpers` (as alembic/env.py does for migrations).
+pythonpath = [".", "alembic"]
