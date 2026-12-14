@@ -67,12 +67,12 @@ clientflow/
 │       │   │   ├── p/request/ page.tsx        # portal request page
 │       │   │   ├── layout.tsx globals.css error.tsx not-found.tsx
 │       │   ├── components/ ui/ staff/ portal/
-│       │   ├── store/ index.ts uiSlice.ts      # Redux store; RTK Query api slice injected
+│       │   ├── store/ index.ts uiSlice.ts      # makeStore() per request + typed hooks; RTK Query api slice
 │       │   ├── lib/
 │       │   │   ├── api/ baseApi.ts (fetchBaseQuery + CSRF header) generated.ts (GENERATED)
 │       │   │   ├── status.ts format.ts upload.ts (XHR PUT with progress)
 │       │   └── proxy.ts                       # route guard (Next 16 name — verified T0.3; export `proxy`)
-│       ├── openapi-config.ts                  # @rtk-query/codegen-openapi config
+│       ├── openapi-config.mjs                 # @rtk-query/codegen-openapi config (JSDoc-typed; .ts needs esbuild-runner)
 │       ├── tests/ unit/ e2e/
 │       ├── next.config.ts (Tailwind via @tailwindcss/turbopack; no PostCSS config) vitest.config.mts playwright.config.ts package.json pnpm-lock.yaml .node-version AGENTS.md (written by next dev) Dockerfile (T8.1) .env.example
 ├── infra/

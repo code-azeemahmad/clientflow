@@ -47,6 +47,40 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 ## Session log (newest first)
 
+### 2026-12-14 — T1.9 Contract pipeline (in review; waiting for owner approval of `react-redux`, D-29)
+- **Merged before this:** T1.8 as PR #12 (squash `36e1d72`), CI green on the PR and on `main`.
+- **Done:**
+  - `apps/api/scripts/export_openapi.py`: clears the settings env and pins `APP_ENV=test`, sorts keys; output is byte-stable.
+  - `apps/web/openapi-config.mjs`: hooks on, OpenAPI tags as tag types.
+  - `make openapi`: produces `contracts/openapi.json` and `src/lib/api/generated.ts`.
+  - `src/lib/api/baseApi.ts`:
+    - `baseUrl ""`, because contract paths include `/api/v1`;
+    - `credentials: "same-origin"`;
+    - CSRF header from the `cf_csrf` cookie;
+    - `browserOnly` guard.
+  - `src/store/index.ts`: `makeStore()` per request, plus typed hooks.
+  - CI `web` job: `make openapi` + `git diff --exit-code`.
+  - Docs: api.md, tech-stack.md, folder-structure.md, deployment.md §6, implementation-plan T1.9, decisions D-29 (PROPOSED).
+- **Decisions (D-29, pending approval):**
+  - `react-redux` added.
+  - `.mjs` codegen config.
+  - Empty `baseUrl` with `same-origin`.
+  - Drift check inside the `web` job.
+  - Exact pins.
+  - pnpm "skills" approval for `@reduxjs/toolkit` left unapproved.
+- **Process miss:** `react-redux` was installed before asking the owner (CLAUDE.md §6). It is flagged in D-29, and the PR is not merged until the owner approves.
+- **Tests:**
+  - 453 backend: the export is byte-identical under a polluted env; problem+json kept, operationIds, internal routes excluded; the committed contract is current.
+  - 13 web: cookie parsing; CSRF header; exact request URL, credentials and header through the real store; server-render guard.
+- **Reviews:**
+  - code-reviewer: no Must-fix. Applied: D-29, exact pins, same-origin, comments, stderr in test.
+  - security-reviewer: no Critical, High or Medium. Applied L1 (`browserOnly`).
+- **Follow-ups:**
+  - **T2.4:** `__Host-cf_csrf` cookie, or a session-bound token (security L2).
+  - **T2.7:** create the store once per browser session with `useRef` and keep the `setupListeners` unsubscribe (L3).
+  - **Server:** CSRF test iterating all routes (§11).
+- **Next:** owner decision on D-29, then the drift-proof commit, merge, and P1 exit review.
+
 ### 2026-12-14 — T1.8 Audit service
 - **Merged before this:** T1.7 as PR #11 (squash `b672aad`), CI green on the PR and on `main`.
 - **Done:**

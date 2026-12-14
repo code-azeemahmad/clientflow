@@ -12,7 +12,11 @@ The **generated** OpenAPI document (`contracts/openapi.json`) is the machine con
 - Request bodies ≤ 1 MB (Nginx + FastAPI). Files never go through the API.
 - Rate limits (Valkey sliding window): see §5. Over limit → `429` + `Retry-After`.
 - Idempotent creates accept optional `Idempotency-Key` header (V1; not required in MVP).
-- After changing any route or schema: `make openapi` (exports `contracts/openapi.json` and regenerates `apps/web/src/lib/api/generated.ts`). CI fails on drift.
+- After changing any route or schema, run `make openapi`.
+  - `apps/api/scripts/export_openapi.py` writes `contracts/openapi.json`. Keys are sorted, and settings are pinned to `APP_ENV=test`, so the output is byte-stable.
+  - `apps/web/openapi-config.mjs` regenerates `apps/web/src/lib/api/generated.ts`, with OpenAPI tags as RTK Query tag types.
+  - The CI `web` job runs it and fails on any diff. `tests/integration/test_openapi_export.py` catches staleness earlier.
+- Contract paths include `/api/v1`, so `baseApi` uses an empty `baseUrl` (same origin). It sends `credentials: "same-origin"` and `X-CSRF-Token` from the `cf_csrf` cookie.
 
 ## 2. Error format (RFC 9457 problem details)
 

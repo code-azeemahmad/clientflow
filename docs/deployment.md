@@ -95,8 +95,8 @@ services:
 
 ```text
 PR / push to main ── ci.yml
-  ├─ api: ruff, mypy, pytest (testcontainers), migration up/down, openapi drift
-  ├─ web: eslint, tsc, vitest, next build
+  ├─ api: ruff, mypy, pytest (testcontainers), migration up/down
+  ├─ web: make openapi + git diff (contract drift, T1.9), eslint, tsc, vitest, next build
   ├─ e2e: compose (fake LLM/scanner) + playwright           (main + PRs labelled e2e)
   ├─ security: gitleaks, pip-audit, pnpm audit
   └─ images (main only): docker buildx --platform linux/arm64 → ghcr.io/<you>/clientflow-{api,web}:sha-<short>, Trivy scan

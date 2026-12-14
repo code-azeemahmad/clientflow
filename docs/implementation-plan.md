@@ -62,7 +62,7 @@ Legend: 📁 files · ✅ done when.
 
 **T1.8 Audit service** — `modules/audit/service.py::record(db, firm_id, actor, action, entity, metadata, request_meta)`; action names as constants. ✅ test inserts and app role cannot UPDATE/DELETE.
 
-**T1.9 Contract pipeline** — `scripts/export_openapi.py` writes `contracts/openapi.json` (sorted keys); `apps/web/openapi-config.ts` for `@rtk-query/codegen-openapi` (output `src/lib/api/generated.ts`, `baseApi` import, hooks on, tag types); `make openapi` runs both; CI job fails if `git diff --exit-code contracts apps/web/src/lib/api/generated.ts`. `src/lib/api/baseApi.ts`: `fetchBaseQuery({ baseUrl: "/api/v1", credentials: "include", prepareHeaders: add X-CSRF-Token from cookie })`. `src/store/index.ts` with the API middleware. ✅ drift check proven by a deliberate failing commit.
+**T1.9 Contract pipeline** — `scripts/export_openapi.py` writes `contracts/openapi.json` (sorted keys); `apps/web/openapi-config.mjs` (D-29) for `@rtk-query/codegen-openapi` (output `src/lib/api/generated.ts`, `baseApi` import, hooks on, tag types); `make openapi` runs both; CI job fails if `git diff --exit-code contracts apps/web/src/lib/api/generated.ts`. `src/lib/api/baseApi.ts`: `fetchBaseQuery({ baseUrl: "" (contract paths include /api/v1, D-29), credentials: "same-origin", prepareHeaders: add X-CSRF-Token from cookie })`. `src/store/index.ts` with the API middleware. ✅ drift check proven by a deliberate failing commit.
 
 ---
 
