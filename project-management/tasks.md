@@ -11,7 +11,7 @@ Status: `todo` · `doing` · `done` · `blocked`. Only **one** task is `doing` a
 | T0.5 | pre-commit hooks | P0 | done | 2026-12-14 | gitleaks scans staged only; full scan in T0.6 |
 | T0.6 | CI workflow | P0 | done | 2026-12-14 | PR #1; green on main (run 49182031195) |
 | T0.7 | Cloud accounts: domain → Cloudflare, Oracle A1 VM, R2/Resend/Gemini/Paddle/Sentry signups | P0 | todo | | Start in week 1 (capacity) |
-| T1.1 | Settings (`config.py`, `.env.example`) | P1 | done | 2026-12-14 | `apps/api/.env.example` + `apps/web/.env.example` added by owner (Claude is blocked from `.env.*`) |
+| T1.1 | Settings (`config.py`, `.env.example`) | P1 | done | 2026-12-14 | PR #3; green on main (run 49184195990). `.env.example` files added by owner (Claude is blocked from `.env.*`) |
 | T1.2 | DB layer, `tenant_session`, Alembic, RLS helper | P1 | todo | | |
 | T1.3 | RFC 9457 errors, structlog, request id | P1 | todo | | |
 | T1.4 | Migration 0001 (identity, firms, audit) + definer functions | P1 | todo | | |
