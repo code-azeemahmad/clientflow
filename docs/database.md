@@ -314,7 +314,7 @@ Pre-tenant functions (`SECURITY DEFINER`, owner **`clientflow_definer`** (D-27),
 3. Migrations run as `clientflow_owner` (`alembic/env.py` refuses any other current/session user; URL from `MIGRATIONS_DATABASE_URL`). Each run takes a transaction-level advisory lock (one migration at a time) and `SET LOCAL lock_timeout = '5s'` (a migration fails instead of queueing every query behind a table lock; retry it). `alembic upgrade --sql` emits SQL without reading credentials; that SQL must be applied as `clientflow_owner`. Autogenerate cannot see RLS, policies, grants or functions, and `compare_server_default` reports noisy diffs for `now()`/`gen_random_uuid()`: review every draft in a one-off container **before** new app containers start (`make migrate`, deploy workflow).
 4. Expand → migrate → contract for breaking changes (add nullable → backfill task → add constraint next release → drop old later).
 5. CI runs `upgrade head → downgrade -1 → upgrade head` on a fresh Postgres 18.
-6. Schema test asserts: every table with `firm_id` (except the allow-list `sessions`, `auth_tokens`) has RLS enabled **and** forced.
+6. Schema test (`tests/security/test_rls_enforced.py`) asserts: every table with `firm_id` (except the allow-list `sessions`, `auth_tokens`) and `firms` has RLS enabled **and** forced with exactly the `tenant_isolation` policy; only the definer bypasses RLS; every definer function is locked down. New tables are covered automatically.
 7. Seed data (system templates, doc types) lives in `app/seed/*.yaml` and is copied into a firm by `firms/service.py` at sign-up — never in migrations.
 8. `CREATE INDEX CONCURRENTLY` in an autocommit block once a table passes ~100k rows.
 
