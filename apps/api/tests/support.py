@@ -1,12 +1,14 @@
 """Shared test helpers (importable; fixtures stay in conftest.py)."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
 
 from alembic.config import Config
-from sqlalchemy import make_url, text
-from sqlalchemy.orm import Session
+from sqlalchemy import Connection, Engine, make_url, text
+from sqlalchemy.orm import Session, sessionmaker
 
 API_ROOT = Path(__file__).resolve().parents[1]
 
@@ -14,6 +16,30 @@ API_ROOT = Path(__file__).resolve().parents[1]
 def alembic_config() -> Config:
     """The project's Alembic config; keeps pytest's logging intact (env.py skips fileConfig)."""
     return Config(str(API_ROOT / "alembic.ini"), attributes={"configure_logger": False})
+
+
+@contextmanager
+def rolled_back_sessions(engine: Engine) -> Iterator[Connection]:
+    """Make every `tenant_session`/`system_session` join one outer transaction on a connection
+    of `engine`, rolled back on exit (the `db` fixture; see its docstring for the caveats)."""
+    from app.core import db as db_module  # noqa: PLC0415  # tests set APP_ENV first
+
+    with engine.connect() as connection:
+        outer = connection.begin()
+        factory = db_module.make_sessionmaker(connection, join_transaction_mode="create_savepoint")
+
+        def get_sessionmaker() -> sessionmaker[Session]:
+            return factory
+
+        # Keep the lru_cache API: cleanup code calls get_sessionmaker.cache_clear().
+        get_sessionmaker.cache_clear = lambda: None  # type: ignore[attr-defined]
+        original = db_module.get_sessionmaker
+        db_module.get_sessionmaker = get_sessionmaker  # type: ignore[assignment]
+        try:
+            yield connection
+        finally:
+            db_module.get_sessionmaker = original
+            outer.rollback()
 
 
 @dataclass(frozen=True)

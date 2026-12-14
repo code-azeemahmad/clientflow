@@ -6,7 +6,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 - **Phase:** P1 — Foundation (in progress; P0 only has the manual T0.7 left)
 - **Current task:** —
-- **Next task:** T1.5 (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
+- **Next task:** T1.6 (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -46,6 +46,14 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-14 — T1.5 Test harness + RLS schema test
+- Merged before this: D-28 revoke firm DELETE as PR #8 (squash `c6fe090`), CI green on the PR and `main`.
+- Done: `app/core/db.py::make_sessionmaker(bind, **options)` (listener reused by tests). `tests/conftest.py`: `migrated_database` once per session, `app_engine`, **`db`** (per-test rollback: session helpers join one outer transaction as `clientflow_app` via `create_savepoint`; mechanism `tests.support.rolled_back_sessions`), `superuser_db`, `valkey` (session `valkey/valkey:9` with password) + `valkey_client` (flushed, sets `VALKEY_URL`). `tests/factories.py` (`make_firm`, `make_user`, `make_membership`, `make_staff`, `make_staff_session`, `make_audit_event`, `new_token_hash`); `test_schema_identity.py` moved onto factories + `db`. `tests/security/test_rls_enforced.py`: every `firm_id` table (allow-list `sessions`, `auth_tokens`) + `firms` has RLS enabled + forced and exactly the helper policy; only the definer bypasses RLS (no login, no CREATE on schema/database, owns no relations); every SECURITY DEFINER function locked down; app cannot CREATE/TEMP; only `public` schema; views must be `security_invoker`; a negative test proves the guard catches missing/unforced RLS. Docs: `testing.md` §2, `database.md` §5.
+- Tests: 320 backend; `make check` green.
+- Reviews: code-reviewer no Must-fix; Should-fix 1–4 (deferred-constraint caveat, robust `get_sessionmaker` patch with `cache_clear`, self-contained rollback test, guard against other schemas/views/partitioned tables) and nits applied.
+- Follow-ups: tests for DEFERRABLE `position` constraints use `migrated_app` (P3); `/readyz` (T1.6) uses `get_engine()` directly — test it with `migrated_app`.
+- Next: T1.6 Ops endpoints.
 
 ### 2026-12-14 — D-28 revoke firm DELETE (follow-up to T1.4)
 - Merged before this: T1.4 as PR #7 (squash `4353e94`), CI green on the PR and `main`.

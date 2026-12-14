@@ -80,7 +80,16 @@ def get_engine() -> Engine:
 
 @lru_cache(maxsize=1)
 def get_sessionmaker() -> sessionmaker[Session]:
-    factory = sessionmaker(bind=get_engine(), expire_on_commit=False)
+    return make_sessionmaker(get_engine())
+
+
+def make_sessionmaker(bind: Engine | Connection, **options: Any) -> sessionmaker[Session]:
+    """A session factory whose every transaction scopes `app.current_firm` (see module doc).
+
+    The app uses `get_sessionmaker()`; tests bind one to a connection inside an outer
+    transaction (`join_transaction_mode="create_savepoint"`) and roll it back afterwards.
+    """
+    factory = sessionmaker(bind=bind, expire_on_commit=False, **options)
     event.listen(factory, "after_begin", _scope_transaction_to_firm)
     return factory
 

@@ -4,12 +4,14 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 import pytest
+import redis
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Connection, Engine, create_engine
 from testcontainers.community.postgres import PostgresContainer
+from testcontainers.community.redis import RedisContainer
 
 from alembic import command
-from tests.support import API_ROOT, PostgresUrls, alembic_config
+from tests.support import API_ROOT, PostgresUrls, alembic_config, rolled_back_sessions
 
 # `app.main` builds the module-level ASGI app at import time, which reads settings. Force the
 # test environment before any test module imports it, whatever the developer's shell exports.
@@ -18,6 +20,7 @@ os.environ["APP_ENV"] = "test"
 
 ROLES_SQL = API_ROOT.parents[1] / "infra" / "scripts" / "create_db_roles.sql"
 POSTGRES_IMAGE = "postgres:18"  # same major as compose.dev.yml and production
+VALKEY_IMAGE = "valkey/valkey:9"  # same as compose.dev.yml
 DB_NAME = "clientflow"
 # Pristine copy taken before any test connects: CREATE DATABASE ... TEMPLATE copies the
 # schema privileges and default privileges set by the role script (they live per database).
@@ -120,16 +123,79 @@ def scratch_database(postgres: PostgresUrls) -> Iterator[PostgresUrls]:
         yield urls
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="session")
 def migrated_database(postgres: PostgresUrls) -> Iterator[PostgresUrls]:
-    """A scratch database at `alembic upgrade head`, shared by one test module.
+    """A scratch database at `alembic upgrade head`, migrated once per test session.
 
-    Tests sharing it must use fresh ids (uuid4) instead of relying on empty tables.
+    Tests that commit to it (`migrated_app`) must use fresh ids (uuid4) and never assume
+    empty tables; prefer the `db` fixture, which rolls everything back.
     """
     with _scratch(postgres) as urls, pytest.MonkeyPatch.context() as patch:
         patch.setenv("MIGRATIONS_DATABASE_URL", urls.owner)
         command.upgrade(alembic_config(), "head")
         yield urls
+
+
+@pytest.fixture(scope="session")
+def app_engine(migrated_database: PostgresUrls) -> Iterator[Engine]:
+    """clientflow_app on the migrated database (RLS applies)."""
+    engine = create_engine(migrated_database.app)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def db(app_engine: Engine) -> Iterator[Connection]:
+    """Per-test rollback: every `tenant_session`/`system_session` in the test (and in app code
+    it calls) joins one outer transaction as clientflow_app, rolled back afterwards.
+
+    Session blocks become savepoints: their commit/rollback behaviour is unchanged, but
+    - nothing reaches other connections (a superuser engine sees none of it);
+    - `now()` is the outer transaction's start for the whole test;
+    - DEFERRABLE INITIALLY DEFERRED constraints are never checked (no real COMMIT): test
+      those with `migrated_app` or `SET CONSTRAINTS ALL IMMEDIATE`;
+    - statements run directly on the yielded connection see whichever firm the last session
+      block set, and a failing one aborts the whole test transaction;
+    - code calling `get_engine()` directly (not a session helper) is not covered.
+    """
+    with rolled_back_sessions(app_engine) as connection:
+        yield connection
+
+
+@pytest.fixture
+def superuser_db(migrated_database: PostgresUrls) -> Iterator[Engine]:
+    """Superuser on the migrated database: bypasses RLS, sees every firm's committed rows."""
+    engine = create_engine(migrated_database.superuser)
+    yield engine
+    engine.dispose()
+
+
+# --- Valkey (testcontainers) ------------------------------------------------------------------
+
+
+@pytest.fixture(scope="session")
+def valkey() -> Iterator[str]:
+    """A Valkey 9 server (same image as compose.dev.yml) with a password; yields its URL."""
+    password = secrets.token_hex(16)
+    with RedisContainer(VALKEY_IMAGE, password=password) as container:
+        host = container.get_container_host_ip()
+        port = container.get_exposed_port(container.port)
+        yield f"redis://:{password}@{host}:{port}/0"
+
+
+@pytest.fixture
+def valkey_client(valkey: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[redis.Redis]:
+    """An empty Valkey database for this test; `VALKEY_URL` points the app at it."""
+    from app.core.config import get_settings  # noqa: PLC0415
+
+    monkeypatch.setenv("VALKEY_URL", valkey)
+    get_settings.cache_clear()
+    client = redis.Redis.from_url(valkey)
+    client.flushdb()
+    try:
+        yield client
+    finally:
+        client.close()
 
 
 @pytest.fixture
