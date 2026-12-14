@@ -3,20 +3,13 @@
 from collections.abc import Iterator
 
 import pytest
-from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, create_engine, text
 
 from alembic import command
-from tests.conftest import API_ROOT
-from tests.support import PostgresUrls
+from tests.support import PostgresUrls, alembic_config
 
 TABLE_PRIVILEGES = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
-
-
-def _alembic_config() -> Config:
-    # Keep pytest's logging intact: env.py skips fileConfig for this attribute.
-    return Config(str(API_ROOT / "alembic.ini"), attributes={"configure_logger": False})
 
 
 @pytest.fixture
@@ -36,7 +29,7 @@ def _current_revision(engine: Engine) -> str | None:
 
 
 def test_upgrade_downgrade_upgrade(migrations_db: Engine) -> None:
-    config = _alembic_config()
+    config = alembic_config()
     head = ScriptDirectory.from_config(config).get_current_head()
 
     command.upgrade(config, "head")
@@ -50,7 +43,7 @@ def test_upgrade_downgrade_upgrade(migrations_db: Engine) -> None:
 
 
 def test_app_role_has_no_privilege_on_alembic_version(migrations_db: Engine) -> None:
-    command.upgrade(_alembic_config(), "head")
+    command.upgrade(alembic_config(), "head")
 
     with migrations_db.connect() as connection:
         granted = [
@@ -71,16 +64,16 @@ def test_migrations_refuse_any_role_but_the_owner(
     monkeypatch.setenv("MIGRATIONS_DATABASE_URL", scratch_database.superuser)
 
     with pytest.raises(RuntimeError, match="clientflow_owner"):
-        command.upgrade(_alembic_config(), "head")
+        command.upgrade(alembic_config(), "head")
 
 
 def test_migrations_require_the_migrations_url() -> None:
     with pytest.raises(RuntimeError, match="MIGRATIONS_DATABASE_URL"):
-        command.upgrade(_alembic_config(), "head")
+        command.upgrade(alembic_config(), "head")
 
 
 def test_offline_mode_emits_sql_without_credentials(capsys: pytest.CaptureFixture[str]) -> None:
-    command.upgrade(_alembic_config(), "head", sql=True)
+    command.upgrade(alembic_config(), "head", sql=True)
 
     output = capsys.readouterr().out
     assert "REVOKE ALL ON alembic_version FROM clientflow_app" in output

@@ -10,7 +10,7 @@ PostgreSQL 18. Migrations with Alembic (`apps/api/alembic/`). **Every schema cha
 - Tenant tables: `firm_id uuid NOT NULL REFERENCES firms(id) ON DELETE CASCADE`, **RLS enabled + forced**, composite indexes start with `firm_id`.
 - Secrets: tokens stored as SHA-256 (`bytea`); TOTP secrets encrypted with `FIELD_ENCRYPTION_KEY` (Fernet) before storage; never raw.
 - Plan limits live in code (`app/core/plans.py`), not in tables.
-- Extensions: `citext` (emails), `pg_trgm` (client search), `pgcrypto` not needed (`gen_random_uuid()` is core).
+- Extensions: `citext` (emails, migration 0001), `pg_trgm` (client search, with `clients`), `pgcrypto` not needed (`gen_random_uuid()` is core). Both are trusted extensions created by `clientflow_owner` (`helpers/extensions.py`, plain `CREATE EXTENSION`), dropped by the downgrade of the migration that created them.
 - Naming: tables plural snake_case; FKs `<entity>_id`; indexes `ix_<table>_<cols>`; constraints `ck_/uq_/fk_` prefixes (set via SQLAlchemy `naming_convention` in `app/core/db.py`). Pass `name=` explicitly for every `CheckConstraint` (`ck_<table>_<name>`), for partial unique indexes (e.g. `uq_clients_firm_email … WHERE archived_at IS NULL`) and for expression/GIN indexes (e.g. the `gin_trgm_ops` index), which have no usable column name. Names over 63 characters are truncated with a hash.
 
 ## 2. Entity relationships
@@ -46,7 +46,8 @@ sessions(
   firm_id uuid NOT NULL → firms ON DELETE CASCADE,
   token_hash bytea NOT NULL UNIQUE, mfa_verified bool NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(), last_seen_at timestamptz NOT NULL DEFAULT now(),
-  expires_at timestamptz NOT NULL, revoked_at timestamptz, ip inet, user_agent text)
+  expires_at timestamptz NOT NULL, revoked_at timestamptz, ip inet, user_agent text,
+  CHECK (octet_length(token_hash) = 32), CHECK (length(user_agent) <= 512))   -- service truncates UA
   INDEX ix_sessions_user_id (user_id), INDEX ix_sessions_expires_at (expires_at)
 
 auth_tokens(                                            -- verify_email | reset_password | invite
@@ -54,7 +55,10 @@ auth_tokens(                                            -- verify_email | reset_
   user_id uuid → users ON DELETE CASCADE, firm_id uuid → firms ON DELETE CASCADE,
   email citext, role text CHECK (role IN ('owner','staff')),
   token_hash bytea NOT NULL UNIQUE, expires_at timestamptz NOT NULL, used_at timestamptz,
-  created_at timestamptz NOT NULL DEFAULT now())
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (octet_length(token_hash) = 32),
+  CHECK (purpose <> 'invite' OR (firm_id IS NOT NULL AND email IS NOT NULL AND role IS NOT NULL)),
+  CHECK (purpose = 'invite' OR user_id IS NOT NULL))
 
 mfa_recovery_codes(
   id uuid PK, user_id uuid NOT NULL → users ON DELETE CASCADE,
@@ -63,7 +67,7 @@ mfa_recovery_codes(
 webhook_events(                                         -- Paddle (MVP), email provider (V1)
   id uuid PK, provider text NOT NULL, event_id text NOT NULL, event_type text NOT NULL,
   payload jsonb NOT NULL, received_at timestamptz NOT NULL DEFAULT now(),
-  processed_at timestamptz, error text, UNIQUE (provider, event_id))
+  processed_at timestamptz, error text, UNIQUE (provider, event_id))   -- app: no DELETE (replay guard)
 ```
 
 > `sessions` carries `firm_id` but is resolved **before** the tenant is known, so it is accessed through `resolve_session(hash)` and is not RLS-protected. It is listed in the RLS-exemption allow-list in the schema test.
@@ -72,7 +76,8 @@ webhook_events(                                         -- Paddle (MVP), email p
 
 ```sql
 firms(
-  id uuid PK, name text NOT NULL CHECK (length(name) BETWEEN 1 AND 120), slug text NOT NULL UNIQUE,
+  id uuid PK, name text NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
+  slug text NOT NULL UNIQUE CHECK (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND length(slug) <= 63),
   country char(2) NOT NULL DEFAULT 'GB', timezone text NOT NULL DEFAULT 'Europe/London',
   ai_enabled bool NOT NULL DEFAULT true, ai_auto_accept bool NOT NULL DEFAULT false,
   ai_confidence_threshold numeric(3,2) NOT NULL DEFAULT 0.90 CHECK (ai_confidence_threshold BETWEEN 0.50 AND 0.99),
@@ -85,13 +90,15 @@ firms(
   demo_uploads_used smallint NOT NULL DEFAULT 0, demo_ai_used smallint NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz,
   CHECK (NOT is_demo OR demo_expires_at IS NOT NULL))
-  INDEX ix_firms_demo_expires (demo_expires_at) WHERE is_demo
-  -- RLS policy: id = current firm
+  INDEX ix_firms_demo_expires_at (demo_expires_at) WHERE is_demo
+  -- RLS policy: id = current firm. Sign-up picks the firm id in the app and inserts the row
+  -- inside tenant_session(new_id) (WITH CHECK on id).
 
 memberships(
-  id uuid PK, firm_id uuid NOT NULL → firms, user_id uuid NOT NULL → users ON DELETE CASCADE,
+  id uuid PK, firm_id uuid NOT NULL → firms ON DELETE CASCADE, user_id uuid NOT NULL → users ON DELETE CASCADE,
   role text NOT NULL CHECK (role IN ('owner','staff')),
   created_at timestamptz NOT NULL DEFAULT now(), UNIQUE (firm_id, user_id))
+  INDEX ix_memberships_user_id (user_id)                -- memberships_for_user()
   -- "at least one owner" enforced in service layer
 ```
 
@@ -235,8 +242,11 @@ audit_events(                                           -- append-only
   actor_kind text NOT NULL CHECK (actor_kind IN ('user','client','system')), actor_id uuid,
   action text NOT NULL,                                 -- e.g. auth.login, document.downloaded, item.rejected
   entity_type text NOT NULL, entity_id uuid, ip inet, user_agent text,
-  metadata jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now())
-  INDEX (firm_id, created_at DESC); INDEX (firm_id, entity_type, entity_id)
+  metadata jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (length(user_agent) <= 512))                    -- ORM attribute `metadata_` (name reserved)
+  INDEX ix_audit_events_firm_id_created_at (firm_id, created_at DESC)
+  INDEX ix_audit_events_firm_id_entity_type_entity_id (firm_id, entity_type, entity_id)
+  -- firm hard-delete cascades: audit history does not outlive a deleted firm
 ```
 
 **18 tables.** Request status `complete` is derived in `requests/service.py::recompute_status()` after every item change, never set directly by clients.
@@ -262,6 +272,8 @@ ALTER DEFAULT PRIVILEGES FOR ROLE clientflow_owner IN SCHEMA public
 -- per-table exceptions live in the migrations:
 REVOKE ALL ON alembic_version FROM clientflow_app;            -- baseline revision
 REVOKE UPDATE, DELETE ON audit_events FROM clientflow_app;     -- T1.4
+REVOKE USAGE, SELECT ON SEQUENCE audit_events_id_seq FROM clientflow_app;  -- T1.4 (INSERT needs none)
+REVOKE DELETE ON webhook_events FROM clientflow_app;           -- T1.4 (replay guard)
 
 -- alembic/helpers/rls.py::enable_rls(table) emits:
 ALTER TABLE <t> ENABLE ROW LEVEL SECURITY;
@@ -276,14 +288,14 @@ CREATE POLICY tenant_isolation ON <t>
 
 `app.current_firm` is set by a session event in `app.core.db` at the start of every transaction: the firm for `tenant_session(firm_id)`, `''` for `system_session()` (only for calling the functions below). It is `set_config(..., true)`: transaction-local, gone at COMMIT/ROLLBACK, and it overrides any session-level value left on a pooled connection. Inside the block the transaction belongs to the context manager: after a stray `db.commit()` every statement raises. Limit of GUC-keyed RLS: SQL injected as `clientflow_app` could call `set_config` itself, so injection is still prevented at the source (bound parameters only).
 
-Pre-tenant functions (`SECURITY DEFINER`, owner **`clientflow_definer`** (D-27), created with `alembic/helpers/functions.py` (`DefinerFunction`, `grant_definer_select` for the tables each reads, `create_definer_function`), `SET search_path = pg_catalog, public, pg_temp` (pg_temp last so temp tables can't shadow real ones), `EXECUTE` granted to `clientflow_app` only, **return ids only**; arguments are plain IN parameters without defaults, because the helpers reuse the argument list in GRANT/DROP). The migration grants the definer CREATE on `public` just for the `CREATE FUNCTION` (under `SET LOCAL ROLE clientflow_definer`) and revokes it in the same transaction, so code running as the definer can never create objects:
+Pre-tenant functions (`SECURITY DEFINER`, owner **`clientflow_definer`** (D-27), created with `alembic/helpers/functions.py` (`DefinerFunction`, `grant_definer_select` for the tables each reads, `create_definer_function`), `SET search_path = pg_catalog, public, pg_temp` (pg_temp last so temp tables can't shadow real ones), `EXECUTE` granted to `clientflow_app` only, **return ids only**; arguments are plain IN parameters without defaults, because the helpers reuse the argument list in GRANT/DROP). The definer can SELECT only the tables its functions read (after T1.4: `sessions`, `memberships`, `firms`). The migration grants the definer CREATE on `public` just for the `CREATE FUNCTION` (under `SET LOCAL ROLE clientflow_definer`) and revokes it in the same transaction, so code running as the definer can never create objects:
 
 | Function | Returns | Used by |
 |---|---|---|
-| `resolve_session(p_hash bytea)` | `session_id, user_id, firm_id, mfa_verified, expires_at` | staff auth dependency |
+| `resolve_session(p_hash bytea)` | `session_id, user_id, firm_id, mfa_verified, expires_at` — only unrevoked, unexpired sessions whose user is still a member of a firm without `deleted_at` (and, for demo firms, not past `demo_expires_at`); idle timeout checked by the service | staff auth dependency |
 | `resolve_portal_token(p_hash bytea)` | `link_id, firm_id, request_id, client_id` | `POST /portal/session` |
 | `resolve_portal_session(p_hash bytea)` | `portal_session_id, firm_id, request_id` | portal dependency |
-| `memberships_for_user(p_user uuid)` | `firm_id, role` | login (pick firm) |
+| `memberships_for_user(p_user uuid)` | `firm_id, role` — firms without `deleted_at`, oldest membership first | login (pick firm) |
 | `due_reminder_requests(p_now timestamptz, p_limit int)` | `firm_id, request_id` | `reminders.scan_due` |
 | `due_recurrences(p_today date)` | `firm_id, series_id` | `recurrence.generate_due` |
 | `purgeable_requests(p_now timestamptz)` | `firm_id, request_id` | `retention.purge` |
@@ -296,7 +308,7 @@ Pre-tenant functions (`SECURITY DEFINER`, owner **`clientflow_definer`** (D-27),
 ## 5. Migration strategy
 
 1. One linear Alembic history; autogenerate is a **draft** only — review every file.
-2. RLS, grants and functions are written with explicit `op.execute()` (via `alembic/helpers/rls.py` and `helpers/functions.py`, imported in migrations as `from helpers.rls import enable_rls`). New files: `uv run alembic revision -m "<slug>"` (name `YYYYMMDD_HHMM_<slug>.py`, ruff-formatted); the root revision is an empty `baseline`.
+2. RLS, grants, functions and extensions are written with explicit `op.execute()` (via `alembic/helpers/rls.py`, `helpers/functions.py` and `helpers/extensions.py`, imported in migrations as `from helpers.rls import enable_rls`). Every model module is imported by `app/models.py`, which `env.py` loads so autogenerate sees the whole schema; `tests/integration/test_schema_identity.py` fails if models and migrated schema drift. Models: `Mapped[str]` is `text`, `Mapped[datetime]` is `timestamptz` (`Base.type_annotation_map`); enum CHECKs via `check_in(column, VALUES)`. New files: `uv run alembic revision -m "<slug>"` (name `YYYYMMDD_HHMM_<slug>.py`, ruff-formatted); the root revision is an empty `baseline`.
 3. Migrations run as `clientflow_owner` (`alembic/env.py` refuses any other current/session user; URL from `MIGRATIONS_DATABASE_URL`). Each run takes a transaction-level advisory lock (one migration at a time) and `SET LOCAL lock_timeout = '5s'` (a migration fails instead of queueing every query behind a table lock; retry it). `alembic upgrade --sql` emits SQL without reading credentials; that SQL must be applied as `clientflow_owner`. Autogenerate cannot see RLS, policies, grants or functions, and `compare_server_default` reports noisy diffs for `now()`/`gen_random_uuid()`: review every draft in a one-off container **before** new app containers start (`make migrate`, deploy workflow).
 4. Expand → migrate → contract for breaking changes (add nullable → backfill task → add constraint next release → drop old later).
 5. CI runs `upgrade head → downgrade -1 → upgrade head` on a fresh Postgres 18.

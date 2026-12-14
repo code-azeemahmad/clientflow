@@ -1,20 +1,21 @@
 import os
 import secrets
 from collections.abc import Iterator
-from pathlib import Path
+from contextlib import contextmanager
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine
 from testcontainers.community.postgres import PostgresContainer
 
-from tests.support import PostgresUrls
+from alembic import command
+from tests.support import API_ROOT, PostgresUrls, alembic_config
 
 # `app.main` builds the module-level ASGI app at import time, which reads settings. Force the
 # test environment before any test module imports it, whatever the developer's shell exports.
 os.environ["APP_ENV"] = "test"
 
-API_ROOT = Path(__file__).resolve().parents[1]
+
 ROLES_SQL = API_ROOT.parents[1] / "infra" / "scripts" / "create_db_roles.sql"
 POSTGRES_IMAGE = "postgres:18"  # same major as compose.dev.yml and production
 DB_NAME = "clientflow"
@@ -97,9 +98,8 @@ def postgres() -> Iterator[PostgresUrls]:
         yield urls
 
 
-@pytest.fixture
-def scratch_database(postgres: PostgresUrls) -> Iterator[PostgresUrls]:
-    """A fresh database with the role script's privileges, dropped after the test."""
+@contextmanager
+def _scratch(postgres: PostgresUrls) -> Iterator[PostgresUrls]:
     name = f"scratch_{secrets.token_hex(6)}"
     _run_as_superuser(
         postgres,
@@ -107,8 +107,35 @@ def scratch_database(postgres: PostgresUrls) -> Iterator[PostgresUrls]:
         f"REVOKE ALL ON DATABASE {name} FROM PUBLIC",
         f"GRANT CONNECT ON DATABASE {name} TO clientflow_app",
     )
-    yield postgres.for_database(name)
-    _run_as_superuser(postgres, f"DROP DATABASE {name} WITH (FORCE)")
+    try:
+        yield postgres.for_database(name)
+    finally:
+        _run_as_superuser(postgres, f"DROP DATABASE {name} WITH (FORCE)")
+
+
+@pytest.fixture
+def scratch_database(postgres: PostgresUrls) -> Iterator[PostgresUrls]:
+    """A fresh database with the role script's privileges, dropped after the test."""
+    with _scratch(postgres) as urls:
+        yield urls
+
+
+@pytest.fixture(scope="module")
+def migrated_database(postgres: PostgresUrls) -> Iterator[PostgresUrls]:
+    """A scratch database at `alembic upgrade head`, shared by one test module.
+
+    Tests sharing it must use fresh ids (uuid4) instead of relying on empty tables.
+    """
+    with _scratch(postgres) as urls, pytest.MonkeyPatch.context() as patch:
+        patch.setenv("MIGRATIONS_DATABASE_URL", urls.owner)
+        command.upgrade(alembic_config(), "head")
+        yield urls
+
+
+@pytest.fixture
+def migrated_app(migrated_database: PostgresUrls, monkeypatch: pytest.MonkeyPatch) -> PostgresUrls:
+    """Point the application's settings at `migrated_database` as clientflow_app."""
+    return _point_app_at(migrated_database, monkeypatch)
 
 
 def _run_as_superuser(postgres: PostgresUrls, *statements: str) -> None:
@@ -131,15 +158,20 @@ def owner_engine(postgres: PostgresUrls) -> Iterator[Engine]:
     engine.dispose()
 
 
-@pytest.fixture
-def app_database(postgres: PostgresUrls, monkeypatch: pytest.MonkeyPatch) -> PostgresUrls:
-    """Point the application's settings at the test database as clientflow_app."""
+def _point_app_at(urls: PostgresUrls, monkeypatch: pytest.MonkeyPatch) -> PostgresUrls:
+    """Point the application's settings at `urls` as clientflow_app and reset the engine."""
     from app.core.config import get_settings  # noqa: PLC0415
 
-    monkeypatch.setenv("DATABASE_URL", postgres.app)
+    monkeypatch.setenv("DATABASE_URL", urls.app)
     get_settings.cache_clear()
     _reset_db_caches()
-    return postgres
+    return urls
+
+
+@pytest.fixture
+def app_database(postgres: PostgresUrls, monkeypatch: pytest.MonkeyPatch) -> PostgresUrls:
+    """Point the application's settings at the (unmigrated) test database as clientflow_app."""
+    return _point_app_at(postgres, monkeypatch)
 
 
 @pytest.fixture

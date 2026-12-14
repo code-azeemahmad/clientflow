@@ -16,12 +16,15 @@ Never build `Session()` yourself. The app connects as `clientflow_app` (`DATABAS
 migrations use `MIGRATIONS_DATABASE_URL` in `alembic/env.py`.
 """
 
-from collections.abc import Iterator
+import re
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from datetime import datetime
 from functools import lru_cache
+from typing import Any, ClassVar
 from uuid import UUID
 
-from sqlalchemy import Connection, Engine, MetaData, create_engine, event, text
+from sqlalchemy import Connection, DateTime, Engine, MetaData, Text, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, SessionTransaction, sessionmaker
 
 from app.core.config import get_settings
@@ -35,6 +38,17 @@ NAMING_CONVENTION = {
     "pk": "pk_%(table_name)s",
 }
 
+
+_CHECK_VALUE = re.compile(r"[a-z][a-z0-9_]*")
+
+
+def check_in(column: str, values: Sequence[str]) -> str:
+    """`column IN ('a', 'b')` for a CHECK constraint. Values are code constants, never input."""
+    if not all(_CHECK_VALUE.fullmatch(value) for value in values):
+        raise ValueError("CHECK values must be lowercase snake_case codes")
+    return f"{column} IN ({', '.join(f"'{value}'" for value in values)})"
+
+
 _SET_TENANT_SQL = text("SELECT set_config('app.current_firm', :firm_id, true)")
 _FIRM_KEY = "firm_id"  # Session.info key; absent for system sessions
 
@@ -43,6 +57,8 @@ class Base(DeclarativeBase):
     """Declarative base for every ORM model (`app/modules/*/models.py`)."""
 
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
+    # Timestamps are always `timestamptz`; strings are `text` (limits are CHECKs, not varchar).
+    type_annotation_map: ClassVar[dict[Any, Any]] = {datetime: DateTime(timezone=True), str: Text()}
 
 
 class DatabaseNotConfiguredError(RuntimeError):
