@@ -17,7 +17,20 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
 
 ## 2. Authentication
 
-- Passwords: argon2id (argon2-cffi defaults or stronger); min 12 chars; reject top-10k common passwords (bundled list); max 128 chars.
+- Passwords: argon2id (argon2-cffi defaults or stronger); 12–128 chars. Reject common passwords: the bundled list is the SecLists top 10k plus every 12–128-character entry of its top 1M, 56k entries; the top 10k alone is almost entirely shorter than 12. Also reject single-repeated-character passwords and anything resembling the email.
+- Primitives live in `app/core/security.py` (T2.1); services compose them:
+  - `password_problems()`: 12–128 characters, valid Unicode, not one repeated character, not in the bundled list (`app/core/data/common_passwords.txt.gz`, SecLists, MIT; compared after NFKC + case folding), and not the email, its local part or containing a local part of 4+ characters.
+  - `hash_password`/`verify_password`: argon2id with argon2-cffi defaults (t=3, m=64 MiB, p=4).
+    - At most 2 concurrent hashes per process. Each takes 64 MiB, and an uncapped burst could kill the 400 MB API container. Call them from sync code, never directly inside `async def`.
+    - A missing hash or unusable password still runs one verification, so unknown and demo users take the same time.
+    - `password_needs_rehash` lets login upgrade old hashes.
+  - `new_token()`: `token_urlsafe(32)` plus its SHA-256 for storage. `constant_time_equals` for comparisons.
+  - TOTP: a 160-bit base32 secret. `verify_totp` requires a timezone-aware time and returns the matched time step.
+    - Replay protection (T2.5, needs the schema change `users.mfa_last_totp_step`): accept a code only through an atomic `UPDATE … WHERE mfa_last_totp_step IS NULL OR mfa_last_totp_step < :step`.
+    - MFA verify is rate-limited per account and per IP, and failures count toward lockout.
+    - The enrolment QR and URI carry the secret: `Cache-Control: no-store`, never logged, and only served before `mfa_enabled_at`.
+  - `qr_svg_data_uri`: segno SVG, inline, with no external request.
+  - `encrypt_field`/`decrypt_field`: Fernet with `FIELD_ENCRYPTION_KEY`. Fernet is AES-128-CBC + HMAC-SHA256, kept over AES-256-GCM: approved, authenticated, and with no nonce handling of our own. Key rotation (MultiFernet with a previous key, plus a re-encrypt task) is a follow-up.
 - Lockout: 10 failures / 15 min per account → `locked_until`; generic error messages; constant-time compare.
 - MFA: TOTP (pyotp, 30 s, ±1 step); secret encrypted with `FIELD_ENCRYPTION_KEY`; 10 recovery codes hashed; MFA mandatory for all non-demo staff before any `S` endpoint.
 - Sessions: random 256-bit token in `cf_session` (HttpOnly, Secure, SameSite=Lax, Path=/); only SHA-256 stored; 12 h idle, 7 d absolute; rotate token on MFA verify and privilege change; revoke all on password reset/member removal (the schema does not tie a session to a membership: `remove_member` must revoke that user's sessions for the firm in the same transaction). `resolve_session` also ignores revoked and expired sessions, sessions of deleted or expired-demo firms and of users no longer members (defence in depth).

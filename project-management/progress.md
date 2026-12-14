@@ -6,7 +6,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 - **Phase:** P2 — Auth & firm (P1 done 2026-12-14; P0 only has the manual T0.7 left)
 - **Current task:** —
-- **Next task:** T2.1 Security primitives (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
+- **Next task:** T2.2 Celery + system emails (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -46,6 +46,32 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-15 — T2.1 Security primitives
+- **Merged before this:** P1 close as PR #14 (`64e18de`). Tag `v0.1.0` suggested to the owner.
+- **Done:** `app/core/security.py`:
+  - `password_problems`: length, Unicode, a 56k common list (NFKC + case-folded), repeated characters, email resemblance.
+  - `hash_password`/`verify_password`: argon2id defaults; at most 2 concurrent hashes; a dummy verify for a missing hash or an unusable password.
+  - `password_needs_rehash`.
+  - `new_token`/`hash_token`: surrogate-safe. `constant_time_equals`.
+  - TOTP: secret, provisioning URI, `verify_totp` (returns the step; timezone-aware times only; ASCII digits only).
+  - `qr_svg_data_uri`: segno.
+  - Fernet `encrypt_field`/`decrypt_field`, plus `new_field_encryption_key`.
+  - `app/core/data/common_passwords.txt.gz`, with source, build steps and the MIT licence in its README.
+  - Docs: `security.md` §2.
+- **Decisions:**
+  - The password list grew from 10k to 56k entries: every 12–128-character entry of the SecLists top 1M was added, because the top 10k alone blocked only 10 passwords that the length rule allows. It is gzipped, because the plain list is over the 500 KB file limit.
+  - Fernet kept over AES-256-GCM.
+  - At most 2 concurrent argon2 hashes per process.
+- **Tests:** 49 unit tests for security, 502 backend tests in total.
+- **Reviews:**
+  - code-reviewer: no Must-fix. Applied: UTC default, NFKC, email containment, docstrings, lazy dummy hash, spy instead of timing test, QR assertions, README count and licence.
+  - security-reviewer: no Critical or High. Applied: M1 (concurrency cap), M2 (larger list, repeated characters), L4 (surrogates), L5 (naive datetime), L6 (rehash on a corrupt hash).
+- **Follow-ups:**
+  - **T2.5:** `users.mfa_last_totp_step` column (data-model change, ask the owner), atomic replay check, MFA verify rate limit, and failures counting toward lockout (M3).
+  - **Later:** Fernet key rotation with MultiFernet (L7).
+  - **T2.3/T2.4:** rate limits before hashing; token shape validated at the Pydantic boundary (`^[A-Za-z0-9_-]{43}$`).
+- **Next:** T2.2 Celery + system emails.
 
 ### 2026-12-14 — P1 exit review (`/phase-review P1`)
 - **Tasks:** T1.1–T1.9 all `done`.
