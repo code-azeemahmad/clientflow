@@ -92,7 +92,8 @@ firms(
   CHECK (NOT is_demo OR demo_expires_at IS NOT NULL))
   INDEX ix_firms_demo_expires_at (demo_expires_at) WHERE is_demo
   -- RLS policy: id = current firm. Sign-up picks the firm id in the app and inserts the row
-  -- inside tenant_session(new_id) (WITH CHECK on id).
+  -- inside tenant_session(new_id) (WITH CHECK on id). The app only soft-deletes (deleted_at);
+  -- hard deletes cascade everywhere incl. audit_events and need the P7 maintenance path (D-28).
 
 memberships(
   id uuid PK, firm_id uuid NOT NULL → firms ON DELETE CASCADE, user_id uuid NOT NULL → users ON DELETE CASCADE,
@@ -274,6 +275,7 @@ REVOKE ALL ON alembic_version FROM clientflow_app;            -- baseline revisi
 REVOKE UPDATE, DELETE ON audit_events FROM clientflow_app;     -- T1.4
 REVOKE USAGE, SELECT ON SEQUENCE audit_events_id_seq FROM clientflow_app;  -- T1.4 (INSERT needs none)
 REVOKE DELETE ON webhook_events FROM clientflow_app;           -- T1.4 (replay guard)
+REVOKE DELETE ON firms FROM clientflow_app;                    -- 0002, D-28 (soft delete only)
 
 -- alembic/helpers/rls.py::enable_rls(table) emits:
 ALTER TABLE <t> ENABLE ROW LEVEL SECURITY;
@@ -308,7 +310,7 @@ Pre-tenant functions (`SECURITY DEFINER`, owner **`clientflow_definer`** (D-27),
 ## 5. Migration strategy
 
 1. One linear Alembic history; autogenerate is a **draft** only — review every file.
-2. RLS, grants, functions and extensions are written with explicit `op.execute()` (via `alembic/helpers/rls.py`, `helpers/functions.py` and `helpers/extensions.py`, imported in migrations as `from helpers.rls import enable_rls`). Every model module is imported by `app/models.py`, which `env.py` loads so autogenerate sees the whole schema; `tests/integration/test_schema_identity.py` fails if models and migrated schema drift. Models: `Mapped[str]` is `text`, `Mapped[datetime]` is `timestamptz` (`Base.type_annotation_map`); enum CHECKs via `check_in(column, VALUES)`. New files: `uv run alembic revision -m "<slug>"` (name `YYYYMMDD_HHMM_<slug>.py`, ruff-formatted); the root revision is an empty `baseline`.
+2. RLS, grants, functions and extensions are written with explicit `op.execute()` (via `alembic/helpers/rls.py`, `helpers/functions.py` and `helpers/extensions.py`, imported in migrations as `from helpers.rls import enable_rls`). Every model module is imported by `app/models.py`, which `env.py` loads so autogenerate sees the whole schema; `tests/integration/test_schema_identity.py` fails if models and migrated schema drift. Models: `Mapped[str]` is `text`, `Mapped[datetime]` is `timestamptz` (`Base.type_annotation_map`); enum CHECKs via `check_in(column, VALUES)`. New files: `uv run alembic revision -m "<slug>"` (`alembic.ini` puts `alembic/` on `sys.path`, so migrations importing `helpers` load in every CLI command) (name `YYYYMMDD_HHMM_<slug>.py`, ruff-formatted); the root revision is an empty `baseline`.
 3. Migrations run as `clientflow_owner` (`alembic/env.py` refuses any other current/session user; URL from `MIGRATIONS_DATABASE_URL`). Each run takes a transaction-level advisory lock (one migration at a time) and `SET LOCAL lock_timeout = '5s'` (a migration fails instead of queueing every query behind a table lock; retry it). `alembic upgrade --sql` emits SQL without reading credentials; that SQL must be applied as `clientflow_owner`. Autogenerate cannot see RLS, policies, grants or functions, and `compare_server_default` reports noisy diffs for `now()`/`gen_random_uuid()`: review every draft in a one-off container **before** new app containers start (`make migrate`, deploy workflow).
 4. Expand → migrate → contract for breaking changes (add nullable → backfill task → add constraint next release → drop old later).
 5. CI runs `upgrade head → downgrade -1 → upgrade head` on a fresh Postgres 18.

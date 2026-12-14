@@ -1,5 +1,8 @@
 """Alembic end to end as clientflow_owner on a fresh database (docs/database.md §5)."""
 
+import os
+import subprocess
+import sys
 from collections.abc import Iterator
 
 import pytest
@@ -7,7 +10,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, create_engine, text
 
 from alembic import command
-from tests.support import PostgresUrls, alembic_config
+from tests.support import API_ROOT, PostgresUrls, alembic_config
 
 TABLE_PRIVILEGES = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
 
@@ -77,3 +80,19 @@ def test_offline_mode_emits_sql_without_credentials(capsys: pytest.CaptureFixtur
 
     output = capsys.readouterr().out
     assert "REVOKE ALL ON alembic_version FROM clientflow_app" in output
+
+
+def test_alembic_cli_loads_migrations_that_import_helpers() -> None:
+    """`alembic revision`/`history` import every migration before env.py runs (alembic.ini)."""
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+    result = subprocess.run(  # fixed argv, no shell
+        [sys.executable, "-m", "alembic", "history"],
+        cwd=API_ROOT,
+        env=env | {"APP_ENV": "test"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "revoke firm delete" in result.stdout
