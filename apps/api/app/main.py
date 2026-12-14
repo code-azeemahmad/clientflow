@@ -10,6 +10,8 @@ from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict
 
+from app.core.config import Settings, get_settings
+
 API_PREFIX = "/api/v1"
 
 
@@ -33,7 +35,9 @@ def healthz() -> HealthResponse:
     return HealthResponse(status="ok")
 
 
-def create_app() -> FastAPI:
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Build the app. Without `settings`, reads the environment and fails fast if invalid."""
+    settings = settings or get_settings()
     app = FastAPI(
         title="ClientFlow API",
         version="0.1.0",
@@ -42,6 +46,7 @@ def create_app() -> FastAPI:
         openapi_url="/api/openapi.json",
         generate_unique_id_function=_operation_id,
     )
+    app.state.settings = settings
     app.include_router(ops_router, prefix=API_PREFIX)
     return app
 
