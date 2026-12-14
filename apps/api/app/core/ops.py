@@ -25,6 +25,7 @@ log = structlog.get_logger()
 ops_router = APIRouter(tags=["ops"])
 
 NOT_READY_DETAIL = "The service is not ready. Try again shortly."
+CHECK_TIMEOUT_MS = 2000
 
 
 class HealthResponse(BaseModel):
@@ -41,7 +42,9 @@ class ReadinessResponse(BaseModel):
 
 
 def _check_database() -> None:
-    with get_engine().connect() as connection:
+    # connect_timeout bounds connecting; this bounds a server that accepts but hangs.
+    with get_engine().begin() as connection:
+        connection.execute(text(f"SET LOCAL statement_timeout = '{CHECK_TIMEOUT_MS}ms'"))
         connection.execute(text("SELECT 1"))
 
 

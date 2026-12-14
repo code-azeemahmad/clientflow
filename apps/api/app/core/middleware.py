@@ -71,15 +71,25 @@ class RequestContextMiddleware:
                 )
                 await response(scope, receive, send_with_request_id)
             finally:
-                duration = time.perf_counter() - started_at
-                observe_request(scope["method"], route_label(scope), response_status, duration)
-                if scope["path"] not in QUIET_PATHS:
-                    log.info(
-                        "request_finished",
-                        method=scope["method"],
-                        path=scope["path"],  # never the query string
-                        status=response_status,
-                        aborted=not response_completed,  # crashed mid-stream or cancelled
-                        duration_ms=round(duration * 1000, 1),
-                    )
-                reset_request_id(token)
+                try:
+                    self._record(scope, response_status, response_completed, started_at)
+                finally:
+                    reset_request_id(token)
+
+    @staticmethod
+    def _record(scope: Scope, status: int | None, completed: bool, started_at: float) -> None:
+        """Metrics + access line. Never lets an observability failure replace the response."""
+        duration = time.perf_counter() - started_at
+        try:
+            observe_request(scope["method"], route_label(scope), status, completed, duration)
+        except Exception:
+            log.exception("metrics_failed")
+        if scope["path"] not in QUIET_PATHS:
+            log.info(
+                "request_finished",
+                method=scope["method"],
+                path=scope["path"],  # never the query string
+                status=status,
+                aborted=not completed,  # crashed mid-stream or cancelled
+                duration_ms=round(duration * 1000, 1),
+            )

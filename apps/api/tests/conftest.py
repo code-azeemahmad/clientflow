@@ -27,7 +27,7 @@ DB_NAME = "clientflow"
 TEMPLATE_DB_NAME = "clientflow_template"
 
 
-def _reset_db_caches() -> None:
+def _reset_connection_caches() -> None:
     """Drop the cached engine, session factory and Valkey client (they read settings)."""
     from app.core.db import get_engine, get_sessionmaker  # noqa: PLC0415
     from app.core.valkey import get_valkey  # noqa: PLC0415
@@ -50,10 +50,10 @@ def isolated_settings_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         monkeypatch.delenv(name.upper(), raising=False)
     monkeypatch.setenv("APP_ENV", "test")
     get_settings.cache_clear()
-    _reset_db_caches()
+    _reset_connection_caches()
     yield
     get_settings.cache_clear()
-    _reset_db_caches()
+    _reset_connection_caches()
 
 
 @pytest.fixture
@@ -201,7 +201,7 @@ def valkey_client(valkey: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[redi
 
     monkeypatch.setenv("VALKEY_URL", valkey)
     get_settings.cache_clear()
-    _reset_db_caches()
+    _reset_connection_caches()
     client = redis.Redis.from_url(valkey)
     client.flushdb()
     try:
@@ -242,7 +242,7 @@ def _point_app_at(urls: PostgresUrls, monkeypatch: pytest.MonkeyPatch) -> Postgr
 
     monkeypatch.setenv("DATABASE_URL", urls.app)
     get_settings.cache_clear()
-    _reset_db_caches()
+    _reset_connection_caches()
     return urls
 
 

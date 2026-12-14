@@ -26,5 +26,5 @@ def get_valkey() -> redis.Redis:
         url.get_secret_value(),
         socket_timeout=SOCKET_TIMEOUT_SECONDS,
         socket_connect_timeout=SOCKET_TIMEOUT_SECONDS,
-        health_check_interval=30,
+        health_check_interval=30,  # re-PING idle pooled connections before reuse
     )
