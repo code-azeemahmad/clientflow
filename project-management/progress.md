@@ -4,9 +4,9 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 ## Current state
 
-- **Phase:** P1 — Foundation (in progress; P0 only has the manual T0.7 left)
+- **Phase:** P2 — Auth & firm (P1 done 2026-12-14; P0 only has the manual T0.7 left)
 - **Current task:** —
-- **Next task:** P1 exit review (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
+- **Next task:** T2.1 Security primitives (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -15,7 +15,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Phase | Status | Exit criteria met on |
 |---|---|---|
 | P0 Setup | doing | |
-| P1 Foundation | doing | |
+| P1 Foundation | done | 2026-12-14 (`/phase-review P1`; tag `v0.1.0`) |
 | P2 Auth & firm | todo | |
 | P3 Core domain | todo | |
 | P4 Portal & uploads | todo | |
@@ -46,6 +46,27 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-14 — P1 exit review (`/phase-review P1`)
+- **Tasks:** T1.1–T1.9 all `done`.
+- **Exit criteria** (evidence on `main` `24a0e9e`: `make check` green with 453 backend and 13 web tests; the criterion tests run alone give 86 passed):
+  - ✅ Migration 0001 applies and reverts: `tests/integration/test_migrations.py::test_upgrade_downgrade_upgrade`.
+  - ✅ The schema test proves RLS is forced: `tests/security/test_rls_enforced.py::test_every_tenant_table_has_rls_enabled_and_forced`, plus its negative guard and the policy, definer and view checks.
+  - ✅ `/healthz`, `/readyz` and `/metrics` work: `test_health_api.py` and `test_ops_api.py`, against real Postgres 18 and Valkey 9 containers.
+  - ✅ Error shape test: `test_errors_api.py` (RFC 9457 problem+json, request id, Retry-After).
+  - ✅ `make openapi` produces `contracts/openapi.json` and `generated.ts`, and the CI drift check works: `test_openapi_export.py`, plus the drift proof on PR #13 (`2ed0efb` failed, revert `5d04622` green).
+- **Must-have tests (testing.md §3, P1):**
+  - health/readiness ✅
+  - RFC 9457 shape ✅
+  - request-id propagation ✅ (`test_errors_api.py::test_request_id_*`)
+  - `tenant_session` sets the setting ✅ (`test_db_session.py::test_tenant_session_sets_current_firm`)
+  - RLS schema test ✅
+- **Docs in sync:**
+  - Contract paths are all in `api.md` (readyz and metrics are documented but excluded from the contract on purpose).
+  - The eight model tables match `database.md` column for column.
+  - The P1 verify item (FORCE RLS on PG 18) is verified and ticked in `decisions.md`.
+- **Not run:** `make e2e`, because no P1 criterion needs it. The skill requires no security review for P1; each P1 task had its own security review.
+- **Released:** `changelog.md` 0.1.0.
 
 ### 2026-12-14 — T1.9 Contract pipeline
 - **Merged before this:** T1.8 as PR #12 (squash `36e1d72`), CI green on the PR and on `main`.

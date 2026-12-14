@@ -60,4 +60,4 @@ Kubernetes (one node), LangGraph/RAG/Qdrant (no retrieval or agent loop), WebSoc
 | Paddle webhook signature header + `custom_data` + Paddle.js CSP domains | Phase 7 |
 | GitHub arm64 runners for public repos | Phase 8 |
 | Oracle idle-instance reclamation policy | Phase 8 |
-| `FORCE ROW LEVEL SECURITY` behaviour on PG 18 | Phase 1 |
+| `FORCE ROW LEVEL SECURITY` behaviour on PG 18 | ✅ Verified 2026-12-14 (T1.2): applies to the table owner; superusers/BYPASSRLS always bypass → D-27 |

@@ -4,6 +4,8 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-14  (P1 Foundation)
+
 ### Added
 - Project documentation set (PRD, requirements, architecture, tech stack, design, database, API, security, AI validation, testing, deployment, roadmap, implementation plan, decisions) and Claude Code configuration (`CLAUDE.md`, `.claude/`, `.mcp.json`).
 - Monorepo skeleton, root `Makefile` (`make help`), `.gitignore`, `.editorconfig`, and Claude Code guardrail hooks with tests (T0.1).
@@ -12,6 +14,18 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 - Local development stack (`make dev`): Postgres 18 with least-privilege roles, Valkey, Mailpit, hot-reloading API and web (T0.4).
 - Git pre-commit hooks (`make hooks`): ruff, mypy, prettier, eslint, gitleaks secret scan, and blocks on committing `.env` files or keys (T0.5).
 - Continuous integration on every PR and push to `main`: backend and frontend lint, type checks, tests and build, plus secret scanning and dependency audits (T0.6).
+- Typed settings that refuse to start in production when a required secret is missing or weak (T1.1).
+- Database layer: `tenant_session(firm_id)` with Postgres row-level security on every tenant table, Alembic migrations run by a dedicated owner role (T1.2).
+- Consistent error responses (RFC 9457 `application/problem+json`) with a request id on every response, and structured JSON logs that redact secrets (T1.3).
+- First schema migration: firms, users, memberships, sessions, auth tokens, MFA recovery codes, webhook events and an append-only audit log (T1.4).
+- Test harness with per-test rollback as the application role and a schema-wide check that every tenant table enforces row-level security (T1.5).
+- Readiness (`/api/v1/readyz`) and Prometheus metrics (`/api/v1/metrics`) endpoints for operations (T1.6).
+- Rate limiting (sliding window in Valkey, `429` + `Retry-After`) and a short-lived JSON cache (T1.7).
+- Audit service: security-relevant actions recorded in the same transaction, with action constants and secret redaction (T1.8).
+- API contract pipeline: `make openapi` exports `contracts/openapi.json` and generates the typed frontend client; CI fails when they are stale (T1.9).
+
+### Security
+- The application database role cannot bypass row-level security, delete firms, or modify or delete audit history (D-27, D-28).
 
 <!-- Template for each release:
 ## [0.1.0] - YYYY-MM-DD  (P1 Foundation)
