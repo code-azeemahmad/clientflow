@@ -4,6 +4,9 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Added
+- Background jobs (Celery worker and beat) and the verify-email, password-reset and invitation emails, delivered to Mailpit locally and through Resend in production (T2.2).
+
 ## [0.1.0] - 2026-12-14  (P1 Foundation)
 
 ### Added

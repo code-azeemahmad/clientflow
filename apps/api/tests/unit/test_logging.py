@@ -1,3 +1,4 @@
+import base64
 import json
 import logging
 from dataclasses import dataclass
@@ -262,3 +263,30 @@ def test_uvicorn_access_lines_are_dropped(capsys: pytest.CaptureFixture[str]) ->
     logging.getLogger("uvicorn.access").info('GET /p?token=abc HTTP/1.1" 200')
 
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "http://localhost:3000/invite/{token}",
+        "body: ['member_invite', 'x', {{'link': 'https://app.example/p/{token}'}}]",
+    ],
+)
+def test_redacts_single_use_tokens_in_url_paths(text: str) -> None:
+    # The shape of `new_token()`, built here so no token-like literal sits in the repo.
+    token = base64.urlsafe_b64encode(bytes(range(32))).decode().rstrip("=")
+
+    assert token not in scrub_text(text.format(token=token))
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "test_every_tenant_table_has_rls_enabled_and",  # 43 characters, one case
+        "req_0199c0de7a3b7c4d8e9f0a1b2c3d4e5f",
+        "0199c0de-7a3b-7c4d-8e9f-0a1b2c3d4e5f",
+        "A" * 20 + "a" * 30,  # longer than a token
+    ],
+)
+def test_keeps_identifiers_that_are_not_tokens(value: str) -> None:
+    assert scrub_text(value) == value

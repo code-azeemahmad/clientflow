@@ -48,7 +48,7 @@
 | `worker-ai` | AI validation (separate queue so slow LLM calls never block emails) | postgres, R2, Gemini |
 | `beat` | Periodic triggers only; **never** holds state | valkey |
 | `postgres` | System of record; RLS tenancy | — |
-| `valkey` | Celery broker/results, rate-limit counters, short-TTL caches | — |
+| `valkey` | Celery broker (no result backend), rate-limit counters, short-TTL caches | — |
 | `clamav` | Malware scanning via clamd `INSTREAM` | — |
 | `prometheus` / `grafana` / exporters | Metrics, dashboards, alerting | — |
 
@@ -131,7 +131,8 @@ CSRF: SameSite=Lax + X-CSRF-Token header must equal cf_csrf cookie on every non-
 
 | Task | Queue | Trigger | Rules |
 |---|---|---|---|
-| `emails.send(message_id)` | emails | enqueued by services | Unique idempotency key; retry 5× exponential; demo firms → `suppressed` |
+| `emails.send_auth_email(kind, to, context)` | emails | enqueued by services after commit | Verify, reset and invite emails. They carry tokens, so no outbox row; 5× exponential retry (10–160 s) on transient errors; the message expires with its link |
+| `emails.send(message_id)` (P5) | emails | enqueued by services | Unique idempotency key; retry 5× exponential; demo firms → `suppressed` |
 | `reminders.scan_due` | default | beat every 5 min | `due_reminder_requests(now, 500)` → enqueue `send_one` each |
 | `reminders.send_one(request_id)` | default | scan | Locked re-check; skip complete/cancelled/quiet hours/max reached; key `reminder:{rid}:{n}`; compute `next_reminder_at` |
 | `recurrence.generate_due` | default | beat hourly | Create + send next period request; idempotent on `(series_id, period_start)` |
@@ -142,7 +143,9 @@ CSRF: SameSite=Lax + X-CSRF-Token header must equal cf_csrf cookie on every non-
 | `demo.cleanup_expired` | default | beat every 30 min | Delete expired demo firms + storage prefix |
 | `metrics.export_queue_depth` | default | beat every 1 min | Gauge per queue for Prometheus |
 
-All tasks take ids (never ORM objects), open their own `tenant_session(firm_id)`, and are safe to run twice.
+All tasks take ids (never ORM objects), open their own `tenant_session(firm_id)`, and are safe to run twice. The one exception to "ids only" is `emails.send_auth_email`, whose raw token exists nowhere else; a repeated run can send that email twice (Resend drops it through `Idempotency-Key` = task id).
+
+The Celery app (`app/workers/celery_app.py`) reads settings on first use, accepts JSON only, stores no results, and keeps the structlog scrubbing pipeline in workers. `classification.validate` is the only `acks_late` task. The broker is Valkey (`VALKEY_URL`).
 
 ## 9. Frontend architecture (`apps/web`)
 

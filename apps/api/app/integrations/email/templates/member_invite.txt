@@ -1,0 +1,5 @@
+{{ inviter_name }} invited you to join {{ firm_name }} on ClientFlow. Accept the invitation:
+
+{{ link }}
+
+The link works once and expires in {{ expires_in }}. If you were not expecting this, ignore this email.

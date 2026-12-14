@@ -43,6 +43,11 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
   IP and user agent come from `deps.request_meta`. The user agent is stripped of control characters and cut to 512.
 - `clientflow_app` cannot UPDATE/DELETE `audit_events` or draw ids from its sequence. The app cannot DELETE `firms` either (D-28), because a firm delete cascades its audit rows (FK cascades run as the table owner); firms are soft-deleted and hard deletes need the P7 maintenance path. Limit: an INSERT may still supply explicit ids (`OVERRIDING SYSTEM VALUE`), so ids are not tamper-evident.
 - Email tokens (verify, reset, invite): 256-bit, hashed, single use, expiry 24 h / 30 min / 7 d.
+- Auth emails (`modules/auth/emails.py`, task `emails.send_auth_email`):
+  - The raw link travels only in the Celery message, never through the outbox. It sits in Valkey until a worker takes it (with `appendonly yes`, also in the AOF until rewritten), so Valkey stays internal; the message expires with the link.
+  - Celery's logs and events show redacted `argsrepr`/`kwargsrepr` headers (also on retry), and `celery inspect` reports a redacted request (`RedactedRequest`). The message body still holds the arguments: never dump or paste queue contents. Adapter errors carry a status and error name only.
+  - With the broker unreachable, `enqueue_auth_email` returns False instead of raising, so the response does not differ for addresses that would get an email.
+  - The queued context is validated again before sending: one recipient, known fields, names on one line, and a link whose scheme and host are those of `APP_BASE_URL`.
 - Demo users: no password, no MFA, `is_demo=true`, session limited to their demo firm, cannot change email/password, cannot invite.
 
 ## 3. Client portal tokens
@@ -98,7 +103,7 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
 ## 9. Logging and privacy
 
 - Never log: passwords, tokens, cookies, Authorization headers, presigned URLs, document contents, AI raw output.
-- Client emails in logs are masked (`j***@example.com`) by the scrub processor in `app/core/logging.py`. The processor also redacts values whose key names a secret: it matches key segments (snake, kebab and camel case), e.g. password, token, cookie, auth/authorization, bearer, jwt, csrf, session, api/private/access key, secret, credentials, dsn, presigned, signature, otp/totp/mfa, pin, refresh/recovery. In every string, including the event and the exception text, it strips URL query strings (presigned signatures), Bearer/Basic credentials, `secret=value` pairs, DSN passwords and Pydantic `input` echoes. It applies at any depth, including Pydantic models and dataclasses. Standard-library loggers (uvicorn, SQLAlchemy, httpx) go through the same processor; `uvicorn.access` is silenced in code because its lines carry query strings. It is a safety net: still never pass those values to a logger. Tracebacks are logged without local variables; the access log (`request_finished`) never includes query strings. `X-Request-ID` from upstream is accepted only if it matches a strict pattern (no log or header injection); in production Nginx overwrites it, so clients cannot choose the id.
+- Client emails in logs are masked (`j***@example.com`) by the scrub processor in `app/core/logging.py`. The processor also redacts values whose key names a secret: it matches key segments (snake, kebab and camel case), e.g. password, token, cookie, auth/authorization, bearer, jwt, csrf, session, api/private/access key, secret, credentials, dsn, presigned, signature, otp/totp/mfa, pin, refresh/recovery. In every string, including the event and the exception text, it strips URL query strings (presigned signatures), single-use tokens in URL paths (43 URL-safe characters in mixed case, the `new_token()` shape), Bearer/Basic credentials, `secret=value` pairs, DSN passwords and Pydantic `input` echoes. It applies at any depth, including Pydantic models and dataclasses. Standard-library loggers (uvicorn, SQLAlchemy, httpx) go through the same processor; `uvicorn.access` is silenced in code because its lines carry query strings. It is a safety net: still never pass those values to a logger. Tracebacks are logged without local variables; the access log (`request_finished`) never includes query strings. `X-Request-ID` from upstream is accepted only if it matches a strict pattern (no log or header injection); in production Nginx overwrites it, so clients cannot choose the id.
 - Sentry: `send_default_pii=False`, scrub cookies/headers/bodies on `/portal/*` and `/auth/*`.
 - Retention purge deletes documents after `retention_months`; demo firms deleted after 24 h.
 
@@ -114,6 +119,7 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
   - Identities are HMAC'd (key derived from `SECRET_KEY`) before reaching Valkey.
   - Limits fail closed (503), except the default per-session limit.
   - T8: Valkey `maxmemory-policy noeviction`, because eviction would silently drop `rl:` keys and Celery data.
+- T8, before the first deploy: Valkey needs a password or ACL and must be off the `web`/`nginx` network. Its queue holds live email-link tokens, and anyone who can publish to it can send mail from our domain.
 - JSON cache (`app/core/cache.py`):
   - It fails open.
   - `firm_id` is a required keyword, taken from the authenticated context; a hit skips RLS.

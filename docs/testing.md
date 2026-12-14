@@ -7,7 +7,7 @@ Goal: prove the full loop works and that tenant isolation and auth cannot regres
 | Layer | Tool | Location | What | Runs |
 |---|---|---|---|---|
 | Unit | pytest | `apps/api/tests/unit/` | Pure logic: reminder schedule, quiet hours, recurrence periods, AI decision checks, plan limits, token hashing, status machines | every commit |
-| Integration (API + DB) | pytest + FastAPI `TestClient` (httpx; endpoints are sync) + testcontainers PG18/Valkey + moto | `tests/integration/` | Endpoints end-to-end through services and RLS; Celery tasks run eagerly | every PR |
+| Integration (API + DB) | pytest + FastAPI `TestClient` (httpx; endpoints are sync) + testcontainers PG18/Valkey/Mailpit + moto | `tests/integration/` | Endpoints end-to-end through services and RLS; Celery tasks run eagerly | every PR |
 | Security | pytest | `tests/security/` | RLS forced on all tables, cross-tenant matrix, authz matrix, CSRF on all non-GET routes, token replay/expiry, rate limits, upload abuse | every PR |
 | Migrations | pytest + Alembic | `tests/integration/test_migrations.py` | upgrade → downgrade -1 → upgrade on fresh DB | every PR |
 | Frontend unit | Vitest + Testing Library | `apps/web/tests/unit/` | Status mapping, formatters, upload helper, form schemas, key components | every PR |

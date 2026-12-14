@@ -4,9 +4,9 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 ## Current state
 
-- **Phase:** P2 — Auth & firm (P1 done 2026-12-14; P0 only has the manual T0.7 left)
+- **Phase:** P2 — Auth & firm (T2.1–T2.2 done; P0 only has the manual T0.7 left)
 - **Current task:** —
-- **Next task:** T2.2 Celery + system emails (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
+- **Next task:** T2.3 Signup + email verification (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -16,7 +16,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 |---|---|---|
 | P0 Setup | doing | |
 | P1 Foundation | done | 2026-12-14 (`/phase-review P1`; tag `v0.1.0`) |
-| P2 Auth & firm | todo | |
+| P2 Auth & firm | doing | |
 | P3 Core domain | todo | |
 | P4 Portal & uploads | todo | |
 | P5 Email & jobs | todo | |
@@ -35,6 +35,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Gemini model id + free-tier limits | | |
 | Paddle signature header / custom_data | | |
 | GitHub arm64 runners for public repos | | |
+| Resend send API (docs only, no real send yet) | `User-Agent` required (403 without); `Idempotency-Key` ≤ 256 chars, kept 24 h; 429 quota names are not worth retrying | 2026-12-15 |
 
 ## Metrics to record
 
@@ -46,6 +47,23 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-15 — T2.2 Celery + system emails
+- **Done:**
+  - `app/workers/celery_app.py`: queues `default`/`emails`/`ai`, JSON only, no result backend, `acks_late` for `classification.validate` only, empty beat schedule, settings read lazily, workers keep the structlog scrubber.
+  - `app/integrations/email/`: `smtp.py`, `resend.py` (standard library, no new dependency), `fake.py`, Jinja templates for verify, reset and invite.
+  - `app/modules/auth/emails.py` (validates and renders) and task `emails.send_auth_email` (5 retries, 10–160 s; the message expires with its link).
+  - `worker` and `beat` in `compose.dev.yml`.
+- **For callers (T2.3/T2.6):** call `enqueue_auth_email(kind, to, context)` after commit. It returns False, without raising, if the broker is down.
+- **Tests:** 596 backend tests, 13 web. Mailpit delivery test (testcontainers, eager). Compose check: delivery, retry after Mailpit was stopped, `inspect scheduled` redacted, no token or address in logs.
+- **Reviews:** code-reviewer and security-reviewer: no Critical. Fixed: High/Must-fix (`celery inspect` showed raw arguments), single-use tokens in URL paths now scrubbed from logs, Resend 408/429 retried, broker outage no longer raises, stricter recipient and name checks, secrets kept out of adapter errors, `beat` gets only broker settings.
+- **Follow-ups:**
+  - **T2.3:** leave `firm_name` out of the verify email (anyone can sign up with another person's address); reject URLs in names; rate-limit per recipient.
+  - **T2.3/T2.6:** demo users must be blocked before enqueueing (the task has no demo check).
+  - **T8 (before first deploy):** Valkey password/ACL and network isolation (`security.md` §10).
+  - **Owner decision (optional):** encrypt the queued arguments with Fernet, so Valkey and its AOF hold no readable link.
+  - **After T0.7:** one real Resend send to confirm the adapter.
+- **Next:** T2.3 Signup + email verification.
 
 ### 2026-12-15 — T2.1 Security primitives
 - **Merged before this:** P1 close as PR #14 (`64e18de`). Tag `v0.1.0` suggested to the owner.

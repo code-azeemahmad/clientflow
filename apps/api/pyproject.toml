@@ -69,6 +69,11 @@ files = ["app", "alembic/helpers"]
 mypy_path = "alembic"
 plugins = ["pydantic.mypy"]
 
+# Celery and kombu ship no type hints (celery-types would be a new dependency).
+[[tool.mypy.overrides]]
+module = ["celery", "celery.*", "kombu", "kombu.*"]
+ignore_missing_imports = true
+
 [tool.pydantic-mypy]
 init_forbid_extra = true
 init_typed = true

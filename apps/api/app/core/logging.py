@@ -9,8 +9,8 @@ Tracebacks are plain text without local variables.
 `scrub_sensitive` is a safety net, not a licence (docs/security.md §9). It:
 - redacts values whose key names a secret (`password`, `api_key`, `X-Api-Key`, `mfa_code`, ...);
 - in every string (event, exception text, values, keys): strips URL query strings
-  (presigned signatures), Bearer tokens, `secret=value` pairs, DSN passwords and Pydantic
-  `input` echoes, and masks email addresses (`j***@example.com`);
+  (presigned signatures), single-use tokens, Bearer tokens, `secret=value` pairs, DSN
+  passwords and Pydantic `input` echoes, and masks email addresses (`j***@example.com`);
 - scrubs Pydantic models and dataclasses field by field; other objects become scrubbed text.
 Still never pass tokens, presigned URLs or document contents to a logger.
 """
@@ -77,6 +77,15 @@ _TEXT_RULES: tuple[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]],
             re.IGNORECASE,
         ),
         rf"\1\2{REDACTED}",
+    ),
+    # A `new_token()` in a URL path (/p/{token}), where the query rule cannot reach it:
+    # exactly 43 URL-safe characters in mixed case.
+    (
+        re.compile(
+            r"(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]{0,42}[A-Z])(?=[A-Za-z0-9_-]{0,42}[a-z])"
+            r"[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])"
+        ),
+        REDACTED,
     ),
     # Pydantic error text echoes the offending value
     (re.compile(r"(['\"]input['\"]\s*:\s*)('[^']*'|\"[^\"]*\"|[^,}]+)"), rf"\1'{REDACTED}'"),
