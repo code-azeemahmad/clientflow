@@ -320,19 +320,28 @@ def test_audit_events_cannot_be_changed_by_the_app(statement: str) -> None:
 # --- cascades ---------------------------------------------------------------------------------
 
 
-def test_deleting_a_firm_removes_its_rows(migrated_app: PostgresUrls) -> None:
+@pytest.mark.usefixtures("migrated_app")
+def test_app_cannot_hard_delete_a_firm() -> None:
+    """D-28: a hard delete would cascade the firm's audit trail; the app only soft-deletes."""
+    firm = _new_firm()
+
+    with pytest.raises(ProgrammingError, match="permission denied"), tenant_session(firm) as db:
+        db.execute(text("DELETE FROM firms WHERE id = :f"), {"f": firm})
+
+
+def test_hard_deleting_a_firm_removes_its_rows(migrated_app: PostgresUrls) -> None:
+    """The maintenance path (P7) hard-deletes; here the superuser stands in for it."""
     firm, user = _new_firm(), _new_user()
     _add_member(firm, user)
     _audit(firm, "firm.created")
     _new_session(firm, user)
 
-    with tenant_session(firm) as db:
-        db.execute(text("DELETE FROM firms WHERE id = :f"), {"f": firm})
-
     # FK cascades run as the table owner, so they remove audit rows although the app has no
-    # DELETE on audit_events: the append-only guarantee ends with the firm (docs/security.md).
+    # DELETE on audit_events (docs/security.md §2, D-28).
     superuser = create_engine(migrated_app.superuser)  # bypasses RLS: sees every firm's rows
     try:
+        with superuser.begin() as connection:
+            connection.execute(text("DELETE FROM firms WHERE id = :f"), {"f": firm})
         with superuser.connect() as connection:
             left = {
                 table: connection.execute(
