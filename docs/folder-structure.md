@@ -28,6 +28,7 @@ clientflow/
 │   │   │   │   ├── logging.py                 # structlog, request-id middleware, scrubbing
 │   │   │   │   ├── plans.py                   # plan limits
 │   │   │   │   └── metrics.py                 # prometheus_client registry
+│   │   │   ├── models.py                      # imports every modules/*/models.py (Alembic, schema tests)
 │   │   │   ├── modules/                       # each: router.py schemas.py service.py models.py
 │   │   │   │   ├── auth/ firms/ clients/ templates/ requests/ items/
 │   │   │   │   ├── uploads/ portal/ reminders/ recurrence/ notifications/
@@ -45,7 +46,7 @@ clientflow/
 │   │   │   │              retention.py demo.py metrics.py billing.py
 │   │   │   └── seed/ doc_types.yaml system_templates.yaml demo_dataset.yaml
 │   │   ├── seed_assets/demo/                  # synthetic, watermarked sample files
-│   │   ├── alembic.ini  alembic/ env.py script.py.mako versions/ helpers/{rls,functions,identifiers}.py
+│   │   ├── alembic.ini  alembic/ env.py script.py.mako versions/ helpers/{rls,functions,extensions,identifiers}.py
 │   │   ├── evals/ dataset/ labels.jsonl run_eval.py reports/
 │   │   ├── scripts/ export_openapi.py make_synthetic_docs.py
 │   │   ├── tests/

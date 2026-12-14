@@ -14,7 +14,7 @@ Status: `todo` · `doing` · `done` · `blocked`. Only **one** task is `doing` a
 | T1.1 | Settings (`config.py`, `.env.example`) | P1 | done | 2026-12-14 | PR #3; green on main (run 49184195990). `.env.example` files added by owner (Claude is blocked from `.env.*`) |
 | T1.2 | DB layer, `tenant_session`, Alembic, RLS helper | P1 | done | 2026-12-14 | D-27 `clientflow_definer`; dev Postgres volume must be recreated once |
 | T1.3 | RFC 9457 errors, structlog, request id | P1 | done | 2026-12-14 | exception classes renamed `*Error` (ruff N818); Nginx must set `X-Request-ID` (T8) |
-| T1.4 | Migration 0001 (identity, firms, audit) + definer functions | P1 | todo | | |
+| T1.4 | Migration 0001 (identity, firms, audit) + definer functions | P1 | done | 2026-12-14 | extra CHECKs/revokes from review; firm hard-delete vs audit decision pending (P7) |
 | T1.5 | Test harness + RLS schema test | P1 | todo | | |
 | T1.6 | `/readyz`, `/metrics` | P1 | todo | | |
 | T1.7 | Rate limiting + cache (Valkey) | P1 | todo | | |

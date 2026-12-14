@@ -1,4 +1,5 @@
 import pytest
+from helpers.extensions import create_extension_sql, drop_extension_sql
 from helpers.functions import (
     DefinerFunction,
     create_definer_function_sql,
@@ -91,3 +92,13 @@ def test_grant_definer_select_validates_tables() -> None:
 def test_definer_function_rejects_arguments_unusable_in_grant_and_drop(arguments: str) -> None:
     with pytest.raises(ValueError, match="plain IN parameters"):
         DefinerFunction(name="f", arguments=arguments, returns="int", body="SELECT 1")
+
+
+def test_extension_sql_is_plain_create_and_drop() -> None:
+    assert create_extension_sql("citext") == "CREATE EXTENSION citext SCHEMA public"
+    assert drop_extension_sql("pg_trgm") == "DROP EXTENSION pg_trgm"
+
+
+def test_extension_helpers_validate_names() -> None:
+    with pytest.raises(ValueError, match="identifier"):
+        create_extension_sql("citext; DROP TABLE users")

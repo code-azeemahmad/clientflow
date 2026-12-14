@@ -17,10 +17,9 @@ from alembic import context
 # `alembic` is taken by the library package, so `alembic.helpers` cannot be imported).
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import app.models  # noqa: F401  # registers every model on Base.metadata
 from app.core.config import get_settings
 from app.core.db import Base
-
-# Import every module that defines models here so autogenerate sees them (from T1.4 on).
 
 MIGRATION_ROLE = "clientflow_owner"
 # One migration run at a time (deploy workflow vs a manual `make migrate`).

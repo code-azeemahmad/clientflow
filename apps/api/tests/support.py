@@ -1,10 +1,19 @@
 """Shared test helpers (importable; fixtures stay in conftest.py)."""
 
 from dataclasses import dataclass
+from pathlib import Path
 from uuid import UUID
 
+from alembic.config import Config
 from sqlalchemy import make_url, text
 from sqlalchemy.orm import Session
+
+API_ROOT = Path(__file__).resolve().parents[1]
+
+
+def alembic_config() -> Config:
+    """The project's Alembic config; keeps pytest's logging intact (env.py skips fileConfig)."""
+    return Config(str(API_ROOT / "alembic.ini"), attributes={"configure_logger": False})
 
 
 @dataclass(frozen=True)
