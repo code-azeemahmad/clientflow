@@ -79,7 +79,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
   - **T2.4:** `__Host-cf_csrf` cookie, or a session-bound token (security L2).
   - **T2.7:** create the store once per browser session with `useRef` and keep the `setupListeners` unsubscribe (L3).
   - **Server:** CSRF test iterating all routes (§11).
-- **Next:** owner decision on D-29, then the drift-proof commit, merge, and P1 exit review.
+- **Drift check proven on PR #13:** `2ed0efb` edited `contracts/openapi.json` by hand. CI failed in `web` ("OpenAPI contract drift" step) and in `api` (`test_committed_contract_is_up_to_date`). The revert `5d04622` is green again.
+- **Next:** owner decision on D-29 (`react-redux`), then merge, then the P1 exit review.
 
 ### 2026-12-14 — T1.8 Audit service
 - **Merged before this:** T1.7 as PR #11 (squash `b672aad`), CI green on the PR and on `main`.
