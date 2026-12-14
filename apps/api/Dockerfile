@@ -56,7 +56,7 @@ USER clientflow
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "app"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "app", "--no-access-log"]
 
 # ---- runtime: no uv, no build tools, non-root ------------------------------------------
 FROM ${PYTHON_IMAGE} AS runtime
@@ -78,4 +78,5 @@ USER clientflow
 EXPOSE 8000
 
 # Healthchecks are defined per service in compose: workers/beat share this image.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
+# Access lines come from RequestContextMiddleware (JSON, request id, no query string).
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--no-access-log"]

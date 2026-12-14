@@ -74,9 +74,9 @@ Not read by the API:
 ```yaml
 # infra/compose/compose.prod.yml (abridged)
 services:
-  nginx:      { image: nginx:1-alpine, ports: ["80:80","443:443"], volumes: [../nginx:/etc/nginx:ro, /opt/clientflow/certs:/certs:ro], depends_on: [web, api] }
+  nginx:      { image: nginx:1-alpine, ports: ["80:80","443:443"], volumes: [../nginx:/etc/nginx:ro, /opt/clientflow/certs:/certs:ro], depends_on: [web, api] }  # api location: proxy_set_header X-Request-ID $request_id; (never pass the client's)
   web:        { image: ghcr.io/<you>/clientflow-web:${TAG}, env_file: /opt/clientflow/.env }
-  api:        { image: ghcr.io/<you>/clientflow-api:${TAG}, command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2 --proxy-headers }
+  api:        { image: ghcr.io/<you>/clientflow-api:${TAG}, command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2 --proxy-headers --no-access-log }
   worker:     { image: ghcr.io/<you>/clientflow-api:${TAG}, command: celery -A app.workers.celery_app worker -Q default,emails -c 2 }
   worker-ai:  { image: ghcr.io/<you>/clientflow-api:${TAG}, command: celery -A app.workers.celery_app worker -Q ai -c 2 }
   beat:       { image: ghcr.io/<you>/clientflow-api:${TAG}, command: celery -A app.workers.celery_app beat }
