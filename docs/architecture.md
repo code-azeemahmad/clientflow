@@ -165,7 +165,7 @@ All settings are typed in `app/core/config.py` (`get_settings()`, cached; `creat
 ## 11. Observability
 
 - Logs: JSON to stdout (structlog, `app/core/logging.py`) with `request_id` (bound by `RequestContextMiddleware`, `app/core/middleware.py`), later `firm_id`, `user_id`; one `request_finished` line per request (method, path without query, status, duration; health probe excluded; uvicorn runs with `--no-access-log`); tracebacks as plain text without locals; a scrub processor redacts secret-looking keys and text and masks emails; standard-library loggers (uvicorn, SQLAlchemy, httpx) are routed through the same JSON pipeline. Docker log rotation (10 MB × 5).
-- Metrics: `prometheus_client` in API (`/metrics`, internal only), node-exporter, postgres-exporter; Celery queue depth gauge.
+- Metrics: `prometheus_client` in API (`app/core/metrics.py`, `/api/v1/metrics`, internal only): request latency histogram and 5xx/aborted counter recorded by `RequestContextMiddleware`, labelled by route **name** (bounded cardinality). Multiprocess mode when `PROMETHEUS_MULTIPROC_DIR` is set (several uvicorn workers). Plus node-exporter, postgres-exporter; Celery queue depth gauge. Readiness: `/api/v1/readyz` (DB + Valkey, `app/core/ops.py`).
 - Dashboards: API latency/error rate, queue depth, uploads by status, AI decisions + latency, emails by status, host CPU/RAM/disk.
 - Alerts (Grafana → email): 5xx > 2 % for 5 min, queue depth > 200 for 10 min, disk > 80 %, backup not run in 26 h, beat heartbeat missing.
 - Errors: Sentry (web + api + workers) with PII scrubbing.

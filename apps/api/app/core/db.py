@@ -49,6 +49,8 @@ def check_in(column: str, values: Sequence[str]) -> str:
     return f"{column} IN ({', '.join(f"'{value}'" for value in values)})"
 
 
+CONNECT_TIMEOUT_SECONDS = 5
+
 _SET_TENANT_SQL = text("SELECT set_config('app.current_firm', :firm_id, true)")
 _FIRM_KEY = "firm_id"  # Session.info key; absent for system sessions
 
@@ -75,6 +77,8 @@ def get_engine() -> Engine:
         database_url.get_secret_value(),
         pool_pre_ping=True,
         hide_parameters=True,  # bound values (token hashes, emails) never appear in errors/logs
+        # fail instead of hanging when Postgres is unreachable (requests, /readyz)
+        connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS},
     )
 
 

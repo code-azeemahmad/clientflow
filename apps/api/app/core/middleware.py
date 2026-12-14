@@ -13,6 +13,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.errors import ProblemSpec, problem_response
+from app.core.metrics import observe_request, route_label
 from app.core.request_context import (
     REQUEST_ID_HEADER,
     accept_request_id,
@@ -22,8 +23,8 @@ from app.core.request_context import (
 
 log = structlog.get_logger()
 
-# Probes hit these every few seconds; an access line each would drown the logs.
-QUIET_PATHS = frozenset({"/api/v1/healthz"})
+# Probes and the scraper hit these every few seconds; an access line each would drown the logs.
+QUIET_PATHS = frozenset({"/api/v1/healthz", "/api/v1/readyz", "/api/v1/metrics"})
 INTERNAL_ERROR_DETAIL = "An unexpected error occurred. Quote the request id if you contact us."
 
 
@@ -70,6 +71,8 @@ class RequestContextMiddleware:
                 )
                 await response(scope, receive, send_with_request_id)
             finally:
+                duration = time.perf_counter() - started_at
+                observe_request(scope["method"], route_label(scope), response_status, duration)
                 if scope["path"] not in QUIET_PATHS:
                     log.info(
                         "request_finished",
@@ -77,6 +80,6 @@ class RequestContextMiddleware:
                         path=scope["path"],  # never the query string
                         status=response_status,
                         aborted=not response_completed,  # crashed mid-stream or cancelled
-                        duration_ms=round((time.perf_counter() - started_at) * 1000, 1),
+                        duration_ms=round(duration * 1000, 1),
                     )
                 reset_request_id(token)

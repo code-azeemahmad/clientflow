@@ -129,10 +129,10 @@ Build arm64 natively on GitHub's Arm Linux runners (`runs-on: ubuntu-24.04-arm`,
 
 ## 8. Monitoring and alerts
 
-- Prometheus scrapes: `api:8000/metrics`, node-exporter, postgres-exporter, Celery queue-depth gauge (exposed via API metrics registry from Valkey `LLEN`).
+- Prometheus scrapes: `api:8000/api/v1/metrics` (Nginx denies `/api/v1/metrics` and `/api/v1/readyz` from outside: `location = /api/v1/metrics { deny all; }`). The api container runs 2 uvicorn workers, so it must set `PROMETHEUS_MULTIPROC_DIR=/run/prometheus` on an **empty tmpfs** (`tmpfs: [/run/prometheus]`, wiped on every start) or each scrape sees one worker only (T8: compose.prod.yml); node-exporter, postgres-exporter, Celery queue-depth gauge (exposed via API metrics registry from Valkey `LLEN`).
 - Grafana dashboards (provisioned JSON): *API* (RPS, p95, 5xx), *Jobs* (queue depth, task failures, reminder sends), *Uploads & AI* (statuses, decisions, latency), *Host* (CPU, RAM, disk), *Postgres*.
 - Alert rules (Grafana → email): 5xx > 2 % 5 min; queue depth > 200 10 min; disk > 80 %; RAM > 90 % 10 min; backup heartbeat > 26 h; Celery beat heartbeat stale > 15 min.
-- UptimeRobot: homepage + `/api/v1/healthz` every 5 min.
+- UptimeRobot: homepage + `/api/v1/healthz` every 5 min. Container healthcheck for api: `/api/v1/readyz` (dependencies), liveness stays `/api/v1/healthz`.
 - Sentry: errors from web/api/workers.
 
 ## 9. Maintenance cadence
