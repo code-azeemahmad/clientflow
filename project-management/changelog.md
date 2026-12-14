@@ -11,6 +11,7 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 - Frontend skeleton: Next.js 16.5 app with design tokens, Inter font, baseline security headers, Vitest + Testing Library, Playwright config (T0.3).
 - Local development stack (`make dev`): Postgres 18 with least-privilege roles, Valkey, Mailpit, hot-reloading API and web (T0.4).
 - Git pre-commit hooks (`make hooks`): ruff, mypy, prettier, eslint, gitleaks secret scan, and blocks on committing `.env` files or keys (T0.5).
+- Continuous integration on every PR and push to `main`: backend and frontend lint, type checks, tests and build, plus secret scanning and dependency audits (T0.6).
 
 <!-- Template for each release:
 ## [0.1.0] - YYYY-MM-DD  (P1 Foundation)
