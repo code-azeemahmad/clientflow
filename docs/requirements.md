@@ -77,7 +77,7 @@ IDs are stable: reference them in code comments, tests and commits (e.g. `test_f
 
 | ID | Requirement | Pri |
 |---|---|---|
-| FR-EML-01 | All email goes through an outbox table (`email_messages`) with a unique idempotency key, sent by a Celery task with retry. | M |
+| FR-EML-01 | All email goes through an outbox table (`email_messages`) with a unique idempotency key, sent by a Celery task with retry. Exception: verify-email, password-reset and invite emails carry tokens, so they are queued as task arguments and never stored. | M |
 | FR-EML-02 | From name "{Staff name} at {Firm} via ClientFlow"; Reply-To = staff email. | M |
 | FR-EML-03 | Demo firms never send real email: messages are stored `suppressed` and shown in the in-app Outbox. | M |
 | FR-EML-04 | Bounce/complaint webhook pauses reminders for that client. | V1 |

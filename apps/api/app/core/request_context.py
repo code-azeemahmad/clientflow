@@ -47,7 +47,12 @@ def reset_request_id(token: Token[str]) -> None:
 MAX_USER_AGENT_LENGTH = 512  # matches the CHECK on sessions/audit_events.user_agent
 # Control, format (bidi overrides, zero-width) and line/paragraph separator characters: they
 # can spoof text in the audit UI or break line-based exports.
-_STRIPPED_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
+_STRIPPED_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
+
+
+def strip_control_characters(text: str) -> str:
+    """Drop control, format (bidi, zero-width), surrogate and line-separator characters."""
+    return "".join(c for c in text if unicodedata.category(c) not in _STRIPPED_CATEGORIES)
 
 
 def _normalise_ip(ip: str | None) -> str | None:
@@ -62,10 +67,7 @@ def _normalise_ip(ip: str | None) -> str | None:
 def _normalise_user_agent(user_agent: str | None) -> str | None:
     if not user_agent:
         return None
-    cleaned = "".join(
-        char for char in user_agent if unicodedata.category(char) not in _STRIPPED_CATEGORIES
-    ).strip()
-    return cleaned[:MAX_USER_AGENT_LENGTH] or None
+    return strip_control_characters(user_agent).strip()[:MAX_USER_AGENT_LENGTH] or None
 
 
 @dataclass(frozen=True)

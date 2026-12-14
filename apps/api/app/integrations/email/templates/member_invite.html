@@ -1,0 +1,4 @@
+{% extends "base.html" %}
+{% block body %}<p>{{ inviter_name }} invited you to join {{ firm_name }} on ClientFlow.</p>{% endblock %}
+{% block action %}Accept invitation{% endblock %}
+{% block footer %}The link works once and expires in {{ expires_in }}. If you were not expecting this, ignore this email.{% endblock %}

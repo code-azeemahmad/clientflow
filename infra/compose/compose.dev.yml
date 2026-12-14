@@ -1,9 +1,23 @@
 # Local development stack: `make dev` (needs infra/compose/.env, see .env.example).
 # web http://localhost:3000 · api http://localhost:8000/api/docs · mailpit http://localhost:8025
 # Ports bind to 127.0.0.1 only; host ports are overridable in .env (*_HOST_PORT) if another
-# project already uses them. Celery worker/beat services are added with the Celery app (P5);
-# clamav (`scan`) and monitoring profiles come with their phases.
+# project already uses them. `worker` and `beat` run the api image and do not reload on code
+# changes (`docker compose -f infra/compose/compose.dev.yml restart worker beat`).
+# `worker-ai` (P6), clamav (`scan`) and monitoring profiles come with their phases.
 name: clientflow
+
+# Shared by api and worker.
+x-app-env: &app-env
+  APP_ENV: local
+  DATABASE_URL: postgresql+psycopg://clientflow_app:${CLIENTFLOW_APP_PASSWORD:?set in infra/compose/.env}@postgres:5432/clientflow
+  VALKEY_URL: redis://valkey:6379/0
+  EMAIL_BACKEND: smtp
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+
+x-app-env-file: &app-env-file
+  - path: ../../apps/api/.env # optional per-developer overrides (apps/api/.env.example, T1.1)
+    required: false
 
 services:
   postgres:
@@ -48,22 +62,16 @@ services:
     # Healthcheck is built into the image (`/mailpit readyz`).
 
   api:
+    image: clientflow-api:dev
     build:
       context: ../../apps/api
       target: dev
     environment:
-      APP_ENV: local
+      <<: *app-env
       # Dev convenience: `make migrate` runs Alembic inside this container. In prod the owner
       # DSN goes only to the one-off migrate container, never to api/worker/beat.
-      DATABASE_URL: postgresql+psycopg://clientflow_app:${CLIENTFLOW_APP_PASSWORD:?set in infra/compose/.env}@postgres:5432/clientflow
       MIGRATIONS_DATABASE_URL: postgresql+psycopg://clientflow_owner:${CLIENTFLOW_OWNER_PASSWORD:?set in infra/compose/.env}@postgres:5432/clientflow
-      VALKEY_URL: redis://valkey:6379/0
-      EMAIL_BACKEND: smtp
-      SMTP_HOST: mailpit
-      SMTP_PORT: "1025"
-    env_file:
-      - path: ../../apps/api/.env # optional per-developer overrides (apps/api/.env.example, T1.1)
-        required: false
+    env_file: *app-env-file
     ports:
       - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
     volumes:
@@ -87,6 +95,43 @@ services:
       timeout: 3s
       retries: 10
       start_period: 15s
+
+  worker:
+    image: clientflow-api:dev # built by the api service
+    pull_policy: never
+    command: celery -A app.workers.celery_app worker -Q default,emails -c 2
+    environment: *app-env
+    env_file: *app-env-file
+    volumes:
+      - ../../apps/api/app:/app/app:ro
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      api: { condition: service_started }
+      valkey: { condition: service_healthy }
+      mailpit: { condition: service_started }
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.workers.celery_app inspect ping -d celery@$$HOSTNAME"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 20s
+
+  beat: # exactly one instance: a second one would trigger every job twice
+    image: clientflow-api:dev
+    pull_policy: never
+    # /app is read-only for the app user, so the schedule file goes to /tmp.
+    command: celery -A app.workers.celery_app beat --schedule /tmp/celerybeat-schedule
+    environment: # it only publishes: no database or email settings
+      APP_ENV: local
+      VALKEY_URL: redis://valkey:6379/0
+    volumes:
+      - ../../apps/api/app:/app/app:ro
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      api: { condition: service_started }
+      valkey: { condition: service_healthy }
 
   web:
     image: node:24-slim

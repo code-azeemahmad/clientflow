@@ -27,7 +27,7 @@ make seed-dev   # optional: a dev firm with sample data
 
 > **Role script changed (T1.2, D-27):** clusters initialised before 2026-12-14 lack `clientflow_definer`. The init scripts only run on an empty volume, so recreate the dev database once: `make down && docker volume rm clientflow_pgdata && make dev` (dev data only). Check the volume name with `docker volume ls`.
 
-`compose.dev.yml` services: `postgres` (18; init runs `infra/scripts/create_db_roles.sql` and the dev-only `create_db_roles.dev.sql`, passwords from `infra/compose/.env`), `valkey`, `mailpit`, `api` (Dockerfile `dev` target, uvicorn --reload, `app/` mounted read-only), `web` (`node:24-slim`, `pnpm dev`, container-owned `node_modules`/`.next` volumes); `worker`, `worker-ai`, `beat` are added with the Celery app (P5); optional profile `scan` (clamav) and `monitoring` (prometheus, grafana). Ports bind to `127.0.0.1`; host ports are overridable via `*_HOST_PORT` in `infra/compose/.env`. Default `SCANNER_BACKEND=fake` to save RAM locally.
+`compose.dev.yml` services: `postgres` (18; init runs `infra/scripts/create_db_roles.sql` and the dev-only `create_db_roles.dev.sql`, passwords from `infra/compose/.env`), `valkey`, `mailpit`, `api` (Dockerfile `dev` target, uvicorn --reload, `app/` mounted read-only), `web` (`node:24-slim`, `pnpm dev`, container-owned `node_modules`/`.next` volumes); `worker` (queues `default,emails`) and `beat` run the api image; they do not reload on code changes (`docker compose -f infra/compose/compose.dev.yml restart worker beat`), and `worker-ai` is added with the first `ai` task (P6); optional profile `scan` (clamav) and `monitoring` (prometheus, grafana). Ports bind to `127.0.0.1`; host ports are overridable via `*_HOST_PORT` in `infra/compose/.env`. Default `SCANNER_BACKEND=fake` to save RAM locally.
 
 ## 3. Configuration (env vars)
 
@@ -79,7 +79,7 @@ services:
   api:        { image: ghcr.io/<you>/clientflow-api:${TAG}, command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2 --proxy-headers --no-access-log }
   worker:     { image: ghcr.io/<you>/clientflow-api:${TAG}, command: celery -A app.workers.celery_app worker -Q default,emails -c 2 }
   worker-ai:  { image: ghcr.io/<you>/clientflow-api:${TAG}, command: celery -A app.workers.celery_app worker -Q ai -c 2 }
-  beat:       { image: ghcr.io/<you>/clientflow-api:${TAG}, command: celery -A app.workers.celery_app beat }
+  beat:       { image: ghcr.io/<you>/clientflow-api:${TAG}, command: celery -A app.workers.celery_app beat --schedule /tmp/celerybeat-schedule }   # /app is read-only; needs only APP_ENV, VALKEY_URL
   migrate:    { image: ghcr.io/<you>/clientflow-api:${TAG}, command: alembic upgrade head, profiles: ["migrate"] }
   postgres:   { image: postgres:18, volumes: [pgdata:/var/lib/postgresql/data] }
   valkey:     { image: valkey/valkey:9, command: valkey-server --appendonly yes }

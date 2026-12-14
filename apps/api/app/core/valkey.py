@@ -1,6 +1,7 @@
 """The process-wide Valkey client (Redis protocol via redis-py): rate limits, cache, readiness.
 
-Celery talks to Valkey through its own connection settings (P5).
+Celery talks to Valkey through its own connection settings
+(`app.workers.celery_app`).
 """
 
 from functools import lru_cache
