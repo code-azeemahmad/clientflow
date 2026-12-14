@@ -105,6 +105,12 @@ def _scope_transaction_to_firm(
     connection.execute(_SET_TENANT_SQL, {"firm_id": str(firm_id) if firm_id else ""})
 
 
+def session_firm_id(session: Session) -> UUID | None:
+    """The firm a `tenant_session` is scoped to; None for a system session."""
+    firm_id = session.info.get(_FIRM_KEY)
+    return firm_id if isinstance(firm_id, UUID) else None
+
+
 @contextmanager
 def tenant_session(firm_id: UUID) -> Iterator[Session]:
     """A transaction scoped to one firm: commits on success, rolls back on any exception."""

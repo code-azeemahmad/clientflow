@@ -21,7 +21,14 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
 - Lockout: 10 failures / 15 min per account → `locked_until`; generic error messages; constant-time compare.
 - MFA: TOTP (pyotp, 30 s, ±1 step); secret encrypted with `FIELD_ENCRYPTION_KEY`; 10 recovery codes hashed; MFA mandatory for all non-demo staff before any `S` endpoint.
 - Sessions: random 256-bit token in `cf_session` (HttpOnly, Secure, SameSite=Lax, Path=/); only SHA-256 stored; 12 h idle, 7 d absolute; rotate token on MFA verify and privilege change; revoke all on password reset/member removal (the schema does not tie a session to a membership: `remove_member` must revoke that user's sessions for the firm in the same transaction). `resolve_session` also ignores revoked and expired sessions, sessions of deleted or expired-demo firms and of users no longer members (defence in depth).
-- Audit trail: `clientflow_app` cannot UPDATE/DELETE `audit_events` or draw ids from its sequence. The app cannot DELETE `firms` either (D-28), because a firm delete cascades its audit rows (FK cascades run as the table owner); firms are soft-deleted and hard deletes need the P7 maintenance path. Limit: an INSERT may still supply explicit ids (`OVERRIDING SYSTEM VALUE`), so ids are not tamper-evident.
+- Audit trail: written only through `app/modules/audit/service.py::record(db, firm_id, actor, action, entity, *, metadata, request_meta)` inside the same `tenant_session` as the change (it refuses a session for another firm, and RLS rejects one too). Actions are `AuditAction` constants (`modules/audit/actions.py`). Metadata carries ids and field names, never secrets:
+  - secret-looking keys are stored as `[redacted]`;
+  - URL query strings, DSN passwords and `token=`-style values inside strings are redacted;
+  - emails are kept, so the owner sees who was invited or removed;
+  - the JSON is capped at 4 KB.
+
+  IP and user agent come from `deps.request_meta`. The user agent is stripped of control characters and cut to 512.
+- `clientflow_app` cannot UPDATE/DELETE `audit_events` or draw ids from its sequence. The app cannot DELETE `firms` either (D-28), because a firm delete cascades its audit rows (FK cascades run as the table owner); firms are soft-deleted and hard deletes need the P7 maintenance path. Limit: an INSERT may still supply explicit ids (`OVERRIDING SYSTEM VALUE`), so ids are not tamper-evident.
 - Email tokens (verify, reset, invite): 256-bit, hashed, single use, expiry 24 h / 30 min / 7 d.
 - Demo users: no password, no MFA, `is_demo=true`, session limited to their demo firm, cannot change email/password, cannot invite.
 
@@ -106,7 +113,7 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
 - [ ] RLS forced on every tenant table; cross-tenant test matrix passes
 - [ ] All `S`/`O`/`C` endpoints covered by the authz matrix test (`tests/security/test_authz_matrix.py`)
 - [ ] MFA enforced; lockout and rate limits tested
-- [ ] Rate limits see the real client IP in prod (uvicorn `--forwarded-allow-ips` = Nginx only; two clients get separate buckets; IPv6 bucketed by /64); Valkey `noeviction`
+- [ ] Rate limits see the real client IP in prod (uvicorn `--forwarded-allow-ips` = Nginx only; two clients get separate buckets; IPv6 bucketed by /64) and audit events store it, not Nginx's address; Valkey `noeviction`
 - [ ] Tokens hashed at rest (sessions, portal links, portal sessions, email tokens, recovery codes)
 - [ ] Nginx denies `/api/v1/metrics` and `/api/v1/readyz` publicly and sets `X-Request-ID` itself; the api port is not published outside the Docker network
 - [ ] CSRF enforced on every non-GET (test iterates all routes)

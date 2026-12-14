@@ -241,7 +241,7 @@ subscriptions(
 audit_events(                                           -- append-only
   id bigint GENERATED ALWAYS AS IDENTITY PK, firm_id uuid NOT NULL,
   actor_kind text NOT NULL CHECK (actor_kind IN ('user','client','system')), actor_id uuid,
-  action text NOT NULL,                                 -- e.g. auth.login, document.downloaded, item.rejected
+  action text NOT NULL,                                 -- AuditAction constant, e.g. auth.login_succeeded, document.downloaded
   entity_type text NOT NULL, entity_id uuid, ip inet, user_agent text,
   metadata jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now(),
   CHECK (length(user_agent) <= 512))                    -- ORM attribute `metadata_` (name reserved)

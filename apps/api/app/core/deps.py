@@ -6,6 +6,7 @@ from collections.abc import Callable
 from fastapi import Request
 
 from app.core.ratelimit import enforce, parse_rate, validate_scope
+from app.core.request_context import RequestMeta
 
 UNKNOWN_CLIENT = "unknown"
 IPV6_BUCKET_PREFIX = 64  # one subscriber usually owns a whole /64
@@ -32,6 +33,18 @@ def client_ip(request: Request) -> str:
         network = ipaddress.IPv6Network(f"{address}/{IPV6_BUCKET_PREFIX}", strict=False)
         return str(network)
     return str(address)
+
+
+def request_meta(request: Request) -> RequestMeta:
+    """Client IP (full address, unlike `client_ip`) and user agent for audit events.
+
+    Behind Nginx the IP is the real client's only once uvicorn trusts the proxy
+    (`--forwarded-allow-ips`, T8); before that every event would carry Nginx's address.
+    """
+    return RequestMeta(
+        ip=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+    )
 
 
 def rate_limit(

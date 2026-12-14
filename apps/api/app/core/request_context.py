@@ -1,8 +1,11 @@
 """The current request id (a contextvar, so it follows the request across sync threadpool
 calls and into logs). Set by `app.core.middleware.RequestContextMiddleware`."""
 
+import ipaddress
 import re
+import unicodedata
 from contextvars import ContextVar, Token
+from dataclasses import dataclass
 from uuid import uuid7
 
 REQUEST_ID_HEADER = "X-Request-ID"
@@ -37,3 +40,45 @@ def set_request_id(request_id: str) -> Token[str]:
 
 def reset_request_id(token: Token[str]) -> None:
     _request_id.reset(token)
+
+
+# --- client metadata for audit events -----------------------------------------------------------
+
+MAX_USER_AGENT_LENGTH = 512  # matches the CHECK on sessions/audit_events.user_agent
+# Control, format (bidi overrides, zero-width) and line/paragraph separator characters: they
+# can spoof text in the audit UI or break line-based exports.
+_STRIPPED_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
+
+
+def _normalise_ip(ip: str | None) -> str | None:
+    if not ip:
+        return None
+    try:
+        return str(ipaddress.ip_address(ip))
+    except ValueError:
+        return None  # e.g. the test client's "testclient"
+
+
+def _normalise_user_agent(user_agent: str | None) -> str | None:
+    if not user_agent:
+        return None
+    cleaned = "".join(
+        char for char in user_agent if unicodedata.category(char) not in _STRIPPED_CATEGORIES
+    ).strip()
+    return cleaned[:MAX_USER_AGENT_LENGTH] or None
+
+
+@dataclass(frozen=True)
+class RequestMeta:
+    """Client IP and user agent as stored on audit events and sessions.
+
+    Normalised on construction: an invalid IP becomes None, the user agent loses control
+    characters and is cut to 512 characters, so inserts never trip the column CHECKs.
+    """
+
+    ip: str | None = None
+    user_agent: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "ip", _normalise_ip(self.ip))
+        object.__setattr__(self, "user_agent", _normalise_user_agent(self.user_agent))

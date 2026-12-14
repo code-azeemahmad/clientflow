@@ -1,0 +1,38 @@
+"""Audit action names (FR-AUD-01). Stored as text: renaming one breaks history filters.
+
+Add new actions here; never pass a free string to `audit.service.record`.
+"""
+
+from enum import StrEnum
+
+
+class AuditAction(StrEnum):
+    # auth (P2)
+    SIGNED_UP = "auth.signed_up"
+    EMAIL_VERIFIED = "auth.email_verified"
+    LOGIN_SUCCEEDED = "auth.login_succeeded"
+    LOGIN_FAILED = "auth.login_failed"
+    ACCOUNT_LOCKED = "auth.account_locked"
+    LOGGED_OUT = "auth.logged_out"
+    PASSWORD_RESET_REQUESTED = "auth.password_reset_requested"  # noqa: S105 - action name
+    PASSWORD_RESET = "auth.password_reset"  # noqa: S105 - action name
+    MFA_ENROLLED = "auth.mfa_enrolled"
+    MFA_VERIFIED = "auth.mfa_verified"
+    MFA_RECOVERY_CODE_USED = "auth.mfa_recovery_code_used"
+    # firm and members (P2)
+    FIRM_CREATED = "firm.created"
+    FIRM_SETTINGS_UPDATED = "firm.settings_updated"
+    MEMBER_INVITED = "member.invited"
+    MEMBER_JOINED = "member.joined"
+    MEMBER_REMOVED = "member.removed"
+    # portal, uploads, review (P3-P4)
+    PORTAL_SESSION_STARTED = "portal.session_started"
+    PORTAL_PREVIEW_OPENED = "portal.preview_opened"
+    UPLOAD_COMPLETED = "upload.completed"
+    UPLOAD_DELETED = "upload.deleted"
+    DOCUMENT_DOWNLOADED = "document.downloaded"
+    ITEM_ACCEPTED = "item.accepted"
+    ITEM_REJECTED = "item.rejected"
+    # billing, retention (P7)
+    SUBSCRIPTION_CHANGED = "billing.subscription_changed"
+    DOCUMENT_PURGED = "retention.document_purged"

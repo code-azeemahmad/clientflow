@@ -6,7 +6,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 - **Phase:** P1 — Foundation (in progress; P0 only has the manual T0.7 left)
 - **Current task:** —
-- **Next task:** T1.8 (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
+- **Next task:** T1.9 (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -46,6 +46,34 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-14 — T1.8 Audit service
+- **Merged before this:** T1.7 as PR #11 (squash `b672aad`), CI green on the PR and on `main`.
+- **Done:**
+  - `app/modules/audit/actions.py`: `AuditAction` StrEnum (FR-AUD-01 actions for P2–P7).
+  - `app/modules/audit/service.py::record(db, firm_id, actor, action, entity, *, metadata, request_meta)`:
+    - Adds the event in the caller's `tenant_session` and flushes, so errors surface at the call site.
+    - Refuses a session scoped to another firm, or a system session.
+    - Takes `Actor.user/client/SYSTEM` and `Entity(type, id)`, both validated.
+  - Metadata safety net:
+    - Secret-looking keys are stored as `[redacted]`. The log key list is reused, but `mfa`/`auth` are allowed, except `mfa_code`/`auth_key`.
+    - Inside string values, URL query strings, DSN passwords and `token=` values are redacted (`logging.redact_secrets_in_text`). Emails are kept.
+    - Keys must be strings and datetimes timezone-aware; nesting ≤ 4; ≤ 4 KB, and oversized strings fail before the regexes run.
+  - `core/request_context.RequestMeta`: IP validated; user agent stripped of Unicode Cc/Cf/Zl/Zp characters and cut to 512.
+  - `core/deps.request_meta`; `core/db.session_firm_id`.
+  - Docs: `security.md` §2/§11, `database.md` (action example).
+- **Decisions:**
+  - Invalid metadata raises and rolls back the change: it is a programming error.
+  - Audit metadata keeps emails, unlike logs.
+- **Tests:** 450 backend: every field stored; system defaults; rollback together with the change; key and in-string redaction; audit-context keys kept; invalid metadata (size, depth, NaN, type, non-string key, naive datetime); request-meta normalisation; cross-firm session refused; RLS for writes and reads; UPDATE/DELETE/TRUNCATE denied; app role holds exactly SELECT+INSERT.
+- **Reviews:**
+  - code-reviewer: no Must-fix. Should-fix 1–3 and the nits applied.
+  - security-reviewer: no Critical, High or Medium. L1–L4 applied: privilege test, `mfa_code`/`auth_key`, length check before the regexes, Unicode stripping.
+- **Follow-ups:**
+  - **P2–P4:** one test per `AuditAction` asserting the event is written. Actors come only from `current_staff`/`current_portal` (add this to coding-standards). Routers must not turn `record` ValueError/TypeError into leaky 500s.
+  - **T8:** test that two forwarded clients store different audit IPs.
+  - **P7:** audit retention period, or IP truncation for old events (security.md §9).
+- **Next:** T1.9 Contract pipeline.
 
 ### 2026-12-14 — T1.7 Rate limiting + cache (Valkey)
 - **Merged before this:** T1.6 as PR #10 (squash `64cd0a6`), CI green on the PR and on `main`.

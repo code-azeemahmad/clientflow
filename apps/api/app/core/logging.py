@@ -53,10 +53,11 @@ _KEY_SEPARATORS = re.compile(r"[_\-.\s]+")
 _CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 
 
-def is_sensitive_key(key: str) -> bool:
+def is_sensitive_key(key: str, ignore: frozenset[str] = frozenset()) -> bool:
+    """True if `key` names a secret. `ignore` drops segments a caller knows are harmless."""
     words = _CAMEL_BOUNDARY.sub("_", key).lower()  # `accessToken` -> `access_token`
     segments = [segment for segment in _KEY_SEPARATORS.split(words) if segment]
-    if any(segment in _SENSITIVE_SEGMENTS for segment in segments):
+    if any(segment in _SENSITIVE_SEGMENTS - ignore for segment in segments):
         return True
     return any(pair in _SENSITIVE_PAIRS for pair in itertools.pairwise(segments))
 
@@ -89,10 +90,15 @@ def mask_email(text: str) -> str:
     return _EMAIL.sub(lambda m: f"{m.group(1)}***{m.group(2)}{m.group(3)}", text)
 
 
-def scrub_text(text: str) -> str:
+def redact_secrets_in_text(text: str) -> str:
+    """Redact credentials, query strings, bearer tokens and `key=value` secrets; keep emails."""
     for pattern, replacement in _TEXT_RULES:
         text = pattern.sub(replacement, text)
-    return mask_email(text)
+    return text
+
+
+def scrub_text(text: str) -> str:
+    return mask_email(redact_secrets_in_text(text))
 
 
 # --- structure walk ---------------------------------------------------------------------------
