@@ -11,7 +11,7 @@ PostgreSQL 18. Migrations with Alembic (`apps/api/alembic/`). **Every schema cha
 - Secrets: tokens stored as SHA-256 (`bytea`); TOTP secrets encrypted with `FIELD_ENCRYPTION_KEY` (Fernet) before storage; never raw.
 - Plan limits live in code (`app/core/plans.py`), not in tables.
 - Extensions: `citext` (emails), `pg_trgm` (client search), `pgcrypto` not needed (`gen_random_uuid()` is core).
-- Naming: tables plural snake_case; FKs `<entity>_id`; indexes `ix_<table>_<cols>`; constraints `ck_/uq_/fk_` prefixes (set via SQLAlchemy `naming_convention`).
+- Naming: tables plural snake_case; FKs `<entity>_id`; indexes `ix_<table>_<cols>`; constraints `ck_/uq_/fk_` prefixes (set via SQLAlchemy `naming_convention` in `app/core/db.py`). Pass `name=` explicitly for every `CheckConstraint` (`ck_<table>_<name>`), for partial unique indexes (e.g. `uq_clients_firm_email … WHERE archived_at IS NULL`) and for expression/GIN indexes (e.g. the `gin_trgm_ops` index), which have no usable column name. Names over 63 characters are truncated with a hash.
 
 ## 2. Entity relationships
 
@@ -248,24 +248,35 @@ audit_events(                                           -- append-only
 Roles, database grants and default privileges are created by `infra/scripts/create_db_roles.sql` (source of truth; run once per cluster as superuser with `POSTGRES_DB`, `CLIENTFLOW_OWNER_PASSWORD`, `CLIENTFLOW_APP_PASSWORD` set; needs the `psql` binary for `\getenv`/`\if`; not idempotent). The dev stack also runs `create_db_roles.dev.sql` (`clientflow_readonly`, BYPASSRLS, refuses to run unless `CLIENTFLOW_ENV=dev`). `clientflow_app` has `CONNECT` only, no `TEMPORARY`. Summary:
 
 ```sql
-CREATE ROLE clientflow_owner LOGIN NOBYPASSRLS;     -- owns schema; Alembic only
-CREATE ROLE clientflow_app   LOGIN NOBYPASSRLS;     -- API + workers
+CREATE ROLE clientflow_owner   LOGIN NOBYPASSRLS;   -- owns schema; Alembic only
+CREATE ROLE clientflow_app     LOGIN NOBYPASSRLS;   -- API + workers
+CREATE ROLE clientflow_definer NOLOGIN BYPASSRLS;   -- owns SECURITY DEFINER functions only (D-27)
+GRANT clientflow_definer TO clientflow_owner WITH INHERIT FALSE, SET TRUE;
+GRANT USAGE ON SCHEMA public TO clientflow_definer;  -- CREATE only transiently, see below
 GRANT USAGE ON SCHEMA public TO clientflow_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO clientflow_app;
-REVOKE UPDATE, DELETE ON audit_events FROM clientflow_app;
+ALTER ROLE clientflow_app SET statement_timeout = '15s';
+ALTER ROLE clientflow_app SET idle_in_transaction_session_timeout = '30s';
+-- every table a migration creates gets app DML through default privileges:
 ALTER DEFAULT PRIVILEGES FOR ROLE clientflow_owner IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO clientflow_app;
+-- per-table exceptions live in the migrations:
+REVOKE ALL ON alembic_version FROM clientflow_app;            -- baseline revision
+REVOKE UPDATE, DELETE ON audit_events FROM clientflow_app;     -- T1.4
 
 -- alembic/helpers/rls.py::enable_rls(table) emits:
 ALTER TABLE <t> ENABLE ROW LEVEL SECURITY;
 ALTER TABLE <t> FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON <t>
-  USING      (firm_id = current_setting('app.current_firm', true)::uuid)
-  WITH CHECK (firm_id = current_setting('app.current_firm', true)::uuid);
--- firms uses: USING (id = current_setting('app.current_firm', true)::uuid)
+  USING      (firm_id = NULLIF(current_setting('app.current_firm', true), '')::uuid)
+  WITH CHECK (firm_id = NULLIF(current_setting('app.current_firm', true), '')::uuid);
+-- firms: enable_rls("firms", column="id")
+-- NULLIF: once a pooled connection has used the setting it reads '' (not NULL) outside a
+-- tenant transaction; ''::uuid would raise, NULLIF makes it match no rows instead.
 ```
 
-Pre-tenant functions (`SECURITY DEFINER`, owner `clientflow_owner`, `SET search_path = pg_catalog, public, pg_temp` (pg_temp last so temp tables can't shadow real ones), `EXECUTE` granted to `clientflow_app`, **return ids only**):
+`app.current_firm` is set by a session event in `app.core.db` at the start of every transaction: the firm for `tenant_session(firm_id)`, `''` for `system_session()` (only for calling the functions below). It is `set_config(..., true)`: transaction-local, gone at COMMIT/ROLLBACK, and it overrides any session-level value left on a pooled connection. Inside the block the transaction belongs to the context manager: after a stray `db.commit()` every statement raises. Limit of GUC-keyed RLS: SQL injected as `clientflow_app` could call `set_config` itself, so injection is still prevented at the source (bound parameters only).
+
+Pre-tenant functions (`SECURITY DEFINER`, owner **`clientflow_definer`** (D-27), created with `alembic/helpers/functions.py` (`DefinerFunction`, `grant_definer_select` for the tables each reads, `create_definer_function`), `SET search_path = pg_catalog, public, pg_temp` (pg_temp last so temp tables can't shadow real ones), `EXECUTE` granted to `clientflow_app` only, **return ids only**; arguments are plain IN parameters without defaults, because the helpers reuse the argument list in GRANT/DROP). The migration grants the definer CREATE on `public` just for the `CREATE FUNCTION` (under `SET LOCAL ROLE clientflow_definer`) and revokes it in the same transaction, so code running as the definer can never create objects:
 
 | Function | Returns | Used by |
 |---|---|---|
@@ -280,13 +291,13 @@ Pre-tenant functions (`SECURITY DEFINER`, owner `clientflow_owner`, `SET search_
 | `resolve_subscription(p_provider_sub text)` | `firm_id` | Paddle webhook |
 | `stale_pending_uploads(p_before timestamptz)` | `firm_id, upload_id` | `uploads.expire_pending` |
 
-> **Verify in Phase 1:** table owners bypass RLS unless `FORCE ROW LEVEL SECURITY` is set; `clientflow_app` is not the owner anyway. Confirm against the PostgreSQL 18 `ALTER TABLE` / `CREATE POLICY` docs and keep the test `tests/security/test_rls_enforced.py`.
+> **Verified (PG 18 docs, 2026-12-14):** table owners bypass RLS unless `FORCE ROW LEVEL SECURITY` is set; superusers and `BYPASSRLS` roles always bypass. Hence FORCE on every tenant table and the definer role above. `tests/security/test_rls_helpers.py` proves isolation, WITH CHECK, forced owner and definer ownership against a real cluster; `tests/security/test_rls_enforced.py` (T1.5) checks every table.
 
 ## 5. Migration strategy
 
 1. One linear Alembic history; autogenerate is a **draft** only — review every file.
-2. RLS, grants and functions are written with explicit `op.execute()` (via `alembic/helpers/rls.py` and `helpers/functions.py`).
-3. Migrations run as `clientflow_owner` in a one-off container **before** new app containers start (`make migrate`, deploy workflow).
+2. RLS, grants and functions are written with explicit `op.execute()` (via `alembic/helpers/rls.py` and `helpers/functions.py`, imported in migrations as `from helpers.rls import enable_rls`). New files: `uv run alembic revision -m "<slug>"` (name `YYYYMMDD_HHMM_<slug>.py`, ruff-formatted); the root revision is an empty `baseline`.
+3. Migrations run as `clientflow_owner` (`alembic/env.py` refuses any other current/session user; URL from `MIGRATIONS_DATABASE_URL`). Each run takes a transaction-level advisory lock (one migration at a time) and `SET LOCAL lock_timeout = '5s'` (a migration fails instead of queueing every query behind a table lock; retry it). `alembic upgrade --sql` emits SQL without reading credentials; that SQL must be applied as `clientflow_owner`. Autogenerate cannot see RLS, policies, grants or functions, and `compare_server_default` reports noisy diffs for `now()`/`gen_random_uuid()`: review every draft in a one-off container **before** new app containers start (`make migrate`, deploy workflow).
 4. Expand → migrate → contract for breaking changes (add nullable → backfill task → add constraint next release → drop old later).
 5. CI runs `upgrade head → downgrade -1 → upgrade head` on a fresh Postgres 18.
 6. Schema test asserts: every table with `firm_id` (except the allow-list `sessions`, `auth_tokens`) has RLS enabled **and** forced.

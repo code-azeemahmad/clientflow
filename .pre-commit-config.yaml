@@ -54,10 +54,10 @@ repos:
         types_or: [python, pyi]
         files: ^apps/api/
       - id: mypy
-        name: mypy (api, strict on app/)
+        name: mypy (api, strict on app/ + alembic/helpers/)
         entry: make typecheck-api
         language: system
-        files: ^apps/api/(app/|pyproject\.toml$|uv\.lock$)
+        files: ^apps/api/(app/|alembic/helpers/|pyproject\.toml$|uv\.lock$)
         pass_filenames: false
         require_serial: true
       # Web tools must run from apps/web so their configs and plugins resolve.

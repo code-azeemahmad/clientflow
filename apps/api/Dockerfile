@@ -33,6 +33,10 @@ COPY app/ ./app/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen
 
+# Migrations ship in the image: production runs them from a one-off container (owner DSN).
+COPY alembic.ini ./
+COPY alembic/ ./alembic/
+
 # ---- dev: local compose only (compose.dev.yml `target: dev`) ---------------------------
 # Adds dev dependencies and uv; source is bind-mounted over /app/app and reloaded on change.
 FROM builder AS dev

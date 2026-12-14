@@ -36,7 +36,7 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
 
 - Every staff endpoint depends on `current_staff` (session + MFA) and optionally `require_owner`.
 - Every DB transaction for tenant data opens via `tenant_session(firm_id)` which sets `app.current_firm` (transaction-local).
-- Postgres RLS enabled **and forced** on every tenant table; app role has no `BYPASSRLS`.
+- Postgres RLS enabled **and forced** on every tenant table; app role has no `BYPASSRLS`. The only BYPASSRLS role is the NOLOGIN `clientflow_definer`, which owns the pre-tenant SECURITY DEFINER functions (D-27, `database.md` §4); dev adds `clientflow_readonly`. `app.current_firm` is re-set at the start of every transaction, so a value pinned on a pooled connection cannot leak; SQL injected as the app could still set it, which is why queries only ever use bound parameters.
 - Cross-tenant ids return **404** (never 403).
 - Pre-tenant lookups only via the `SECURITY DEFINER` functions listed in `database.md` — adding one requires a `decisions.md` entry.
 

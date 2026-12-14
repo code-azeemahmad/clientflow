@@ -68,6 +68,9 @@ services:
       - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
     volumes:
       - ../../apps/api/app:/app/app:ro
+      # `make migrate` runs Alembic in this container against the working-tree migrations.
+      - ../../apps/api/alembic:/app/alembic:ro
+      - ../../apps/api/alembic.ini:/app/alembic.ini:ro
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     depends_on:

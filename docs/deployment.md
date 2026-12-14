@@ -25,6 +25,8 @@ make seed-dev   # optional: a dev firm with sample data
 # web http://localhost:3000 · api http://localhost:8000/api/docs · mailpit http://localhost:8025 · grafana http://localhost:3001
 ```
 
+> **Role script changed (T1.2, D-27):** clusters initialised before 2026-12-14 lack `clientflow_definer`. The init scripts only run on an empty volume, so recreate the dev database once: `make down && docker volume rm clientflow_pgdata && make dev` (dev data only). Check the volume name with `docker volume ls`.
+
 `compose.dev.yml` services: `postgres` (18; init runs `infra/scripts/create_db_roles.sql` and the dev-only `create_db_roles.dev.sql`, passwords from `infra/compose/.env`), `valkey`, `mailpit`, `api` (Dockerfile `dev` target, uvicorn --reload, `app/` mounted read-only), `web` (`node:24-slim`, `pnpm dev`, container-owned `node_modules`/`.next` volumes); `worker`, `worker-ai`, `beat` are added with the Celery app (P5); optional profile `scan` (clamav) and `monitoring` (prometheus, grafana). Ports bind to `127.0.0.1`; host ports are overridable via `*_HOST_PORT` in `infra/compose/.env`. Default `SCANNER_BACKEND=fake` to save RAM locally.
 
 ## 3. Configuration (env vars)
