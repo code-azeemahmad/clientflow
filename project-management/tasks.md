@@ -26,7 +26,7 @@ Status: `todo` · `doing` · `done` · `blocked`. Only **one** task is `doing` a
 | T2.4 | Login, sessions, CSRF, logout, me | P2 | done | 2026-12-15 | logout also works before MFA; CSRF applies app-wide (webhooks need an exemption in P7) |
 | T2.5 | TOTP MFA + recovery + authz matrix scaffold | P2 | done | 2026-12-15 | adds `users.mfa_last_totp_step` (migration 0003); MFA guess caps added (15 min and 24 h + email); pre-MFA sessions end after 15 min |
 | T2.6 | Password reset, invites, members, firm settings | P2 | done | 2026-12-15 | D-30. Three PRs: reset; firm settings, members, invites; list/cancel invites with `auth_tokens.invited_by` (a removed member's invites are cancelled). Web (T2.7): `/reset` without a token must ask for an email (the MFA-failures email links there); `/reset` sends `Referrer-Policy: no-referrer` + `Cache-Control: no-store` and drops the token from the URL with `history.replaceState`; T8: Nginx logs `$uri`, not the query string |
-| T2.7 | Web auth pages, route guard, staff shell, settings | P2 | todo | | |
+| T2.7 | Web auth pages, route guard, staff shell, settings | P2 | doing | | Owner 2026-12-15: two PRs (1: primitives, guard, auth pages; 2: shell, settings, E2E); proxy.ts cookie check + `/auth/me` in the shell; dev `/api` via Next rewrites |
 | T3.1 | Migration 0002 (clients, templates, requests, items, notifications) | P3 | todo | | |
 | T3.2 | Seeds (doc types, system templates) + provision firm | P3 | todo | | |
 | T3.3 | Clients API | P3 | todo | | |
@@ -63,12 +63,12 @@ Status: `todo` · `doing` · `done` · `blocked`. Only **one** task is `doing` a
 | T7.4 | Retention purge | P7 | todo | | |
 | T7.5 | Demo mode | P7 | todo | | |
 | T7.6 | Landing + security page | P7 | todo | | |
-| T8.1 | Prod Dockerfiles, compose.prod, Nginx | P8 | todo | | |
+| T8.1 | Prod Dockerfiles, compose.prod, Nginx | P8 | todo | | Nginx: no second `Referrer-Policy` on `/verify-email`, `/reset`, `/invite/*` (browsers use the last; web sends `no-referrer`); do not log query strings; never set `API_INTERNAL_URL` in the web image (dev-only rewrite) |
 | T8.2 | Provision VM + external services | P8 | todo | | |
 | T8.3 | Image + deploy workflows; first deploy | P8 | todo | | |
 | T8.4 | Backups + restore drill | P8 | todo | | |
 | T8.5 | Monitoring + alerts | P8 | todo | | |
-| T8.6 | Security pass | P8 | todo | | |
+| T8.6 | Security pass | P8 | todo | | CSP must allow `img-src data:` for the MFA QR code (`/mfa`) |
 | T8.7 | Runbooks | P8 | todo | | |
 | T8.8 | Performance smoke | P8 | todo | | |
 | T8.9 | Portfolio polish + v1.0.0 | P8 | todo | | |
