@@ -29,6 +29,8 @@ from app.modules.auth.schemas import (
     VerifyEmailRequest,
 )
 from app.modules.auth.sessions import StaffContext
+from app.modules.firms import members
+from app.modules.firms.schemas import AcceptInviteRequest
 
 _PUBLIC_ERRORS: dict[int | str, dict[str, Any]] = {
     HTTPStatus.FORBIDDEN.value: {"model": Problem, "description": "CSRF check failed"},
@@ -198,4 +200,21 @@ def reset_password(body: ResetPasswordRequest, request: Request) -> None:
     """Set a new password with the token from the reset link; ends every session."""
     password_reset.reset_password(
         body.token, body.new_password.get_secret_value(), request_meta(request)
+    )
+
+
+@auth_router.post(
+    "/invites/accept",
+    status_code=HTTPStatus.NO_CONTENT,
+    response_class=Response,
+    responses={
+        HTTPStatus.CONFLICT.value: {"model": Problem, "description": "Address has an account"},
+        HTTPStatus.PAYMENT_REQUIRED.value: {"model": Problem, "description": "No free seats"},
+    },
+    dependencies=[Depends(rate_limit("auth.invite_accept", "20/h"))],
+)
+def accept_invite(body: AcceptInviteRequest, request: Request) -> None:
+    """Join a firm with the token from an invitation; creates the account. Does not sign in."""
+    members.accept_invite(
+        body.token, body.full_name, body.password.get_secret_value(), request_meta(request)
     )

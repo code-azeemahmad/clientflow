@@ -16,7 +16,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints, V
 
 from app.core.config import get_settings
 from app.core.request_context import strip_control_characters
-from app.core.validation import is_single_address
+from app.core.validation import is_single_address, looks_like_link
 from app.integrations.email import get_email_sender
 from app.integrations.email.base import EmailMessage, EmailSender
 from app.integrations.email.render import render
@@ -61,7 +61,10 @@ class InvalidAuthEmailError(ValueError):
 def _one_line(value: str) -> str:
     """Names end up in the subject header: one line, no invisible characters."""
     words = (strip_control_characters(word) for word in value.split())
-    return " ".join(word for word in words if word)
+    line = " ".join(word for word in words if word)
+    if looks_like_link(line):  # checked at the API too; a forged queue message must not pass
+        raise ValueError("must not look like a link")
+    return line
 
 
 def _app_link(value: str) -> str:

@@ -10,6 +10,7 @@ from uuid import UUID
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from app.core.errors import ForbiddenError
 from app.core.plans import TRIAL_LENGTH, TRIAL_PLAN
 from app.core.request_context import RequestMeta
 from app.modules.audit.actions import AuditAction
@@ -91,3 +92,16 @@ def count_members(db: Session, firm_id: UUID) -> int:
     return db.execute(
         select(func.count()).select_from(Membership).where(Membership.firm_id == firm_id)
     ).scalar_one()
+
+
+def confirm_owner(db: Session, firm_id: UUID, user_id: UUID) -> None:
+    """Re-check, inside the caller's transaction, that `user_id` is still an owner, holding a
+    share lock on their membership until commit. The session check ran in an earlier
+    transaction: an owner removed meanwhile must not finish an owner-only action."""
+    role = db.execute(
+        select(Membership.role)
+        .where(Membership.firm_id == firm_id, Membership.user_id == user_id)
+        .with_for_update(read=True)
+    ).scalar_one_or_none()
+    if role != "owner":
+        raise ForbiddenError

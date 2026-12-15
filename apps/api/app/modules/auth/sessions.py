@@ -107,6 +107,19 @@ def revoke_all_for_user(db: Session, user_id: UUID) -> None:
     )
 
 
+def revoke_for_user_in_firm(db: Session, user_id: UUID, firm_id: UUID) -> None:
+    """End a user's live sessions in one firm (member removal)."""
+    db.execute(
+        update(StaffSession)
+        .where(
+            StaffSession.user_id == user_id,
+            StaffSession.firm_id == firm_id,
+            StaffSession.revoked_at.is_(None),
+        )
+        .values(revoked_at=datetime.now(UTC))
+    )
+
+
 def revoke_token(db: Session, raw_token: str) -> None:
     """End the session behind a cookie, whoever it belongs to (the cookie is being replaced)."""
     db.execute(

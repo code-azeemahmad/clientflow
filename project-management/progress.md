@@ -5,7 +5,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P2 — Auth & firm (T2.1–T2.5 done; P0 only has the manual T0.7 left)
-- **Current task:** T2.6 (PR 1 password reset done; PR 2 firm settings, members, invites next)
+- **Current task:** T2.6 (PR 1 reset and PR 2 firm/members/invites done; PR 3 list/cancel invites next)
 - **Next task:** T2.6 Password reset, invites, members, firm settings (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
 - **Blockers:** none
 - **Live URL:** not deployed yet
@@ -47,6 +47,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-15 — T2.6 part 2: firm settings, members, invites
+- **Done:** `GET/PATCH /firm`, `GET /firm/members`, `POST /firm/invites`, `DELETE /firm/members/{id}` (`modules/firms/{router,schemas,firm_settings,members}.py`) and `POST /auth/invites/accept`; `plans.STAFF_USER_LIMITS`; `sessions.revoke_for_user_in_firm`; `firms.service.confirm_owner`; `core.validation.looks_like_link`; authz matrix `O` level.
+- **Decisions:** D-30 (2) and (3) implemented. Settings and member code live outside `firms/service.py` because `auth/sessions.py` imports it (cycle). Names that look like a domain are refused everywhere (sign-up too). Owner chose to ship M2 (invites not tied to their sender) as a documented gap and fix it in PR 3.
+- **Tests:** 50+ firm tests incl. a two-connection race of owners removing each other and stale-owner rechecks; `make check` green (940 backend, 13 web).
+- **Reviews:** code-reviewer: Must fix (a removal assertion that could not fail) fixed, plus test gaps, fail-closed plan lookup, owner checks in services, module rename. security-reviewer: no Critical/High; M1 (removed owner acting while the removal commits) fixed; M2 deferred to PR 3; L1–L6 fixed; L7 documented.
+- **Next:** T2.6 PR 3, then T2.7 web auth + shell.
 
 ### 2026-12-15 — T2.6 part 1: password reset
 - **Done:** `POST /auth/password/{forgot,reset}` (`modules/auth/password_reset.py`); `sessions.revoke_all_for_user`; `lockout.may_lift_by_reset`; token purposes defined once in `auth/models.py`; `service.check_password` shared.

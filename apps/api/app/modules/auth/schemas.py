@@ -8,7 +8,7 @@ from zoneinfo import available_timezones
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 
 from app.core.request_context import strip_control_characters
-from app.core.validation import MAX_EMAIL_LENGTH, is_single_address
+from app.core.validation import MAX_EMAIL_LENGTH, is_single_address, looks_like_link
 from app.modules.firms.models import MemberRole, PlanCode
 
 MAX_NAME_LENGTH = 120  # CHECKs on firms.name and users.full_name
@@ -42,8 +42,7 @@ _NOT_ZONES = frozenset({"Factory", "localtime", "posixrules"})  # files, not pla
 def _name(value: str) -> str:
     """One visible line, no links: names appear in email that carries our domain."""
     line = " ".join(value.split())
-    lowered = line.lower()
-    if strip_control_characters(line) != line or "://" in lowered or "www." in lowered:
+    if strip_control_characters(line) != line or looks_like_link(line):
         raise ValueError("not a name")
     return line
 
@@ -79,6 +78,9 @@ EmailAddress = Annotated[
 ]
 
 
+Timezone = Annotated[str, StringConstraints(max_length=64), AfterValidator(_timezone)]
+
+
 class SignupRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -87,7 +89,7 @@ class SignupRequest(BaseModel):
     email: EmailAddress
     password: SecretStr = Field(max_length=MAX_PASSWORD_INPUT)
     country: str = Field(pattern=r"^[A-Z]{2}$")
-    timezone: Annotated[str, StringConstraints(max_length=64), AfterValidator(_timezone)]
+    timezone: Timezone
 
 
 class VerifyEmailRequest(BaseModel):

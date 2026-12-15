@@ -14,6 +14,7 @@ from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
 from app.core.ops import ops_router
 from app.modules.auth.router import auth_router
+from app.modules.firms.router import firm_router
 
 API_PREFIX = "/api/v1"
 
@@ -45,6 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(RequestContextMiddleware, base_url=str(settings.app_base_url))
     app.include_router(ops_router, prefix=API_PREFIX)
     app.include_router(auth_router, prefix=API_PREFIX)
+    app.include_router(firm_router, prefix=API_PREFIX)
     return app
 
 

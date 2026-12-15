@@ -1,7 +1,7 @@
 """Who may call each route (docs/api.md §3, docs/security.md §11).
 
 Every route of the app must be listed here: an unlisted one fails the suite, so a new route
-cannot ship without someone deciding who may call it. `O` (owner only) arrives with T2.6.
+cannot ship without someone deciding who may call it.
 """
 
 from uuid import UUID, uuid4
@@ -18,7 +18,7 @@ from tests.factories import make_firm, make_staff, make_staff_session
 from tests.security.routes import api_routes, other_route_paths
 from tests.support import csrf_browser
 
-PUBLIC, PRE_MFA, STAFF = "P", "PM", "S"
+PUBLIC, PRE_MFA, STAFF, OWNER = "P", "PM", "S", "O"
 ACCESS = {
     ("GET", "/api/v1/healthz"): PUBLIC,
     ("GET", "/api/v1/readyz"): PUBLIC,  # internal only: Nginx denies it (T8)
@@ -34,6 +34,12 @@ ACCESS = {
     ("POST", "/api/v1/auth/mfa/recover"): PRE_MFA,
     ("POST", "/api/v1/auth/logout"): PRE_MFA,
     ("GET", "/api/v1/auth/me"): STAFF,
+    ("POST", "/api/v1/auth/invites/accept"): PUBLIC,
+    ("GET", "/api/v1/firm"): STAFF,
+    ("PATCH", "/api/v1/firm"): OWNER,
+    ("GET", "/api/v1/firm/members"): STAFF,
+    ("POST", "/api/v1/firm/invites"): OWNER,
+    ("DELETE", "/api/v1/firm/members/{user_id}"): OWNER,
 }
 
 
@@ -64,12 +70,24 @@ def _session_without_mfa(firm_id: UUID) -> str:
     return token
 
 
+def _staff_session(firm_id: UUID, role: str) -> str:
+    """A session that has passed MFA, for a member with `role`."""
+    token = uuid4().hex + uuid4().hex[:11]
+    user_id = make_staff(firm_id, role)
+    make_staff_session(firm_id, user_id, token_hash=hash_token(token), mfa_verified=True)
+    return token
+
+
+def _concrete(path: str) -> str:
+    return path.replace("{user_id}", str(uuid4()))
+
+
 def _call(app: FastAPI, route: tuple[str, str], *, token: str | None = None) -> tuple[int, str]:
     method, path = route
     browser = csrf_browser(app)
     if token is not None:
         browser.cookies.set("cf_session", token)
-    response = browser.request(method, path, json={} if method != "GET" else None)
+    response = browser.request(method, _concrete(path), json={} if method != "GET" else None)
     is_problem = response.headers.get("content-type") == "application/problem+json"
     return response.status_code, response.json()["code"] if is_problem else ""
 
@@ -92,12 +110,12 @@ def test_public_routes_need_no_session(app: FastAPI, route: tuple[str, str]) -> 
     assert code != "unauthenticated"
 
 
-@pytest.mark.parametrize("route", _routes(PRE_MFA) + _routes(STAFF))
+@pytest.mark.parametrize("route", _routes(PRE_MFA) + _routes(STAFF) + _routes(OWNER))
 def test_other_routes_refuse_a_visitor(app: FastAPI, route: tuple[str, str]) -> None:
     assert _call(app, route) == (401, "unauthenticated")
 
 
-@pytest.mark.parametrize("route", _routes(STAFF))
+@pytest.mark.parametrize("route", _routes(STAFF) + _routes(OWNER))
 def test_staff_routes_refuse_a_session_without_mfa(app: FastAPI, route: tuple[str, str]) -> None:
     assert _call(app, route, token=_session_without_mfa(make_firm())) == (401, "mfa_required")
 
@@ -107,3 +125,18 @@ def test_pre_mfa_routes_accept_a_session_without_mfa(app: FastAPI, route: tuple[
     status, _ = _call(app, route, token=_session_without_mfa(make_firm()))
 
     assert status == PRE_MFA_ANSWER[route[1]]
+
+
+@pytest.mark.parametrize("route", _routes(OWNER))
+def test_owner_routes_refuse_a_staff_member(app: FastAPI, route: tuple[str, str]) -> None:
+    assert _call(app, route, token=_staff_session(make_firm(), "staff")) == (403, "forbidden")
+
+
+@pytest.mark.parametrize("route", _routes(STAFF) + _routes(OWNER))
+def test_staff_and_owner_routes_let_an_owner_past_the_gate(
+    app: FastAPI, route: tuple[str, str]
+) -> None:
+    status, code = _call(app, route, token=_staff_session(make_firm(), "owner"))
+
+    assert status not in (401, 403)
+    assert code not in ("unauthenticated", "mfa_required", "forbidden")
