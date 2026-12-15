@@ -288,7 +288,7 @@ CREATE POLICY tenant_isolation ON <t>
 -- tenant transaction; ''::uuid would raise, NULLIF makes it match no rows instead.
 ```
 
-`app.current_firm` is set by a session event in `app.core.db` at the start of every transaction: the firm for `tenant_session(firm_id)`, `''` for `system_session()` (only for calling the functions below). It is `set_config(..., true)`: transaction-local, gone at COMMIT/ROLLBACK, and it overrides any session-level value left on a pooled connection. Inside the block the transaction belongs to the context manager: after a stray `db.commit()` every statement raises. Limit of GUC-keyed RLS: SQL injected as `clientflow_app` could call `set_config` itself, so injection is still prevented at the source (bound parameters only).
+`app.current_firm` is set by a session event in `app.core.db` at the start of every transaction: the firm for `tenant_session(firm_id)`, `''` for `system_session()` (for calling the functions below, and for the global tables without RLS: sign-up and login read `users`, and email links read `auth_tokens` by token hash, before any tenant is known). It is `set_config(..., true)`: transaction-local, gone at COMMIT/ROLLBACK, and it overrides any session-level value left on a pooled connection. Inside the block the transaction belongs to the context manager: after a stray `db.commit()` every statement raises. Limit of GUC-keyed RLS: SQL injected as `clientflow_app` could call `set_config` itself, so injection is still prevented at the source (bound parameters only).
 
 Pre-tenant functions (`SECURITY DEFINER`, owner **`clientflow_definer`** (D-27), created with `alembic/helpers/functions.py` (`DefinerFunction`, `grant_definer_select` for the tables each reads, `create_definer_function`), `SET search_path = pg_catalog, public, pg_temp` (pg_temp last so temp tables can't shadow real ones), `EXECUTE` granted to `clientflow_app` only, **return ids only**; arguments are plain IN parameters without defaults, because the helpers reuse the argument list in GRANT/DROP). The definer can SELECT only the tables its functions read (after T1.4: `sessions`, `memberships`, `firms`). The migration grants the definer CREATE on `public` just for the `CREATE FUNCTION` (under `SET LOCAL ROLE clientflow_definer`) and revokes it in the same transaction, so code running as the definer can never create objects:
 
@@ -315,7 +315,7 @@ Pre-tenant functions (`SECURITY DEFINER`, owner **`clientflow_definer`** (D-27),
 4. Expand → migrate → contract for breaking changes (add nullable → backfill task → add constraint next release → drop old later).
 5. CI runs `upgrade head → downgrade -1 → upgrade head` on a fresh Postgres 18.
 6. Schema test (`tests/security/test_rls_enforced.py`) asserts: every table with `firm_id` (except the allow-list `sessions`, `auth_tokens`) and `firms` has RLS enabled **and** forced with exactly the `tenant_isolation` policy; only the definer bypasses RLS; every definer function is locked down. New tables are covered automatically.
-7. Seed data (system templates, doc types) lives in `app/seed/*.yaml` and is copied into a firm by `firms/service.py` at sign-up — never in migrations.
+7. Seed data (system templates, doc types) lives in `app/seed/*.yaml` and is copied into a firm by `firms/service.py::provision_firm` at sign-up (from T3.2) — never in migrations.
 8. `CREATE INDEX CONCURRENTLY` in an autocommit block once a table passes ~100k rows.
 
 ## 6. Seed / reference data

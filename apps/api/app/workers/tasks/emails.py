@@ -8,7 +8,7 @@ from kombu.exceptions import OperationalError
 
 from app.integrations.email.base import EmailError, EmailRejectedError
 from app.modules.auth import emails as auth_emails
-from app.modules.auth.emails import TOKEN_LIFETIMES, AuthEmailKind
+from app.modules.auth.emails import EMAIL_LIFETIMES, AuthEmailKind
 from app.workers.celery_app import SensitiveArgsTask, celery_app
 
 log = structlog.get_logger()
@@ -48,7 +48,7 @@ def enqueue_auth_email(kind: AuthEmailKind, to: str, context: Mapping[str, str])
     try:
         send_auth_email.apply_async(
             args=(kind.value, to, dict(context)),
-            expires=TOKEN_LIFETIMES[kind].total_seconds(),
+            expires=EMAIL_LIFETIMES[kind].total_seconds(),
         )
     except OperationalError as exc:  # its text can quote the broker URL: log the type only
         log.error("auth_email_enqueue_failed", kind=kind.value, error=type(exc).__name__)

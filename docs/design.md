@@ -65,7 +65,7 @@ Status mapping (one source: `src/lib/status.ts`):
 | Route | Purpose | Key UI |
 |---|---|---|
 | `/` | Landing (portfolio-oriented) | Hero, "Try the demo" button, how it works (3 steps), architecture diagram image, tech badges, link to GitHub |
-| `/login`, `/signup`, `/mfa`, `/reset`, `/invite/[token]` | Auth | Single card, 400 px |
+| `/login`, `/signup`, `/verify-email?token=`, `/mfa`, `/reset`, `/invite/[token]` | Auth | Single card, 400 px |
 | `/dashboard` | Overview | 4 stat cards (overdue, due 7 d, awaiting review, completion %), "Needs attention" table, recent activity |
 | `/clients`, `/clients/[id]` | Clients + workspace | Search table; workspace header + requests list + "New request" |
 | `/requests/new` | Create request | Stepper: client → template/items → dates & recurrence → reminders → review & send |
@@ -92,6 +92,8 @@ Status mapping (one source: `src/lib/status.ts`):
 ## 8. Accessibility
 
 WCAG 2.2 AA: visible focus ring (`--color-brand`, 2 px offset), all controls keyboard-operable, form errors linked via `aria-describedby`, live region for upload state changes, `prefers-reduced-motion` respected, touch targets ≥ 44 px in the portal. Playwright runs `@axe-core/playwright` on key pages.
+
+**Email-link pages** (`/verify-email?token=`, later reset and invite; the verify page has a password field): POST only when the user presses a button, never on load (mail scanners run scripts); `Referrer-Policy: no-referrer` and `Cache-Control: no-store`; Nginx must not log query strings (T8).
 
 ## 9. Emails
 

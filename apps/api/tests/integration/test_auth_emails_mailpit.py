@@ -70,6 +70,7 @@ def mailpit(mailpit_server: Mailpit, monkeypatch: pytest.MonkeyPatch) -> Mailpit
     [
         (AuthEmailKind.VERIFY_EMAIL, {}, "Confirm your email for ClientFlow"),
         (AuthEmailKind.RESET_PASSWORD, {}, "Reset your ClientFlow password"),
+        (AuthEmailKind.ACCOUNT_EXISTS, {}, "You already have a ClientFlow account"),
         (
             AuthEmailKind.MEMBER_INVITE,
             {"firm_name": "Müller & Sons", "inviter_name": "Zoë Jones"},

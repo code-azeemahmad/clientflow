@@ -1,8 +1,8 @@
-"""Verify-email, password-reset and invite emails (called by the `emails` Celery task).
+"""Verify-email, password-reset, invite and account-exists emails (the `emails` Celery task).
 
-These carry a single-use token in their link, so they are never written to the email outbox,
-and neither the link nor the recipient appears in an exception or a log line. The context
-arrives from the queue: it is validated again here before anything is sent.
+The first three carry a single-use token in their link, so none of them is written to the
+email outbox, and neither the link nor the recipient appears in an exception or a log line. The
+context arrives from the queue: it is validated again here before anything is sent.
 """
 
 import re
@@ -16,6 +16,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints, V
 
 from app.core.config import get_settings
 from app.core.request_context import strip_control_characters
+from app.core.validation import is_single_address
 from app.integrations.email import get_email_sender
 from app.integrations.email.base import EmailMessage, EmailSender
 from app.integrations.email.render import render
@@ -25,13 +26,16 @@ class AuthEmailKind(StrEnum):
     VERIFY_EMAIL = "verify_email"
     RESET_PASSWORD = "reset_password"  # noqa: S105  # a kind name, not a password
     MEMBER_INVITE = "member_invite"
+    ACCOUNT_EXISTS = "account_exists"  # someone signed up with a registered address
 
 
-# How long the link in each email works (docs/security.md §2).
-TOKEN_LIFETIMES: dict[AuthEmailKind, timedelta] = {
+# How long the link in each email works (docs/security.md §2). A queued message older than
+# this is dropped; `account_exists` has no token, so its value only bounds the queue.
+EMAIL_LIFETIMES: dict[AuthEmailKind, timedelta] = {
     AuthEmailKind.VERIFY_EMAIL: timedelta(hours=24),
     AuthEmailKind.RESET_PASSWORD: timedelta(minutes=30),
     AuthEmailKind.MEMBER_INVITE: timedelta(days=7),
+    AuthEmailKind.ACCOUNT_EXISTS: timedelta(days=1),
 }
 
 
@@ -45,9 +49,6 @@ def _describe(lifetime: timedelta) -> str:
 DEFAULT_FROM_DOMAIN = "clientflow.local"  # Mailpit; `resend` requires EMAIL_FROM_DOMAIN
 _MAX_NAME = 120  # CHECKs on firms.name and users.full_name
 _MAX_LINK = 2000
-_MAX_ADDRESS = 254
-# No comments, groups or quoting: mail libraries re-read those as a different recipient.
-_ADDRESS = re.compile(r"[^@\s<>,;:\"\\()\[\]]+@[^@\s<>,;:\"\\()\[\]]+")
 _LINK_CHARACTERS = re.compile(r"[!#-;=?-\[\]-~]+")  # printable ASCII without space " < > \
 
 
@@ -83,14 +84,7 @@ class _Context(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
     link: Link
-
-
-class _VerifyEmail(_Context):
-    firm_name: Name | None = None
-
-
-class _ResetPassword(_Context):
-    firm_name: Name | None = None
+    firm_name: Name | None = None  # heads the email; "ClientFlow" without one
 
 
 class _MemberInvite(_Context):
@@ -99,14 +93,16 @@ class _MemberInvite(_Context):
 
 
 _CONTEXTS: dict[AuthEmailKind, type[_Context]] = {
-    AuthEmailKind.VERIFY_EMAIL: _VerifyEmail,
-    AuthEmailKind.RESET_PASSWORD: _ResetPassword,
+    AuthEmailKind.VERIFY_EMAIL: _Context,
+    AuthEmailKind.RESET_PASSWORD: _Context,
     AuthEmailKind.MEMBER_INVITE: _MemberInvite,
+    AuthEmailKind.ACCOUNT_EXISTS: _Context,
 }
 _SUBJECTS: dict[AuthEmailKind, str] = {
     AuthEmailKind.VERIFY_EMAIL: "Confirm your email for ClientFlow",
     AuthEmailKind.RESET_PASSWORD: "Reset your ClientFlow password",
     AuthEmailKind.MEMBER_INVITE: "{inviter_name} invited you to {firm_name} on ClientFlow",
+    AuthEmailKind.ACCOUNT_EXISTS: "You already have a ClientFlow account",
 }
 
 
@@ -121,7 +117,7 @@ def send_auth_email(
     """Render and send one auth email. Raises `InvalidAuthEmailError` or `EmailError`."""
     email_kind, values = _validate(kind, to, context)
     subject = _SUBJECTS[email_kind].format(**values)
-    expires_in = _describe(TOKEN_LIFETIMES[email_kind])
+    expires_in = _describe(EMAIL_LIFETIMES[email_kind])
     rendered = render(email_kind.value, values | {"subject": subject, "expires_in": expires_in})
     domain = get_settings().email_from_domain or DEFAULT_FROM_DOMAIN
     message = EmailMessage(
@@ -138,12 +134,7 @@ def send_auth_email(
 def _validate(
     kind: str, to: str, context: Mapping[str, str]
 ) -> tuple[AuthEmailKind, dict[str, str | None]]:
-    if (
-        len(to) > _MAX_ADDRESS
-        or not _ADDRESS.fullmatch(to)
-        or "=?" in to  # an encoded word
-        or to != strip_control_characters(to)
-    ):
+    if not is_single_address(to):
         raise InvalidAuthEmailError("invalid recipient address")
     try:
         email_kind = AuthEmailKind(kind)

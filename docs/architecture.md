@@ -131,7 +131,7 @@ CSRF: SameSite=Lax + X-CSRF-Token header must equal cf_csrf cookie on every non-
 
 | Task | Queue | Trigger | Rules |
 |---|---|---|---|
-| `emails.send_auth_email(kind, to, context)` | emails | enqueued by services after commit | Verify, reset and invite emails. They carry tokens, so no outbox row; 5× exponential retry (10–160 s) on transient errors; the message expires with its link |
+| `emails.send_auth_email(kind, to, context)` | emails | enqueued by services after commit | Verify, reset, invite and account-exists emails. The first three carry tokens, so no outbox row; 5× exponential retry (10–160 s) on transient errors; the message expires with its link |
 | `emails.send(message_id)` (P5) | emails | enqueued by services | Unique idempotency key; retry 5× exponential; demo firms → `suppressed` |
 | `reminders.scan_due` | default | beat every 5 min | `due_reminder_requests(now, 500)` → enqueue `send_one` each |
 | `reminders.send_one(request_id)` | default | scan | Locked re-check; skip complete/cancelled/quiet hours/max reached; key `reminder:{rid}:{n}`; compute `next_reminder_at` |
