@@ -27,6 +27,8 @@ ACCESS = {
     ("POST", "/api/v1/auth/signup"): PUBLIC,
     ("POST", "/api/v1/auth/verify-email"): PUBLIC,
     ("POST", "/api/v1/auth/login"): PUBLIC,
+    ("POST", "/api/v1/auth/password/forgot"): PUBLIC,
+    ("POST", "/api/v1/auth/password/reset"): PUBLIC,
     ("POST", "/api/v1/auth/mfa/enroll"): PRE_MFA,
     ("POST", "/api/v1/auth/mfa/verify"): PRE_MFA,
     ("POST", "/api/v1/auth/mfa/recover"): PRE_MFA,

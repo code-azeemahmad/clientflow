@@ -46,6 +46,28 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["auth"],
       }),
+      forgotPassword: build.mutation<
+        ForgotPasswordApiResponse,
+        ForgotPasswordApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/auth/password/forgot`,
+          method: "POST",
+          body: queryArg.forgotPasswordRequest,
+        }),
+        invalidatesTags: ["auth"],
+      }),
+      resetPassword: build.mutation<
+        ResetPasswordApiResponse,
+        ResetPasswordApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/auth/password/reset`,
+          method: "POST",
+          body: queryArg.resetPasswordRequest,
+        }),
+        invalidatesTags: ["auth"],
+      }),
       signup: build.mutation<SignupApiResponse, SignupApiArg>({
         query: (queryArg) => ({
           url: `/api/v1/auth/signup`,
@@ -92,6 +114,14 @@ export type MfaVerifyApiResponse =
   /** status 200 Successful Response */ MfaVerifyResponse;
 export type MfaVerifyApiArg = {
   mfaCodeRequest: MfaCodeRequest;
+};
+export type ForgotPasswordApiResponse = unknown;
+export type ForgotPasswordApiArg = {
+  forgotPasswordRequest: ForgotPasswordRequest;
+};
+export type ResetPasswordApiResponse = unknown;
+export type ResetPasswordApiArg = {
+  resetPasswordRequest: ResetPasswordRequestWrite;
 };
 export type SignupApiResponse = unknown;
 export type SignupApiArg = {
@@ -164,6 +194,16 @@ export type MfaCodeRequest = {
 export type MfaVerifyResponse = {
   recovery_codes: string[] | null;
 };
+export type ForgotPasswordRequest = {
+  email: string;
+};
+export type ResetPasswordRequest = {
+  token: string;
+};
+export type ResetPasswordRequestWrite = {
+  new_password: string;
+  token: string;
+};
 export type SignupRequest = {
   country: string;
   email: string;
@@ -199,6 +239,8 @@ export const {
   useMfaEnrollMutation,
   useMfaRecoverMutation,
   useMfaVerifyMutation,
+  useForgotPasswordMutation,
+  useResetPasswordMutation,
   useSignupMutation,
   useVerifyEmailMutation,
   useHealthzQuery,

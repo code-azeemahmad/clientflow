@@ -31,7 +31,7 @@ from app.core.security import (
 from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Actor, Entity, record
 from app.modules.auth.emails import EMAIL_LIFETIMES, AuthEmailKind, app_url
-from app.modules.auth.models import AuthToken, User
+from app.modules.auth.models import VERIFY_EMAIL, AuthToken, User
 from app.modules.auth.schemas import (
     MeFirm,
     MeResponse,
@@ -46,11 +46,10 @@ from app.workers.tasks import emails as email_tasks
 
 log = structlog.get_logger()
 
-_VERIFY = "verify_email"  # auth_tokens.purpose
 # Applies to any address, registered or not, so nobody's inbox can be flooded.
 _PER_EMAIL_LIMIT = parse_rate("3/h")
 # Password guesses through a verification link, per account.
-_PER_ACCOUNT_VERIFY_LIMIT = parse_rate("10/h")
+_PER_ACCOUNTVERIFY_EMAIL_LIMIT = parse_rate("10/h")
 _PASSWORD_MESSAGES = {
     "invalid_characters": "The password contains characters that cannot be used.",
     "too_short": "Use at least 12 characters.",
@@ -64,7 +63,7 @@ def sign_up(data: SignupRequest, request_meta: RequestMeta) -> None:
     """Create a firm and its unverified owner, or tell the owner of an existing account."""
     password = data.password.get_secret_value()
     # Before the limit: a refused password sends nothing, so it must not use up the quota.
-    _check_password(password, data.email)
+    check_password(password, data.email)
     enforce("auth.signup_email", _PER_EMAIL_LIMIT, identity(data.email))
     password_hash = hash_password(password)
 
@@ -110,7 +109,7 @@ def verify_email(raw_token: str, password: str, request_meta: RequestMeta) -> No
     token_hash = hash_token(raw_token)
     live = (
         AuthToken.token_hash == token_hash,
-        AuthToken.purpose == _VERIFY,
+        AuthToken.purpose == VERIFY_EMAIL,
         AuthToken.used_at.is_(None),
         AuthToken.expires_at > datetime.now(UTC),
     )
@@ -124,7 +123,7 @@ def verify_email(raw_token: str, password: str, request_meta: RequestMeta) -> No
         raise _invalid_link()
     firm_id, owner_id = found.firm_id, found.user_id
     # Outside any transaction: argon2 is slow on purpose and must not hold a row lock.
-    enforce("auth.verify_account", _PER_ACCOUNT_VERIFY_LIMIT, identity(str(owner_id)))
+    enforce("auth.verify_account", _PER_ACCOUNTVERIFY_EMAIL_LIMIT, identity(str(owner_id)))
     if not verify_password(found.password_hash, password):
         raise _wrong_password()
 
@@ -143,7 +142,7 @@ def verify_email(raw_token: str, password: str, request_meta: RequestMeta) -> No
             update(AuthToken)
             .where(
                 AuthToken.user_id == user_id,
-                AuthToken.purpose == _VERIFY,
+                AuthToken.purpose == VERIFY_EMAIL,
                 AuthToken.used_at.is_(None),
             )
             .values(used_at=now)
@@ -189,12 +188,13 @@ def describe_me(staff: StaffContext) -> MeResponse:
     )
 
 
-def _check_password(password: str, email: str) -> None:
+def check_password(password: str, email: str, *, field: str = "password") -> None:
+    """Refuse a password that breaks the rules, one `errors[]` entry per problem on `field`."""
     problems = password_problems(password, email=email)
     if problems:
         raise ValidationFailedError(
             [
-                FieldError(field="password", code=code, message=_PASSWORD_MESSAGES[code])
+                FieldError(field=field, code=code, message=_PASSWORD_MESSAGES[code])
                 for code in problems
             ]
         )
@@ -218,7 +218,7 @@ def _issue_verification(db: Session, user_id: UUID, firm_id: UUID) -> str:
     raw, token_hash = new_token()
     db.add(
         AuthToken(
-            purpose=_VERIFY,
+            purpose=VERIFY_EMAIL,
             user_id=user_id,
             firm_id=firm_id,
             token_hash=token_hash,

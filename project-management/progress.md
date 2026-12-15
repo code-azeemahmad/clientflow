@@ -5,7 +5,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P2 — Auth & firm (T2.1–T2.5 done; P0 only has the manual T0.7 left)
-- **Current task:** —
+- **Current task:** T2.6 (PR 1 password reset done; PR 2 firm settings, members, invites next)
 - **Next task:** T2.6 Password reset, invites, members, firm settings (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
 - **Blockers:** none
 - **Live URL:** not deployed yet
@@ -47,6 +47,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-15 — T2.6 part 1: password reset
+- **Done:** `POST /auth/password/{forgot,reset}` (`modules/auth/password_reset.py`); `sessions.revoke_all_for_user`; `lockout.may_lift_by_reset`; token purposes defined once in `auth/models.py`; `service.check_password` shared.
+- **Decisions:** D-30 (owner): reset keeps MFA; invite to an existing account → 409 at accept; `reminder_defaults` waits for P5; T2.6 in two PRs. After the security review, only the first reset in 24 h lifts the lockout (mailbox-only attackers otherwise get unbounded code guesses).
+- **Tests:** 26 reset tests incl. a 10-round two-link race (cleans up its committed rows); `make check` green (835 backend, 13 web).
+- **Reviews:** code-reviewer: no Must fix; test gaps, constants, docs fixed. security-reviewer: no Critical/High; M1 (resettable guess cap) fixed; L3 (expiry after hash) and L4 (link outliving membership) fixed; L1 (timing, documented) accepted; L2 (token in URL) → T2.7/T8 notes. Re-check: no Critical/High/Medium; a reset with nothing to lift no longer spends the day's allowance.
+- **Next:** T2.6 PR 2: `GET/PATCH /firm`, members, invites, accept, remove member.
 
 ### 2026-12-15 — MFA guess caps and pre-MFA session lifetime (T2.5 follow-up)
 - **Done:**

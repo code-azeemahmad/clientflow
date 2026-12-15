@@ -13,7 +13,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, check_in
 
-TOKEN_PURPOSES = ("verify_email", "reset_password", "invite")
+VERIFY_EMAIL = "verify_email"
+RESET_PASSWORD = "reset_password"  # noqa: S105 - a token purpose, not a password
+INVITE = "invite"
+TOKEN_PURPOSES = (VERIFY_EMAIL, RESET_PASSWORD, INVITE)
 INVITE_ROLES = ("owner", "staff")
 
 

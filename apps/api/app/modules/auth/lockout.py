@@ -29,6 +29,9 @@ log = structlog.get_logger()
 _FAILURE_WINDOW = parse_rate("9/15m")  # wrong passwords and codes together: 10th locks
 _MFA_FAILURE_WINDOW = parse_rate("4/15m")  # wrong codes: 5th locks
 _MFA_DAILY_WINDOW = parse_rate("19/1d")  # wrong codes: 20th locks for a day and emails
+# A reset lifts the lock and empties the windows once a day: someone who holds the mailbox
+# could otherwise reset after every few wrong codes and guess without limit.
+_UNLOCK_BY_RESET = parse_rate("1/1d")
 LOCK_DURATION = timedelta(minutes=15)
 MFA_DAILY_LOCK_DURATION = timedelta(hours=24)
 
@@ -106,6 +109,16 @@ _FAILURE_SCOPES = ("auth.login_failure", "auth.mfa_failure", "auth.mfa_failure_d
 def clear(user: User) -> None:
     user.failed_login_count = 0
     user.locked_until = None
+
+
+def may_lift_by_reset(user_id: UUID) -> bool:
+    """True for the first password reset of the account in 24 hours, which may lift the lock
+    (`clear`, then `reset_windows` after commit). Later ones leave the lock and windows."""
+    try:
+        enforce("auth.reset_unlock", _UNLOCK_BY_RESET, identity(str(user_id)))
+    except RateLimitedError:
+        return False
+    return True
 
 
 def reset_windows(user_id: UUID) -> None:

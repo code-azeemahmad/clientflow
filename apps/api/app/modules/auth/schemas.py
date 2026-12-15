@@ -97,6 +97,19 @@ class VerifyEmailRequest(BaseModel):
     password: SecretStr = Field(max_length=MAX_PASSWORD_INPUT)
 
 
+class ForgotPasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailAddress
+
+
+class ResetPasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")  # `new_token()`
+    new_password: SecretStr = Field(max_length=MAX_PASSWORD_INPUT)
+
+
 class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
