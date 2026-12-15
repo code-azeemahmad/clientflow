@@ -60,16 +60,17 @@ clientflow/
 │       ├── src/
 │       │   ├── app/
 │       │   │   ├── (marketing)/ page.tsx security/ 
-│       │   │   ├── (auth)/ login/ signup/ mfa/ reset/ invite/[token]/
+│       │   │   ├── (auth)/ login/ signup/ verify-email/ mfa/ reset/ invite/ invite/[token]/
 │       │   │   ├── (staff)/ layout.tsx dashboard/ clients/ clients/[id]/ requests/new/ requests/[id]/
 │       │   │   │            review/ templates/ templates/[id]/ notifications/ outbox/ settings/ billing/ audit/
 │       │   │   ├── p/[token]/ page.tsx        # portal landing (button POST)
 │       │   │   ├── p/request/ page.tsx        # portal request page
 │       │   │   ├── layout.tsx globals.css error.tsx not-found.tsx
-│       │   ├── components/ ui/ staff/ portal/
+│       │   ├── components/ ui/ auth/ staff/ portal/
 │       │   ├── store/ index.ts uiSlice.ts      # makeStore() per request + typed hooks; RTK Query api slice
 │       │   ├── lib/
 │       │   │   ├── api/ baseApi.ts (fetchBaseQuery + CSRF header) generated.ts (GENERATED)
+│       │   │   ├── auth/ (zod schemas, useEnsureCsrf, otpauth) forms.ts safeNext.ts countries.ts
 │       │   │   ├── status.ts format.ts upload.ts (XHR PUT with progress)
 │       │   └── proxy.ts                       # route guard (Next 16 name — verified T0.3; export `proxy`)
 │       ├── openapi-config.mjs                 # @rtk-query/codegen-openapi config (JSDoc-typed; .ts needs esbuild-runner)

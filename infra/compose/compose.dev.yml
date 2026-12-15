@@ -147,6 +147,7 @@ services:
     environment:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
       NEXT_TELEMETRY_DISABLED: "1"
+      API_INTERNAL_URL: http://api:8000 # next.config.ts forwards /api/* there (Nginx in prod)
       WATCHPACK_POLLING: "true" # reliable file watching on WSL2 bind mounts
     # Only what chown + runuser need; runuser is not setuid, so no-new-privileges is fine.
     cap_drop: [ALL]

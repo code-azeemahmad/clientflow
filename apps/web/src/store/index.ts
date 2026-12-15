@@ -1,7 +1,7 @@
 /**
  * Redux store factory. App Router renders on the server for every request, so build one store
  * per request/browser session with `makeStore()` (never a module-level singleton, which would be
- * shared between users on the server). The provider component arrives with the first pages (T2.7).
+ * shared between users on the server). `app/StoreProvider.tsx` holds it.
  */
 import { configureStore } from "@reduxjs/toolkit";
 import { setupListeners } from "@reduxjs/toolkit/query";
@@ -12,6 +12,8 @@ import { api } from "@/lib/api/generated";
 export function makeStore() {
   const store = configureStore({
     reducer: { [api.reducerPath]: api.reducer },
+    // Mutation arguments (passwords, email-link tokens, codes) sit in the store briefly.
+    devTools: process.env.NODE_ENV !== "production",
     middleware: (getDefaultMiddleware) =>
       getDefaultMiddleware().concat(api.middleware),
   });
