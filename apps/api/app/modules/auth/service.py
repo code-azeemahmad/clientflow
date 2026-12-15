@@ -17,7 +17,6 @@ from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.core.db import system_session, tenant_session
 from app.core.errors import FieldError, ValidationFailedError
 from app.core.ratelimit import enforce, identity, parse_rate
@@ -31,7 +30,7 @@ from app.core.security import (
 )
 from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Actor, Entity, record
-from app.modules.auth.emails import EMAIL_LIFETIMES, AuthEmailKind
+from app.modules.auth.emails import EMAIL_LIFETIMES, AuthEmailKind, app_url
 from app.modules.auth.models import AuthToken, User
 from app.modules.auth.schemas import (
     MeFirm,
@@ -229,14 +228,10 @@ def _issue_verification(db: Session, user_id: UUID, firm_id: UUID) -> str:
     return raw
 
 
-def _app_url(path: str) -> str:
-    return f"{str(get_settings().app_base_url).rstrip('/')}{path}"
-
-
 def _send_verification(to: str, token: str) -> None:
     # A failed enqueue is logged there; signing up again sends a new link.
     email_tasks.enqueue_auth_email(
-        AuthEmailKind.VERIFY_EMAIL, to, {"link": _app_url(f"/verify-email?token={token}")}
+        AuthEmailKind.VERIFY_EMAIL, to, {"link": app_url(f"/verify-email?token={token}")}
     )
 
 
@@ -259,7 +254,7 @@ def _notify_existing(email: str) -> None:
     log.info("signup_for_existing_account", user_id=str(user.id))
     if firm_id is None:
         email_tasks.enqueue_auth_email(
-            AuthEmailKind.ACCOUNT_EXISTS, user.email, {"link": _app_url("/login")}
+            AuthEmailKind.ACCOUNT_EXISTS, user.email, {"link": app_url("/login")}
         )
         return
     with tenant_session(firm_id) as db:

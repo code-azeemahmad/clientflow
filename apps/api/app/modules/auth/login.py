@@ -5,29 +5,26 @@ Otherwise login would tell which addresses have accounts, or that a password gue
 """
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.db import system_session, tenant_session
-from app.core.errors import RateLimitedError, UnauthenticatedError
+from app.core.errors import UnauthenticatedError
 from app.core.ratelimit import enforce, identity, parse_rate
 from app.core.request_context import RequestMeta
 from app.core.security import hash_password, password_needs_rehash, verify_password
 from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Actor, Entity, record
-from app.modules.auth import sessions
+from app.modules.auth import lockout, sessions
 from app.modules.auth.models import User
 from app.modules.auth.schemas import LoginRequest
 from app.modules.auth.sessions import StaffContext
 from app.modules.firms import service as firms_service
 
 _PER_CLIENT_AND_EMAIL_LIMIT = parse_rate("10/15m")
-# Nine failures fit in the window; the tenth is refused by it, and that locks the account.
-_FAILURE_WINDOW = parse_rate("9/15m")
-LOCK_DURATION = timedelta(minutes=15)
 
 
 @dataclass(frozen=True)
@@ -81,8 +78,7 @@ def _open_session(
     # Upgraded only once the login is accepted, so a refused one never does extra work.
     if user.password_hash and password_needs_rehash(user.password_hash):
         user.password_hash = hash_password(password)
-    user.failed_login_count = 0
-    user.locked_until = None
+    lockout.clear(user)
     user.last_login_at = datetime.now(UTC)
     token = sessions.start(db, user.id, firm_id, request_meta)
     _audit(db, firm_id, AuditAction.LOGIN_SUCCEEDED, user.id, request_meta)
@@ -107,7 +103,7 @@ def _record_refusal(
         request_meta=request_meta,
     )
     if refusal == "bad_password" and user.password_hash is not None:
-        _count_failure(db, firm_id, user, request_meta)
+        lockout.count_failure(db, firm_id, user, request_meta)
 
 
 def log_out(staff: StaffContext, request_meta: RequestMeta) -> None:
@@ -118,7 +114,7 @@ def log_out(staff: StaffContext, request_meta: RequestMeta) -> None:
 
 def _refusal(user: User, *, matched: bool) -> str | None:
     """Why this attempt is refused (for the audit log only), or None to let it in."""
-    if user.locked_until is not None and user.locked_until > datetime.now(UTC):
+    if lockout.locked_seconds(user):
         return "locked"
     if not matched:
         return "bad_password"
@@ -127,21 +123,12 @@ def _refusal(user: User, *, matched: bool) -> str | None:
     return None
 
 
-def _count_failure(db: Session, firm_id: UUID, user: User, request_meta: RequestMeta) -> None:
-    user.failed_login_count += 1
-    try:
-        enforce("auth.login_failure", _FAILURE_WINDOW, identity(str(user.id)))
-    except RateLimitedError:
-        user.locked_until = datetime.now(UTC) + LOCK_DURATION
-        _audit(db, firm_id, AuditAction.ACCOUNT_LOCKED, user.id, request_meta)
-
-
 def _audit(
     db: Session, firm_id: UUID, action: AuditAction, user_id: UUID, request_meta: RequestMeta
 ) -> None:
-    # Locking is the system's doing; the rest are things the user did.
-    actor = Actor.SYSTEM if action == AuditAction.ACCOUNT_LOCKED else Actor.user(user_id)
-    record(db, firm_id, actor, action, Entity("user", user_id), request_meta=request_meta)
+    record(
+        db, firm_id, Actor.user(user_id), action, Entity("user", user_id), request_meta=request_meta
+    )
 
 
 def _bad_credentials() -> UnauthenticatedError:

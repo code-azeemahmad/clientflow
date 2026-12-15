@@ -20,6 +20,7 @@ CONTEXTS: dict[AuthEmailKind, dict[str, str]] = {
         "inviter_name": "Sarah Jones",
     },
     AuthEmailKind.ACCOUNT_EXISTS: {"link": LINK},
+    AuthEmailKind.MFA_FAILURES: {"link": LINK},
 }
 
 
@@ -199,3 +200,12 @@ def test_the_verification_email_says_the_password_will_be_asked_for() -> None:
     message = _only()
     assert "password you chose" in message.text
     assert "password you chose" in message.html
+
+
+def test_the_mfa_failures_email_says_the_account_is_locked_and_to_reset() -> None:
+    _send(AuthEmailKind.MFA_FAILURES, CONTEXTS[AuthEmailKind.MFA_FAILURES])
+
+    message = _only()
+    assert message.subject == "Someone tried to sign in to your ClientFlow account"
+    assert "24 hours" in message.text
+    assert "Reset your password" in message.html

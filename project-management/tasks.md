@@ -24,8 +24,8 @@ Status: `todo` · `doing` · `done` · `blocked`. Only **one** task is `doing` a
 | T2.2 | Celery app + auth emails (Mailpit/Resend) | P2 | done | 2026-12-15 | `worker` + `beat` in compose.dev (`worker-ai` in P6); Resend over stdlib, not yet run against the real API |
 | T2.3 | Signup + email verification | P2 | done | 2026-12-15 | verify takes token + password (stops account pre-hijacking); seed templates copy in T3.2 |
 | T2.4 | Login, sessions, CSRF, logout, me | P2 | done | 2026-12-15 | logout also works before MFA; CSRF applies app-wide (webhooks need an exemption in P7) |
-| T2.5 | TOTP MFA + recovery + authz matrix scaffold | P2 | todo | | |
-| T2.6 | Password reset, invites, members, firm settings | P2 | todo | | |
+| T2.5 | TOTP MFA + recovery + authz matrix scaffold | P2 | done | 2026-12-15 | adds `users.mfa_last_totp_step` (migration 0003); MFA guess caps added (15 min and 24 h + email); pre-MFA sessions end after 15 min |
+| T2.6 | Password reset, invites, members, firm settings | P2 | todo | | reset must call `lockout.clear` and `lockout.reset_windows` (ends the 24 h MFA lock); confirm `/reset` (the MFA-failures email link) is a page that asks for an email |
 | T2.7 | Web auth pages, route guard, staff shell, settings | P2 | todo | | |
 | T3.1 | Migration 0002 (clients, templates, requests, items, notifications) | P3 | todo | | |
 | T3.2 | Seeds (doc types, system templates) + provision firm | P3 | todo | | |

@@ -11,8 +11,8 @@ IDs are stable: reference them in code comments, tests and commits (e.g. `test_f
 | FR-AUTH-01 | Sign-up creates a firm and its owner. The response is identical whether or not the email exists (no account enumeration). | M |
 | FR-AUTH-02 | Email verification by single-use link (24 h expiry) plus the sign-up password, before first login. | M |
 | FR-AUTH-03 | Login with email + password (argon2id). Generic error on failure. Lockout for 15 min after 10 failures. | M |
-| FR-AUTH-04 | TOTP MFA is mandatory for every non-demo staff user; enrolment on first login; 10 single-use recovery codes. | M |
-| FR-AUTH-05 | Sessions are server-side, cookie `cf_session` (HttpOnly, Secure, SameSite=Lax), 12 h idle / 7 d absolute. Logout revokes. | M |
+| FR-AUTH-04 | TOTP MFA is mandatory for every non-demo staff user; enrolment on first login; 10 single-use recovery codes. 5 wrong codes in 15 min lock for 15 min; 20 in a day lock for 24 h and email the user. | M |
+| FR-AUTH-05 | Sessions are server-side, cookie `cf_session` (HttpOnly, Secure, SameSite=Lax), 12 h idle / 7 d absolute; 15 min until MFA is passed. Logout revokes. | M |
 | FR-AUTH-06 | Password reset by email link (30 min, single use); reset revokes all sessions. | M |
 | FR-FIRM-01 | Owner edits firm settings: name, timezone, AI on/off, AI confidence threshold, retention months (3–24), reminder defaults. | M |
 | FR-FIRM-02 | Owner invites staff (role owner/staff) by email; invite link 7 days; owner removes members (cannot remove last owner). | M |

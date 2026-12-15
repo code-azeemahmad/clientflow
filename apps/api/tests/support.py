@@ -8,6 +8,7 @@ from pathlib import Path
 from uuid import UUID
 
 from alembic.config import Config
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Connection, Engine, make_url, text
 from sqlalchemy.orm import Session, sessionmaker
@@ -78,3 +79,14 @@ def with_csrf(client: TestClient) -> TestClient:
     client.cookies.set("cf_csrf", token)
     client.headers["X-CSRF-Token"] = token
     return client
+
+
+HTTPS_BASE_URL = "https://testserver"  # the session and CSRF cookies are `Secure`
+
+
+def csrf_browser(app: FastAPI, ip: str = "203.0.113.5") -> TestClient:
+    """A client that has fetched its CSRF cookie from the app, as the web app does first."""
+    browser = TestClient(app, base_url=HTTPS_BASE_URL, client=(ip, 50000))
+    assert browser.get("/api/v1/auth/csrf").status_code == 204
+    browser.headers["X-CSRF-Token"] = browser.cookies["cf_csrf"]
+    return browser

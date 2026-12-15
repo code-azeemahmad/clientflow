@@ -4,9 +4,9 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 ## Current state
 
-- **Phase:** P2 — Auth & firm (T2.1–T2.4 done; P0 only has the manual T0.7 left)
+- **Phase:** P2 — Auth & firm (T2.1–T2.5 done; P0 only has the manual T0.7 left)
 - **Current task:** —
-- **Next task:** T2.5 TOTP MFA + recovery + authz matrix scaffold (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
+- **Next task:** T2.6 Password reset, invites, members, firm settings (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -47,6 +47,35 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-15 — MFA guess caps and pre-MFA session lifetime (T2.5 follow-up)
+- **Done:**
+  - `lockout.count_mfa_failure`: 5 wrong codes in 15 min lock for 15 min; 20 in 24 h lock for 24 h and enqueue the new `mfa_failures` email (no token, link to `/reset`, none for demo users).
+  - A lock never shortens a longer one; `auth.account_locked` records `reason` and is written only when the lock gets longer.
+  - `lockout.reset_windows` empties the failure windows, for password reset.
+  - `sessions.PRE_MFA_LIFETIME`: a session that has not passed MFA ends 15 min after it starts (checked in `resolve` and `rotate_after_mfa`; no schema change).
+  - `emails.app_url` replaces `service._app_url`.
+- **Tests:** MFA window, daily cap + email, demo user, `reset_windows`, pre-MFA expiry (incl. activity does not extend it, and the `rotate_after_mfa` check), lock arithmetic, email render. Shared-lockout test now uses 6 passwords + 4 codes.
+- **Reviews:** code and security reviewers: no Must-fix, Critical or High. Fixed: M1 (reset left the windows full → `reset_windows`, which logs and returns on a Valkey outage), demo test, duplicate lock events (one timestamp per failure), email wording, docstrings.
+- **Tests total:** 798 backend, 13 web; `make check` green.
+- **Follow-ups:** **T2.6** call `clear` + `reset_windows` on reset; make `/reset` work without a token (the email links there).
+
+### 2026-12-15 — T2.5 TOTP MFA, recovery codes, authz matrix
+- **Done:**
+  - `POST /auth/mfa/{enroll,verify,recover}` (`modules/auth/mfa.py`); passing MFA rotates the session and CSRF tokens.
+  - `modules/auth/lockout.py`: wrong codes and wrong passwords count toward one lockout.
+  - Migration 0003: `users.mfa_last_totp_step` (owner approved), so a code works once.
+  - `tests/security/test_authz_matrix.py`: every route needs a declared access level.
+- **Decision:** recovery codes are HMAC-SHA256 keyed from `SECRET_KEY`, which closes the T1.4 follow-up on their hashing.
+- **Tests:** 783 backend (incl. a two-connection replay race), 13 web, `make check` green. Live compose run of enrol → verify → replay refused → recover; no secrets in logs.
+- **Reviews:** code, security and database reviewers: no Must fix, Critical or High. Fixed: recovery-code hashing, lock check on enroll, weak matrix assertions, untested rate limit, audit and lock-expiry paths, replay race test.
+- **Open for the owner:**
+  - Both options done: 24 h cap on wrong codes plus an email, and 15-minute pre-MFA sessions (see the entry above).
+- **Follow-ups:**
+  - **Local dev:** `FIELD_ENCRYPTION_KEY` must be set in `apps/api/.env`, or enrolment fails with a 500.
+  - **T2.6:** password reset removes MFA and recovery codes where intended; lock the `users` row before touching `sessions` (`database.md` §4).
+  - **Demo mode (P7):** refuse demo users in `enroll` and verification.
+  - **No self-service recovery** for a user who loses both the authenticator and the codes.
 
 ### 2026-12-15 — T2.4 Login, sessions, CSRF, logout, me
 - **Done:**

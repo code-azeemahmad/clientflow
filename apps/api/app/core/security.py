@@ -210,6 +210,34 @@ def qr_svg_data_uri(data: str) -> str:
     return svg
 
 
+# --- MFA recovery codes -----------------------------------------------------------------------
+_RECOVERY_CODE_BYTES: Final = 10  # 80 bits: too many to brute-force from a stolen hash
+_RECOVERY_CODE_GROUP: Final = 4
+# Only local/test may run without SECRET_KEY (production requires it, config.py).
+_DEV_RECOVERY_SEED: Final = b"clientflow-local-recovery-codes"
+
+
+def new_recovery_code() -> str:
+    """A single-use code to write down, e.g. `k3vq-8m2a-...` (16 base32 characters)."""
+    raw = base64.b32encode(secrets.token_bytes(_RECOVERY_CODE_BYTES)).decode().lower()
+    return "-".join(
+        raw[start : start + _RECOVERY_CODE_GROUP]
+        for start in range(0, len(raw), _RECOVERY_CODE_GROUP)
+    )
+
+
+def hash_recovery_code(typed: str) -> bytes:
+    """HMAC-SHA256 under a key derived from `SECRET_KEY`, so a stolen database alone cannot be
+    used to test guesses. Case, spaces and hyphens do not matter. Rotating `SECRET_KEY`
+    invalidates every stored code.
+    """
+    secret = get_settings().secret_key
+    seed = secret.get_secret_value().encode() if secret is not None else _DEV_RECOVERY_SEED
+    key = hmac.new(seed, b"clientflow:recovery-code:v1", hashlib.sha256).digest()
+    normalised = "".join(typed.split()).replace("-", "").casefold()
+    return hmac.new(key, normalised.encode(errors="surrogatepass"), hashlib.sha256).digest()
+
+
 # --- field encryption -------------------------------------------------------------------------
 # Fernet (AES-128-CBC + HMAC-SHA256, encrypt-then-MAC; tech-stack.md). AES-128 is NIST-approved
 # and Fernet manages IVs and authentication for us; a hand-rolled AES-256-GCM format would add

@@ -27,6 +27,7 @@ class AuthEmailKind(StrEnum):
     RESET_PASSWORD = "reset_password"  # noqa: S105  # a kind name, not a password
     MEMBER_INVITE = "member_invite"
     ACCOUNT_EXISTS = "account_exists"  # someone signed up with a registered address
+    MFA_FAILURES = "mfa_failures"  # the daily cap on wrong two-factor codes locked the account
 
 
 # How long the link in each email works (docs/security.md §2). A queued message older than
@@ -36,6 +37,7 @@ EMAIL_LIFETIMES: dict[AuthEmailKind, timedelta] = {
     AuthEmailKind.RESET_PASSWORD: timedelta(minutes=30),
     AuthEmailKind.MEMBER_INVITE: timedelta(days=7),
     AuthEmailKind.ACCOUNT_EXISTS: timedelta(days=1),
+    AuthEmailKind.MFA_FAILURES: timedelta(days=1),
 }
 
 
@@ -97,13 +99,20 @@ _CONTEXTS: dict[AuthEmailKind, type[_Context]] = {
     AuthEmailKind.RESET_PASSWORD: _Context,
     AuthEmailKind.MEMBER_INVITE: _MemberInvite,
     AuthEmailKind.ACCOUNT_EXISTS: _Context,
+    AuthEmailKind.MFA_FAILURES: _Context,
 }
 _SUBJECTS: dict[AuthEmailKind, str] = {
     AuthEmailKind.VERIFY_EMAIL: "Confirm your email for ClientFlow",
     AuthEmailKind.RESET_PASSWORD: "Reset your ClientFlow password",
     AuthEmailKind.MEMBER_INVITE: "{inviter_name} invited you to {firm_name} on ClientFlow",
     AuthEmailKind.ACCOUNT_EXISTS: "You already have a ClientFlow account",
+    AuthEmailKind.MFA_FAILURES: "Someone tried to sign in to your ClientFlow account",
 }
+
+
+def app_url(path: str) -> str:
+    """A link into the web app, for an email's `link`."""
+    return f"{str(get_settings().app_base_url).rstrip('/')}{path}"
 
 
 def send_auth_email(

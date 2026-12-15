@@ -8,6 +8,7 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 - Background jobs (Celery worker and beat) and the verify-email, password-reset and invitation emails, delivered to Mailpit locally and through Resend in production (T2.2).
 - Firm sign-up and email verification (API). Verifying needs the emailed link and the password; signing up with an existing address changes nothing and emails its owner (T2.3).
 - Sign-in, sign-out and `/auth/me` (API): server-side sessions, account lockout after repeated wrong passwords, and CSRF protection on every state-changing request (T2.4).
+- Two-factor sign-in (API): authenticator-app setup with a QR code, ten single-use recovery codes, and lockout on repeated wrong codes (T2.5). Twenty wrong codes in a day lock the account for 24 hours and email the user; a sign-in that has not passed two-factor ends after 15 minutes.
 
 ## [0.1.0] - 2026-12-14  (P1 Foundation)
 
