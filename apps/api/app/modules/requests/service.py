@@ -1,7 +1,9 @@
-"""Document requests. Never imports FastAPI.
+"""Document requests (FR-REQ-01/02/08). Never imports FastAPI.
 
-T3.3 holds the rules other modules need now (open requests, progress, overdue, cancelling a
-client's open requests); creating, sending and the status machine arrive in T3.5.
+Every query runs in `tenant_session(staff.firm_id)` and also filters by `firm_id`; another
+firm's request (or client, template, member) is `404`/`422`, the same as a missing one.
+Sending (portal link + email) arrives in P4, recurrence in T5.4; the status machine is in
+`status.py`.
 
 Rules (owner 2026-12-15):
 - open: `draft`, `sent` or `in_progress`;
@@ -10,18 +12,56 @@ Rules (owner 2026-12-15):
 """
 
 from collections.abc import Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Select, func, insert, select, tuple_, update
 from sqlalchemy.orm import Session
 
-from app.modules.requests.models import DocumentRequest, RequestItem, RequestSeries
-from app.modules.requests.schemas import Progress, RequestSummary
+from app.core.db import tenant_session
+from app.core.errors import (
+    FieldError,
+    ForbiddenError,
+    NotFoundError,
+    PlanLimitExceededError,
+    RateLimitedError,
+    ValidationFailedError,
+)
+from app.core.pagination import decode_cursor, encode_cursor
+from app.core.plans import ACTIVE_CLIENT_LIMITS, DAILY_REQUEST_LIMIT, DEMO_DAILY_REQUEST_LIMIT
+from app.modules.clients.errors import ClientArchivedError
+from app.modules.clients.models import Client
+from app.modules.firms.models import Firm, Membership
+from app.modules.firms.service import firm_today
+from app.modules.requests.models import (
+    DocumentRequest,
+    RequestItem,
+    RequestSeries,
+    RequestStatus,
+)
+from app.modules.requests.schemas import (
+    ClientRef,
+    Progress,
+    Reminders,
+    RequestCreate,
+    RequestDetail,
+    RequestItemOut,
+    RequestListItem,
+    RequestListQuery,
+    RequestOut,
+    RequestPage,
+    RequestSummary,
+    RequestUpdate,
+)
+from app.modules.requests.status import CLOSED_STATUSES, DONE_ITEM_STATUSES, RequestClosedError
+from app.modules.templates import service as templates_service
+
+if TYPE_CHECKING:  # sessions -> firms.service -> ...: a runtime import would be circular
+    from app.modules.auth.sessions import StaffContext
 
 OPEN_STATUSES = ("draft", "sent", "in_progress")
 CHASING_STATUSES = ("sent", "in_progress")  # visible to the client, reminders running
-DONE_ITEM_STATUSES = ("accepted", "not_applicable")
 
 
 def is_overdue(status: str, due_date: date, today: date) -> bool:
@@ -127,3 +167,350 @@ def stop_series(db: Session, firm_id: UUID, client_id: UUID) -> None:
         )
         .values(active=False)
     )
+
+
+# --- the requests API (T3.5) ------------------------------------------------------------------
+
+MAX_DUE_YEARS = 2  # portal links live until the due date + 14 days (security.md §3)
+
+# `Reminders` field -> `document_requests` column.
+_REMINDER_COLUMNS = {
+    "enabled": "reminders_enabled",
+    "interval_days": "reminder_interval_days",
+    "overdue_interval_days": "overdue_interval_days",
+    "send_on_due_date": "send_on_due_date",
+    "max_reminders": "max_reminders",
+}
+
+
+def active_client_count(db: Session, firm_id: UUID) -> int:
+    """Clients with a request `sent` or `in_progress` (docs/api.md §6; as of now until P7)."""
+    return db.execute(
+        select(func.count(func.distinct(DocumentRequest.client_id))).where(
+            DocumentRequest.firm_id == firm_id, DocumentRequest.status.in_(CHASING_STATUSES)
+        )
+    ).scalar_one()
+
+
+def check_active_client_limit(db: Session, firm_id: UUID, client_id: UUID) -> None:
+    """`402 plan_limit_exceeded` when the client is not active yet and the plan is full."""
+    plan = db.execute(select(Firm.plan_code).where(Firm.id == firm_id)).scalar_one()
+    limit = ACTIVE_CLIENT_LIMITS[plan]  # a plan without an entry fails loudly
+    if limit is None:
+        return
+    already_active = db.execute(
+        select(DocumentRequest.id)
+        .where(
+            DocumentRequest.firm_id == firm_id,
+            DocumentRequest.client_id == client_id,
+            DocumentRequest.status.in_(CHASING_STATUSES),
+        )
+        .limit(1)
+    ).first()
+    if already_active is None and active_client_count(db, firm_id) >= limit:
+        raise PlanLimitExceededError(
+            limit, "Your plan's active clients are all in use. Upgrade to chase more clients."
+        )
+
+
+def create_request(staff: StaffContext, data: RequestCreate) -> RequestDetail:
+    """A draft request with its items (copied from the template, or as given)."""
+    if data.items is not None:
+        templates_service.check_doc_types(data.items)
+    firm_id = staff.firm_id
+    with tenant_session(firm_id) as db:
+        # Lock order: firm -> memberships -> client -> request (member removal takes
+        # memberships -> document_requests, archive client -> document_requests).
+        _check_daily_limit(db, firm_id)
+        if not _lock_member(db, firm_id, staff.user_id):
+            raise ForbiddenError  # removed since the session was checked
+        if data.assigned_user_id is not None:
+            _check_member(db, firm_id, data.assigned_user_id)
+        _lock_live_client(db, firm_id, data.client_id)
+        # The schema allows exactly one of the two.
+        items = (
+            templates_service.items_for_request(db, firm_id, data.template_id)
+            if data.template_id is not None
+            else data.items or []
+        )
+        _check_due_date(db, firm_id, data.due_date)
+        check_active_client_limit(db, firm_id, data.client_id)
+        request = DocumentRequest(
+            firm_id=firm_id,
+            client_id=data.client_id,
+            title=data.title,
+            period_start=data.period_start,
+            period_end=data.period_end,
+            due_date=data.due_date,
+            assigned_user_id=data.assigned_user_id,
+            created_by=staff.user_id,
+            **_reminder_columns(data.reminders.model_dump()),
+        )
+        db.add(request)
+        db.flush()
+        db.execute(
+            insert(RequestItem),
+            [
+                {
+                    "firm_id": firm_id,
+                    "request_id": request.id,
+                    "position": position,
+                    **item.model_dump(),
+                }
+                for position, item in enumerate(items)
+            ],
+        )
+        return _detail(db, request)
+
+
+def get_request(staff: StaffContext, request_id: UUID) -> RequestDetail:
+    with tenant_session(staff.firm_id) as db:
+        return _detail(db, _get(db, staff.firm_id, request_id))
+
+
+def update_request(staff: StaffContext, request_id: UUID, changes: RequestUpdate) -> RequestDetail:
+    """Edit an open request; `409 request_closed` once it is complete or cancelled."""
+    firm_id = staff.firm_id
+    with tenant_session(firm_id) as db:
+        # Memberships before the request: the order member removal uses (no deadlock).
+        if changes.assigned_user_id is not None:
+            _check_member(db, firm_id, changes.assigned_user_id)
+        request = _get(db, firm_id, request_id, lock=True)
+        if request.status in CLOSED_STATUSES:
+            raise RequestClosedError
+        if not changes.model_fields_set:
+            return _detail(db, request)
+        # The schema refuses `null` for everything but the assignee: None means "not sent".
+        if changes.title is not None:
+            request.title = changes.title
+        if changes.due_date is not None and changes.due_date != request.due_date:
+            _check_due_date(db, firm_id, changes.due_date)
+            request.due_date = changes.due_date
+        if "assigned_user_id" in changes.model_fields_set:
+            request.assigned_user_id = changes.assigned_user_id
+        if changes.reminders is not None:
+            for name, value in _reminder_columns(
+                changes.reminders.model_dump(exclude_unset=True)
+            ).items():
+                setattr(request, name, value)
+        # TODO(T5.3): recompute `next_reminder_at` when the due date or reminders change on a
+        # sent request (the reminder engine owns that calculation).
+        request.updated_at = func.now()
+        db.flush()
+        db.refresh(request)
+        return _detail(db, request)
+
+
+def cancel_request(staff: StaffContext, request_id: UUID) -> RequestDetail:
+    """Cancel an open request (reminders stop); `409 request_closed` when complete.
+    Cancelling a cancelled request changes nothing."""
+    firm_id = staff.firm_id
+    with tenant_session(firm_id) as db:
+        request = _get(db, firm_id, request_id, lock=True)
+        if request.status == "complete":
+            raise RequestClosedError
+        if request.status != "cancelled":
+            cancel_requests(db, firm_id, [request.id])
+            db.refresh(request)
+        return _detail(db, request)
+
+
+def list_requests(staff: StaffContext, query: RequestListQuery) -> RequestPage:
+    """Requests by due date (soonest first), then id; filters combine with AND."""
+    firm_id = staff.firm_id
+    total = func.count(RequestItem.id)
+    done = func.count(RequestItem.id).filter(RequestItem.status.in_(DONE_ITEM_STATUSES))
+    stmt = (
+        select(DocumentRequest, Client.display_name, total.label("total"), done.label("done"))
+        .join(
+            Client,
+            (Client.firm_id == DocumentRequest.firm_id) & (Client.id == DocumentRequest.client_id),
+        )
+        .outerjoin(
+            RequestItem,
+            (RequestItem.firm_id == DocumentRequest.firm_id)
+            & (RequestItem.request_id == DocumentRequest.id),
+        )
+        .where(DocumentRequest.firm_id == firm_id, *_filters(query))
+        .group_by(DocumentRequest.id, Client.display_name)
+        .order_by(DocumentRequest.due_date, DocumentRequest.id)
+        .limit(query.limit + 1)
+    )
+    with tenant_session(firm_id) as db:
+        today = firm_today(db, firm_id)
+        rows = db.execute(stmt).all()
+    page, more = rows[: query.limit], len(rows) > query.limit
+    last = page[-1][0] if page else None
+    return RequestPage(
+        items=[
+            RequestListItem(
+                id=request.id,
+                client=ClientRef(id=request.client_id, display_name=name),
+                title=request.title,
+                due_date=request.due_date,
+                status=cast("RequestStatus", request.status),  # limited by a CHECK
+                progress=Progress(done=done_count, total=total_count),
+                overdue=is_overdue(request.status, request.due_date, today),
+                assigned_user_id=request.assigned_user_id,
+            )
+            for request, name, total_count, done_count in page
+        ],
+        next_cursor=encode_cursor([last.due_date.isoformat(), str(last.id)])
+        if more and last
+        else None,
+    )
+
+
+def _filters(query: RequestListQuery) -> list[Any]:
+    conditions: list[Any] = []
+    if query.status is not None:
+        conditions.append(DocumentRequest.status == query.status)
+    if query.client_id is not None:
+        conditions.append(DocumentRequest.client_id == query.client_id)
+    if query.due_before is not None:
+        conditions.append(DocumentRequest.due_date <= query.due_before)
+    if query.assigned_to is not None:
+        conditions.append(DocumentRequest.assigned_user_id == query.assigned_to)
+    if query.cursor:
+        conditions.append(
+            tuple_(DocumentRequest.due_date, DocumentRequest.id) > _cursor_key(query.cursor)
+        )
+    return conditions
+
+
+def _cursor_key(cursor: str) -> tuple[date, UUID]:
+    raw_date, raw_id = decode_cursor(cursor, 2)
+    try:
+        return date.fromisoformat(raw_date), UUID(raw_id)
+    except ValueError:
+        raise ValidationFailedError(
+            [FieldError(field="cursor", code="invalid_cursor", message="Invalid cursor.")]
+        ) from None
+
+
+def _lock_live_client(db: Session, firm_id: UUID, client_id: UUID) -> None:
+    """FOR NO KEY UPDATE on the client: waits for an archive in progress (which locks FOR
+    UPDATE), so a request is never added to a client being archived."""
+    archived_at = db.execute(
+        select(Client.archived_at)
+        .where(Client.firm_id == firm_id, Client.id == client_id)
+        .with_for_update(key_share=True)
+    ).first()
+    if archived_at is None:
+        raise NotFoundError("No such client.")
+    if archived_at[0] is not None:
+        raise ClientArchivedError("Archived clients cannot get new requests.")
+
+
+def _check_due_date(db: Session, firm_id: UUID, due_date: date) -> None:
+    """Today or later in the firm's time zone, and at most `MAX_DUE_YEARS` ahead."""
+    today = firm_today(db, firm_id)
+    if due_date < today:
+        code, message = "due_date_in_past", "Due date is in the past."
+    elif due_date > today.replace(year=today.year + MAX_DUE_YEARS, day=min(today.day, 28)):
+        code, message = "due_date_too_far", f"Due date is more than {MAX_DUE_YEARS} years away."
+    else:
+        return
+    raise ValidationFailedError([FieldError(field="due_date", code=code, message=message)])
+
+
+def _lock_member(db: Session, firm_id: UUID, user_id: UUID) -> bool:
+    """FOR KEY SHARE on a membership: a removal waits until this transaction ends, so the
+    check holds when the row is written (and a removal in progress is waited for)."""
+    found = db.execute(
+        select(Membership.user_id)
+        .where(Membership.firm_id == firm_id, Membership.user_id == user_id)
+        .with_for_update(read=True, key_share=True)
+    ).first()
+    return found is not None
+
+
+def _check_daily_limit(db: Session, firm_id: UUID) -> None:
+    """`429` once the firm created its daily share of requests (counted under the firm lock)."""
+    is_demo = db.execute(
+        select(Firm.is_demo).where(Firm.id == firm_id).with_for_update(key_share=True)
+    ).scalar_one()
+    limit = DEMO_DAILY_REQUEST_LIMIT if is_demo else DAILY_REQUEST_LIMIT
+    since = datetime.now(UTC) - timedelta(days=1)
+    created = db.execute(
+        select(func.count()).where(
+            DocumentRequest.firm_id == firm_id, DocumentRequest.created_at > since
+        )
+    ).scalar_one()
+    if created >= limit:
+        raise RateLimitedError(3600, f"A practice can create {limit} requests a day.")
+
+
+def _check_member(db: Session, firm_id: UUID, user_id: UUID) -> None:
+    if not _lock_member(db, firm_id, user_id):
+        raise ValidationFailedError(
+            [
+                FieldError(
+                    field="assigned_user_id",
+                    code="not_a_member",
+                    message="Not a member of this practice.",
+                )
+            ]
+        )
+
+
+def _reminder_columns(values: dict[str, Any]) -> dict[str, Any]:
+    return {_REMINDER_COLUMNS[name]: value for name, value in values.items()}
+
+
+def _get(db: Session, firm_id: UUID, request_id: UUID, *, lock: bool = False) -> DocumentRequest:
+    query = select(DocumentRequest).where(
+        DocumentRequest.firm_id == firm_id, DocumentRequest.id == request_id
+    )
+    # FOR NO KEY UPDATE: item and upload inserts that reference the request are not blocked.
+    request = db.execute(
+        query.with_for_update(key_share=True) if lock else query
+    ).scalar_one_or_none()
+    if request is None:
+        raise NotFoundError
+    return request
+
+
+def _detail(db: Session, request: DocumentRequest) -> RequestDetail:
+    items = db.scalars(
+        select(RequestItem)
+        .where(RequestItem.firm_id == request.firm_id, RequestItem.request_id == request.id)
+        .order_by(RequestItem.position)
+    ).all()
+    name = db.execute(
+        select(Client.display_name).where(
+            Client.firm_id == request.firm_id, Client.id == request.client_id
+        )
+    ).scalar_one()
+    today = firm_today(db, request.firm_id)
+    done = sum(1 for item in items if item.status in DONE_ITEM_STATUSES)
+    out = RequestOut.model_validate(
+        {
+            "id": request.id,
+            "client": ClientRef(id=request.client_id, display_name=name),
+            "title": request.title,
+            "period_start": request.period_start,
+            "period_end": request.period_end,
+            "due_date": request.due_date,
+            "status": request.status,
+            "overdue": is_overdue(request.status, request.due_date, today),
+            "progress": Progress(done=done, total=len(items)),
+            "assigned_user_id": request.assigned_user_id,
+            "created_by": request.created_by,
+            "reminders": Reminders(
+                enabled=request.reminders_enabled,
+                interval_days=request.reminder_interval_days,
+                overdue_interval_days=request.overdue_interval_days,
+                send_on_due_date=request.send_on_due_date,
+                max_reminders=request.max_reminders,
+            ),
+            "reminder_count": request.reminder_count,
+            "next_reminder_at": request.next_reminder_at,
+            "sent_at": request.sent_at,
+            "completed_at": request.completed_at,
+            "cancelled_at": request.cancelled_at,
+            "created_at": request.created_at,
+            "updated_at": request.updated_at,
+        }
+    )
+    return RequestDetail(request=out, items=[RequestItemOut.model_validate(item) for item in items])

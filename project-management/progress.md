@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P3 — Core domain (P2 closed 2026-12-15; P0 only has the manual T0.7 left)
-- **Current task:** T3.5 Requests API + status machine + plan limits
-- **Next task:** T3.6 Items API (owner: T0.7 in parallel)
+- **Current task:** T3.6 Items API
+- **Next task:** T3.7 Dashboard (owner: T0.7 in parallel)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -47,6 +47,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-15 — T3.5 Requests API, status machine, plan limits
+- **Done:** `GET/POST /requests`, `GET/PATCH /requests/{id}`, `POST /requests/{id}/cancel` (S, `no-store`). Create makes a draft from a template (items copied) or ad hoc items; list by due date (keyset) with status/client/due-before/assignee filters, progress and overdue. Status machine in `requests/status.py` (`TRANSITIONS`, pure `next_status`, `apply_status`, `recompute_status`). `ACTIVE_CLIENT_LIMITS` in `plans.py`; `/auth/me` now reports `usage.active_clients`. Client errors moved to `clients/errors.py`; `clean_title` to `core/validation.py`. `make openapi` regenerated the contract and RTK client.
+- **Decisions (owner 2026-12-15):** `send_now` with P4's send; `recurrence` with T5.4; active-client limit checked at create, counted as of now; exactly one of `template_id`/`items`. My defaults are listed in tasks.md.
+- **Reviews:** code: no Must fix. Fixed: a request with only optional items would have completed the moment it was sent; `apply_status` refuses `cancelled` (single cancel path); date bounds; empty PATCH writes nothing. Security: H1 no cap on request creation (a demo script could fill the disk) → 500/24 h per firm, 50 for demo, counted under the firm lock (429); M1 assignee change could deadlock with member removal → memberships locked `FOR KEY SHARE` before the request (also makes `not_a_member` reliable); M2 due date capped at 2 years (portal link lifetime); L1 single cancel path; L3 creator's membership re-checked in the transaction (403). Notes for P4/T5.4/P5 in tasks.md (L2 send-time limit under the firm lock, L4 title escaping in emails).
+- **Tests:** `test_request_status.py` (table-driven `next_status` and transitions, timestamps, closed requests, cancel path); `test_requests_api.py` (create ad hoc/from template, copies don't follow template edits, validation table, due date in firm time zone and bounds, assignee membership, archived client/template, cross-tenant client/template/request 404 with rows untouched, plan limit 402 incl. already-active client and non-counting statuses, `/auth/me` count, list order/paging/filters/progress/overdue/query validation, PATCH partial/nulls/due date/closed, cancel incl. idempotent and complete, empty PATCH, daily caps, removed creator, `recompute_status` on the database); authz matrix rows. `make check` green (1406 backend, 102 web).
+- **Next:** T3.6 Items API.
 
 ### 2026-12-15 — T3.4 Templates API
 - **Done:** `GET/POST /templates`, `GET/PUT/DELETE /templates/{id}` (S). PUT replaces the template and all its items in one transaction (row lock `FOR NO KEY UPDATE`; items get new ids). Doc types checked against the seed catalogue (`422 unknown_doc_type` per item). `409 template_name_taken`, `template_archived`, `template_limit_reached` (200 per firm, firm-row lock). DELETE archives (`204`, idempotent). `multi_line` moved to `core/validation.py`; new `raw_cap()` checks the raw length before any cleaning validator (clients, templates, sign-up names). `StaffContext` imported for typing only in `templates/service.py` (import cycle via `firms.service`). `make openapi` regenerated the contract and RTK client.

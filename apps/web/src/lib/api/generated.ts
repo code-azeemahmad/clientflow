@@ -5,6 +5,7 @@ export const addTagTypes = [
   "templates",
   "firm",
   "ops",
+  "requests",
 ] as const;
 const injectedRtkApi = api
   .enhanceEndpoints({
@@ -209,6 +210,58 @@ const injectedRtkApi = api
         query: () => ({ url: `/api/v1/healthz` }),
         providesTags: ["ops"],
       }),
+      listRequests: build.query<ListRequestsApiResponse, ListRequestsApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/requests`,
+          params: {
+            status: queryArg.status,
+            client_id: queryArg.clientId,
+            due_before: queryArg.dueBefore,
+            assigned_to: queryArg.assignedTo,
+            limit: queryArg.limit,
+            cursor: queryArg.cursor,
+          },
+        }),
+        providesTags: ["requests"],
+      }),
+      createRequest: build.mutation<
+        CreateRequestApiResponse,
+        CreateRequestApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/requests`,
+          method: "POST",
+          body: queryArg.requestCreate,
+        }),
+        invalidatesTags: ["requests"],
+      }),
+      getRequest: build.query<GetRequestApiResponse, GetRequestApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}`,
+        }),
+        providesTags: ["requests"],
+      }),
+      updateRequest: build.mutation<
+        UpdateRequestApiResponse,
+        UpdateRequestApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}`,
+          method: "PATCH",
+          body: queryArg.requestUpdate,
+        }),
+        invalidatesTags: ["requests"],
+      }),
+      cancelRequest: build.mutation<
+        CancelRequestApiResponse,
+        CancelRequestApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}/cancel`,
+          method: "POST",
+        }),
+        invalidatesTags: ["requests"],
+      }),
       listTemplates: build.query<ListTemplatesApiResponse, ListTemplatesApiArg>(
         {
           query: (queryArg) => ({
@@ -368,6 +421,37 @@ export type RemoveMemberApiArg = {
 export type HealthzApiResponse =
   /** status 200 Successful Response */ HealthResponse;
 export type HealthzApiArg = void;
+export type ListRequestsApiResponse =
+  /** status 200 Successful Response */ RequestPage;
+export type ListRequestsApiArg = {
+  status?: ("draft" | "sent" | "in_progress" | "complete" | "cancelled") | null;
+  clientId?: string | null;
+  dueBefore?: string | null;
+  assignedTo?: string | null;
+  limit?: number;
+  cursor?: string | null;
+};
+export type CreateRequestApiResponse =
+  /** status 201 Successful Response */ RequestDetail;
+export type CreateRequestApiArg = {
+  requestCreate: RequestCreate;
+};
+export type GetRequestApiResponse =
+  /** status 200 Successful Response */ RequestDetail;
+export type GetRequestApiArg = {
+  requestId: string;
+};
+export type UpdateRequestApiResponse =
+  /** status 200 Successful Response */ RequestDetail;
+export type UpdateRequestApiArg = {
+  requestId: string;
+  requestUpdate: RequestUpdate;
+};
+export type CancelRequestApiResponse =
+  /** status 200 Successful Response */ RequestDetail;
+export type CancelRequestApiArg = {
+  requestId: string;
+};
 export type ListTemplatesApiResponse =
   /** status 200 Successful Response */ TemplateList;
 export type ListTemplatesApiArg = {
@@ -613,6 +697,106 @@ export type MemberList = {
 export type HealthResponse = {
   status: "ok";
 };
+export type ClientRef = {
+  display_name: string;
+  id: string;
+};
+export type RequestListItem = {
+  assigned_user_id: string | null;
+  client: ClientRef;
+  due_date: string;
+  id: string;
+  overdue: boolean;
+  progress: Progress;
+  status: "draft" | "sent" | "in_progress" | "complete" | "cancelled";
+  title: string;
+};
+export type RequestPage = {
+  items: RequestListItem[];
+  next_cursor: string | null;
+};
+export type RequestItemOut = {
+  allow_multiple: boolean;
+  expected_doc_type: string;
+  help_text: string | null;
+  id: string;
+  position: number;
+  required: boolean;
+  reviewed_at: string | null;
+  reviewed_by: string | null;
+  status:
+    | "missing"
+    | "received"
+    | "accepted"
+    | "rejected"
+    | "not_applicable"
+    | "na_proposed";
+  status_note: string | null;
+  title: string;
+};
+export type Reminders = {
+  enabled?: boolean;
+  interval_days?: number;
+  max_reminders?: number;
+  overdue_interval_days?: number;
+  send_on_due_date?: boolean;
+};
+export type RequestOut = {
+  assigned_user_id: string | null;
+  cancelled_at: string | null;
+  client: ClientRef;
+  completed_at: string | null;
+  created_at: string;
+  created_by: string;
+  due_date: string;
+  id: string;
+  next_reminder_at: string | null;
+  overdue: boolean;
+  period_end: string | null;
+  period_start: string | null;
+  progress: Progress;
+  reminder_count: number;
+  reminders: Reminders;
+  sent_at: string | null;
+  status: "draft" | "sent" | "in_progress" | "complete" | "cancelled";
+  title: string;
+  updated_at: string;
+};
+export type RequestDetail = {
+  items: RequestItemOut[];
+  request: RequestOut;
+};
+export type TemplateItemIn = {
+  allow_multiple?: boolean;
+  expected_doc_type?: string;
+  help_text?: string | null;
+  required?: boolean;
+  title: string;
+};
+export type RequestCreate = {
+  assigned_user_id?: string | null;
+  client_id: string;
+  due_date: string;
+  items?: TemplateItemIn[] | null;
+  period_end?: string | null;
+  period_start?: string | null;
+  reminders?: Reminders;
+  template_id?: string | null;
+  title: string;
+};
+export type RemindersUpdate = {
+  enabled?: boolean | null;
+  interval_days?: number | null;
+  max_reminders?: number | null;
+  overdue_interval_days?: number | null;
+  send_on_due_date?: boolean | null;
+};
+export type RequestUpdate = {
+  assigned_user_id?: string | null;
+  due_date?: string | null;
+  reminders?: RemindersUpdate | null;
+  title?: string | null;
+};
 export type TemplateSummary = {
   default_recurrence: "none" | "monthly" | "quarterly" | "annual";
   description: string | null;
@@ -643,13 +827,6 @@ export type TemplateOut = {
   items: TemplateItemOut[];
   name: string;
   updated_at: string;
-};
-export type TemplateItemIn = {
-  allow_multiple?: boolean;
-  expected_doc_type?: string;
-  help_text?: string | null;
-  required?: boolean;
-  title: string;
 };
 export type TemplateIn = {
   default_recurrence?: "none" | "monthly" | "quarterly" | "annual";
@@ -693,6 +870,13 @@ export const {
   useRemoveMemberMutation,
   useHealthzQuery,
   useLazyHealthzQuery,
+  useListRequestsQuery,
+  useLazyListRequestsQuery,
+  useCreateRequestMutation,
+  useGetRequestQuery,
+  useLazyGetRequestQuery,
+  useUpdateRequestMutation,
+  useCancelRequestMutation,
   useListTemplatesQuery,
   useLazyListTemplatesQuery,
   useCreateTemplateMutation,

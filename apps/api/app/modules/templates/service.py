@@ -138,7 +138,7 @@ def get_template(staff: StaffContext, template_id: UUID) -> TemplateOut:
 
 def create_template(staff: StaffContext, data: TemplateIn) -> TemplateOut:
     """`409 template_name_taken` or `template_limit_reached`; unknown doc types are `422`."""
-    _check_doc_types(data.items)
+    check_doc_types(data.items)
     with tenant_session(staff.firm_id) as db:
         # Serialises creates per firm so the cap holds (same lock as invitations take).
         db.execute(select(Firm.id).where(Firm.id == staff.firm_id).with_for_update(key_share=True))
@@ -158,7 +158,7 @@ def create_template(staff: StaffContext, data: TemplateIn) -> TemplateOut:
 
 def replace_template(staff: StaffContext, template_id: UUID, data: TemplateIn) -> TemplateOut:
     """Replace the name, settings and every item in one transaction (item ids change)."""
-    _check_doc_types(data.items)
+    check_doc_types(data.items)
     with tenant_session(staff.firm_id) as db:
         template = _get(db, staff.firm_id, template_id, lock=True)
         if template.is_archived:
@@ -188,11 +188,12 @@ def archive_template(staff: StaffContext, template_id: UUID) -> None:
             db.flush()
 
 
-def _check_doc_types(items: Sequence[TemplateItemIn]) -> None:
+def check_doc_types(items: Sequence[TemplateItemIn], field: str = "items") -> None:
+    """`422 unknown_doc_type` on `<field>.N.expected_doc_type` for codes not in the catalogue."""
     known = {doc_type.code for doc_type in catalog.doc_types()}
     errors = [
         FieldError(
-            field=f"items.{index}.expected_doc_type",
+            field=f"{field}.{index}.expected_doc_type",
             code="unknown_doc_type",
             message="Not a document type from GET /doc-types.",
         )
@@ -262,3 +263,28 @@ def _out(db: Session, template: ChecklistTemplate) -> TemplateOut:
             "items": [TemplateItemOut.model_validate(item) for item in items],
         }
     )
+
+
+def items_for_request(db: Session, firm_id: UUID, template_id: UUID) -> list[TemplateItemIn]:
+    """A live template's items, in order, to copy into a new request.
+
+    `404` for a missing or another firm's template, `409 template_archived` for an archived one.
+    """
+    template = _get(db, firm_id, template_id)
+    if template.is_archived:
+        raise TemplateArchivedError("Archived templates cannot be used for new requests.")
+    rows = db.scalars(
+        select(TemplateItem)
+        .where(TemplateItem.firm_id == firm_id, TemplateItem.template_id == template_id)
+        .order_by(TemplateItem.position)
+    ).all()
+    return [
+        TemplateItemIn.model_construct(
+            title=row.title,
+            help_text=row.help_text,
+            expected_doc_type=row.expected_doc_type,
+            required=row.required,
+            allow_multiple=row.allow_multiple,
+        )
+        for row in rows
+    ]

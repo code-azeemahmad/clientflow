@@ -94,7 +94,7 @@ Legend: 📁 files · ✅ done when.
 
 **T3.4 Templates** — CRUD with full-replace PUT of items in one transaction; validate doc types. ✅ tests.
 
-**T3.5 Requests** — create (from template copies items; ad hoc items; reminder overrides; `send_now` flag stored for P4/P5), list with filters + `overdue` derived, detail, patch, cancel; `plans.py` active-client limit → 402; status machine in `requests/service.py` with `recompute_status()`. ✅ table-driven transition tests.
+**T3.5 Requests** — create (from template copies items; ad hoc items; reminder overrides; `send_now` arrives with send in P4, `recurrence` with T5.4: owner 2026-12-15), list with filters + `overdue` derived, detail, patch, cancel; `plans.py` active-client limit → 402 at create (re-checked at send); status machine in `requests/status.py` with `recompute_status()`. ✅ table-driven transition tests.
 
 **T3.6 Items** — add, patch (review: accept/reject-note-required/not_applicable/missing/reorder with deferrable unique), delete (409 if accepted uploads — uploads arrive in P4, keep the check behind a function). Recompute request status after each change; audit. ✅ tests.
 

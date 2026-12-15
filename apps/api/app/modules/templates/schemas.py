@@ -10,7 +10,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
-from app.core.validation import clean_name, looks_like_link, multi_line, one_line, raw_cap
+from app.core.validation import clean_name, clean_title, multi_line, raw_cap
 from app.modules.templates.models import TemplateRecurrence
 from app.seed.catalog import MAX_ITEMS_PER_TEMPLATE, DocTypeCode
 
@@ -19,16 +19,8 @@ TemplateName = Annotated[
 ]
 
 
-def _item_title(value: str) -> str:
-    """One line, nothing a mail client would link: titles go into reminder emails."""
-    line = one_line(value)
-    if looks_like_link(line):
-        raise ValueError("no web addresses or file names (write `P60`, not `P60.pdf`)")
-    return line
-
-
 ItemTitle = Annotated[
-    str, raw_cap(200), AfterValidator(_item_title), StringConstraints(min_length=1, max_length=200)
+    str, raw_cap(200), AfterValidator(clean_title), StringConstraints(min_length=1, max_length=200)
 ]
 Description = Annotated[
     str, raw_cap(1000), AfterValidator(multi_line), StringConstraints(max_length=1000)

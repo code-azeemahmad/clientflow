@@ -67,7 +67,7 @@ Every non-2xx response is `Content-Type: application/problem+json` with this sha
 | POST | `/auth/mfa/verify` | PM | Verify TOTP; first time returns recovery codes | `{code}` → `200 {recovery_codes: string[10] \| null}`, `no-store`, new `cf_session` and `cf_csrf` |
 | POST | `/auth/mfa/recover` | PM | Use recovery code (single use) | `{code}` → `204`, new `cf_session` and `cf_csrf` |
 | POST | `/auth/logout` | PM | Revoke session (also before MFA) | → `204` |
-| GET | `/auth/me` | S | Current user, firm, role, plan, usage, `is_demo` | → `{user:{id, email, full_name}, firm:{id, name, slug, country, timezone}, role, plan, usage:{active_clients, staff_users, storage_bytes}, is_demo}`, `Cache-Control: no-store`; `active_clients` is 0 until clients exist (T3.1) |
+| GET | `/auth/me` | S | Current user, firm, role, plan, usage, `is_demo` | → `{user:{id, email, full_name}, firm:{id, name, slug, country, timezone}, role, plan, usage:{active_clients, staff_users, storage_bytes}, is_demo}`, `Cache-Control: no-store`; `active_clients` counts clients with a request `sent` or `in_progress` (§6) |
 | POST | `/auth/password/forgot` | P | Send reset link (30 min) | `{email}` → `202` with no body for any address |
 | POST | `/auth/password/reset` | P | Reset, verify the email, revoke all sessions and links, lift the lockout; MFA stays | `{token, new_password}` → `204`; unknown, used or expired link → `422` on `token` (`invalid_or_expired`; a token that is not 43 URL-safe characters gets the generic validation error instead); password problems → `422` on `new_password`, link stays usable |
 | POST | `/auth/invites/accept` | P | Create the account and join the firm (verified; not signed in) | `{token, full_name, password}` → `204`; bad link → `422` on `token` (`invalid_or_expired`); password problems → `422` on `password`; `409` the address already has an account (one firm per account for now, D-30); `402` no free seat. The link stays usable after `409`/`402`/`422` |
@@ -127,13 +127,13 @@ Template names and item titles reach clients (portal, emails): one line, no link
 | Method | Route | Auth | Purpose | Request → Response |
 |---|---|---|---|---|
 | GET | `/dashboard/summary` | S | Counts (cached 30 s in Valkey per firm) | → `{open, overdue, due_7d, awaiting_review, completion_pct}` |
-| GET | `/requests` | S | List | `?status=&client_id=&due_before=&assigned_to=&cursor=` → page `{id, client, title, due_date, status, progress:{done,total}, overdue}` |
-| POST | `/requests` | S | Create from template/ad hoc, optional recurrence | `{client_id, template_id?, title, period_start?, period_end?, due_date, items?, recurrence?:{rule, due_offset_days, lead_days}, reminders?:{…}, send_now}` → `201 {request}`; `402` active-client limit |
-| GET | `/requests/{id}` | S | Full detail | → `{request, items:[{…, uploads:[{…, classification}]}], emails:[…]}` |
-| PATCH | `/requests/{id}` | S | Edit title, due date, reminders, assignee | partial → `200` |
+| GET | `/requests` | S | List by due date (soonest first), then id; `no-store` | `?status=&client_id=&due_before=&assigned_to=&limit=50&cursor=` (filters combine; `due_before` is inclusive) → page `{items:[{id, client:{id, display_name}, title, due_date, status, progress:{done,total}, overdue, assigned_user_id}], next_cursor}`; unknown query parameters → `422` |
+| POST | `/requests` | S | Create a draft from a template or ad hoc items | `{client_id, template_id? \| items?, title, period_start?, period_end?, due_date, assigned_user_id?, reminders?:{enabled, interval_days, overdue_interval_days, send_on_due_date, max_reminders}}` → `201 {request, items}`. Exactly one of `template_id` (its items are copied; later template edits never change the request) or `items` (1–50, as in templates), else `422 template_or_items`; `title` is one line with no links (as template item titles); `period_end` needs a `period_start` on or before it (`422 period_order`), and periods fall in 2000–2100 (`422 period_out_of_range`); `due_date` today or later in the firm's time zone and at most 2 years ahead (`422 due_date_in_past`, `due_date_too_far`: portal links live until the due date + 14 days); assignee must be a member (`422 not_a_member`); `404` for a missing or another firm's client/template; `409 client_archived`, `409 template_archived`; `402 plan_limit_exceeded` when the client is not already active and the plan's active clients are used; `429 rate_limited` (`Retry-After: 3600`) past 500 requests created in 24 h per firm (50 for demo firms). `send_now` arrives with sending (P4) and `recurrence` with T5.4: until then they are unknown fields (`422 extra_forbidden`) |
+| GET | `/requests/{id}` | S | Full detail; `no-store` | → `{request:{id, client, title, period_start, period_end, due_date, status, overdue, progress, assigned_user_id, created_by, reminders, reminder_count, next_reminder_at, sent_at, completed_at, cancelled_at, created_at, updated_at}, items:[{id, title, help_text, expected_doc_type, required, allow_multiple, position, status, status_note, reviewed_by, reviewed_at}]}`; uploads (P4) and emails (P5) join it later |
+| PATCH | `/requests/{id}` | S | Edit title, due date, reminders, assignee | partial → `200 {request, items}`; `reminders` fields change one by one; `null` unassigns and is `422 not_nullable` elsewhere; a changed due date must be today or later; `409 request_closed` once complete or cancelled |
 | POST | `/requests/{id}/send` | S | Send initial email, create portal link | → `200 {sent_at}` |
 | POST | `/requests/{id}/remind` | S | Manual nudge (1/h) | → `202`; `429` |
-| POST | `/requests/{id}/cancel` | S | Cancel | → `200` |
+| POST | `/requests/{id}/cancel` | S | Cancel (reminders stop; cancelling again changes nothing) | → `200 {request, items}`; `409 request_closed` when complete |
 | POST | `/requests/{id}/portal-link` | S | Rotate link | → `200 {url, expires_at}` |
 | POST | `/requests/{id}/preview-portal` | S | "Open as client": creates staff-flagged portal session cookie | → `200 {redirect: "/p/preview"}` (audited) |
 | GET | `/requests/{id}/report` | S | Completion report | `?format=csv|html` |
@@ -218,6 +218,7 @@ Responses and failures:
 | `POST /portal/uploads` | 30 / hour per portal session |
 | Authenticated API (default) | 300 / min per session |
 | `POST /requests/{id}/remind` | 1 / hour per request |
+| `POST /requests` | 500 created / 24 h per firm (demo: 50), counted in Postgres under the firm lock |
 
 ## 6. Plans (in `app/core/plans.py`)
 
@@ -229,4 +230,6 @@ Responses and failures:
 | firm | 300 | unlimited | 150 GB | £99/mo |
 | demo | 10 | 1 | 100 MB | 24 h, 20 uploads, 10 AI checks |
 
-"Active client" = client with ≥ 1 request in `sent`/`in_progress` in the current billing period.
+"Active client" = client with ≥ 1 request in `sent`/`in_progress` in the current billing period. Until billing periods exist (P7) it is counted as of now. The limit is checked when a request is created (owner 2026-12-15) and again when one is sent (P4).
+
+Request status machine (FR-REQ-02, `requests/status.py`): `draft → sent → in_progress → complete`, and any open status → `cancelled`. `sent` becomes `in_progress` when any item leaves `missing`; `sent`/`in_progress` becomes `complete` on its own once every required item is accepted or not applicable (a request with only optional items completes once all of them are done). `complete` and `cancelled` are final.

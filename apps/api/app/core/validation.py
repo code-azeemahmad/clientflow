@@ -71,3 +71,11 @@ def raw_cap(limit: int) -> StringConstraints:
     for whitespace and invisible characters that cleaning removes.
     """
     return StringConstraints(max_length=4 * limit)
+
+
+def clean_title(value: str) -> str:
+    """Like `clean_name`, for checklist and request titles (they go into reminder emails)."""
+    line = one_line(value)
+    if looks_like_link(line):
+        raise ValueError("no web addresses or file names (write `P60`, not `P60.pdf`)")
+    return line

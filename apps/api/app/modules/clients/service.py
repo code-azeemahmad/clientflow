@@ -12,9 +12,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.db import tenant_session
-from app.core.errors import ConflictError, FieldError, NotFoundError, ValidationFailedError
+from app.core.errors import FieldError, NotFoundError, ValidationFailedError
 from app.core.pagination import decode_cursor, encode_cursor
 from app.modules.auth.sessions import StaffContext
+from app.modules.clients.errors import ClientArchivedError, ClientEmailTakenError, OpenRequestsError
 from app.modules.clients.models import Client
 from app.modules.clients.schemas import (
     ClientCreate,
@@ -28,23 +29,6 @@ from app.modules.firms.service import firm_today
 from app.modules.requests import service as requests_service
 
 _UNIQUE_EMAIL = "uq_clients_firm_email"
-
-
-class ClientEmailTakenError(ConflictError):
-    code = "client_email_taken"
-    default_detail = "Another client of this practice already uses this email address."
-
-
-class OpenRequestsError(ConflictError):
-    code = "client_has_open_requests"
-    default_detail = (
-        "This client has open requests. Archive with cancel_open_requests to cancel them."
-    )
-
-
-class ClientArchivedError(ConflictError):
-    code = "client_archived"
-    default_detail = "Archived clients cannot be changed."
 
 
 def _like(term: str) -> str:
