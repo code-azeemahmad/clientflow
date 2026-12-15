@@ -1,14 +1,23 @@
-"""FastAPI dependencies shared by routers (rate limits now; `current_staff` etc. in P2)."""
+"""FastAPI dependencies shared by routers: rate limits, request metadata and who is calling.
+
+Staff routes depend on `current_staff` (session and MFA) or `require_owner`; the few that must
+work before MFA (MFA itself, logout) depend on `current_session`.
+"""
 
 import ipaddress
 from collections.abc import Callable
+from typing import Annotated
 
-from fastapi import Request
+from fastapi import Depends, Request
 
-from app.core.ratelimit import enforce, parse_rate, validate_scope
+from app.core.errors import ForbiddenError, MfaRequiredError, UnauthenticatedError
+from app.core.ratelimit import enforce, identity, parse_rate, validate_scope
 from app.core.request_context import RequestMeta
+from app.modules.auth import sessions
+from app.modules.auth.sessions import StaffContext
 
 UNKNOWN_CLIENT = "unknown"
+SESSION_RATE = parse_rate("300/m")  # every authenticated call (docs/api.md §5)
 IPV6_BUCKET_PREFIX = 64  # one subscriber usually owns a whole /64
 
 
@@ -72,3 +81,25 @@ def rate_limit(
 
     dependency.__name__ = f"rate_limit_{scope.replace('.', '_')}"
     return dependency
+
+
+def current_session(request: Request) -> StaffContext:
+    """Any live session, MFA passed or not. Fails open if only the rate limiter is down."""
+    token = request.cookies.get(sessions.SESSION_COOKIE)
+    staff = sessions.resolve(token) if token else None
+    if staff is None:
+        raise UnauthenticatedError
+    enforce("api.session", SESSION_RATE, identity(str(staff.session_id)), fail_open=True)
+    return staff
+
+
+def current_staff(staff: Annotated[StaffContext, Depends(current_session)]) -> StaffContext:
+    if not staff.mfa_verified:
+        raise MfaRequiredError
+    return staff
+
+
+def require_owner(staff: Annotated[StaffContext, Depends(current_staff)]) -> StaffContext:
+    if staff.role != "owner":
+        raise ForbiddenError
+    return staff

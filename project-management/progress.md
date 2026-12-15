@@ -4,9 +4,9 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 ## Current state
 
-- **Phase:** P2 — Auth & firm (T2.1–T2.3 done; P0 only has the manual T0.7 left)
+- **Phase:** P2 — Auth & firm (T2.1–T2.4 done; P0 only has the manual T0.7 left)
 - **Current task:** —
-- **Next task:** T2.4 Login, sessions, CSRF, logout, me (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
+- **Next task:** T2.5 TOTP MFA + recovery + authz matrix scaffold (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -47,6 +47,22 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-15 — T2.4 Login, sessions, CSRF, logout, me
+- **Done:**
+  - `core/csrf.py`: double-submit check on every non-GET of the app; `GET /auth/csrf`.
+  - `modules/auth/login.py` (generic 401, lockout after 10 failures in 15 min) and `sessions.py` (12 h idle, 7 d absolute, `last_seen_at` once a minute).
+  - `core/deps.py`: `current_session`, `current_staff`, `require_owner`, 300/min per session.
+  - `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`. No migration, no new dependency.
+- **Decision (owner):** logout also works before MFA.
+- **Tests:** 722 backend, 13 web, `make check` green. Live compose run: CSRF refused without the header, unverified login 401, `/me` needs MFA, logout ends the session, no password or token in logs.
+- **Reviews:** code-reviewer: no Must fix. security-reviewer: no Critical, High or Medium. Fixed: rehash race and timing, audit growth while locked, old session left alive on re-login, token in `repr`, untested branches, CSRF test now built from the app's routes.
+- **Follow-ups:**
+  - **T2.5:** MFA routes depend on `current_session`; verify sets `mfa_verified` and rotates the token; authz matrix lists public, PM and S routes.
+  - **T2.6:** password reset clears `locked_until` **and** the `auth.login_failure` Valkey window, and revokes sessions.
+  - **T2.7:** call `GET /auth/csrf` before the first POST.
+  - **T8 (before first deploy):** per-IP limits in front of `/api/v1/auth/*` (`/auth/csrf` and unknown-session lookups have none); trust the proxy for client IPs.
+  - **Accepted:** a known address costs a few more database writes than an unknown one on a failed login.
 
 ### 2026-12-15 — T2.3 Signup + email verification
 - **Done:**

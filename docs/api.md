@@ -62,12 +62,12 @@ Every non-2xx response is `Content-Type: application/problem+json` with this sha
 | GET | `/auth/csrf` | P | Issue `cf_csrf` cookie | → `204` |
 | POST | `/auth/signup` | P | Create firm + owner, send verification | `{firm_name, full_name, email, password, country, timezone}` → `202` with no body (same if the email exists, see below) |
 | POST | `/auth/verify-email` | P | Confirm email | `{token, password}` → `204`; unknown, used or expired link → `422` on `token` (`invalid_or_expired`); wrong password → `422` on `password` (`incorrect`), link stays usable |
-| POST | `/auth/login` | P | Password step; sets `cf_session` (mfa_verified=false) | `{email, password}` → `200 {mfa_enrolled}`; generic `401` |
+| POST | `/auth/login` | P | Password step; sets `cf_session` (mfa_verified=false) and a new `cf_csrf` | `{email, password}` → `200 {mfa_enrolled}`; every refusal is the same `401` |
 | POST | `/auth/mfa/enroll` | PM | Start TOTP enrolment | → `200 {otpauth_uri}` |
 | POST | `/auth/mfa/verify` | PM | Verify TOTP; first time returns recovery codes | `{code}` → `200 {recovery_codes?: string[10]}` |
 | POST | `/auth/mfa/recover` | PM | Use recovery code | `{code}` → `204` |
-| POST | `/auth/logout` | S | Revoke session | → `204` |
-| GET | `/auth/me` | S | Current user, firm, role, plan, usage, `is_demo` | → `{user, firm, role, plan, usage:{active_clients, staff_users, storage_bytes}, is_demo}` |
+| POST | `/auth/logout` | PM | Revoke session (also before MFA) | → `204` |
+| GET | `/auth/me` | S | Current user, firm, role, plan, usage, `is_demo` | → `{user:{id, email, full_name}, firm:{id, name, slug, country, timezone}, role, plan, usage:{active_clients, staff_users, storage_bytes}, is_demo}`, `Cache-Control: no-store`; `active_clients` is 0 until clients exist (T3.1) |
 | POST | `/auth/password/forgot` | P | Send reset link | `{email}` → `202` always |
 | POST | `/auth/password/reset` | P | Reset + revoke all sessions | `{token, new_password}` → `204` |
 | POST | `/auth/invites/accept` | P | Join firm | `{token, full_name, password}` → `204` |
@@ -76,7 +76,7 @@ Every non-2xx response is `Content-Type: application/problem+json` with this sha
 
 **Existing address.** The response is the same and the account is not changed. An unverified account is sent a new verification link (this is how a lost or expired link is replaced); a verified one gets a "you already have an account" email; demo accounts get nothing.
 
-CSRF protection for these routes arrives with `core/csrf.py` (T2.4).
+**CSRF.** Every non-`GET` request, the public ones above included, needs the header; call `GET /auth/csrf` before the first one. Without it: `403 csrf_failed`, checked before the body.
 
 ### Demo
 | Method | Route | Auth | Purpose | Request → Response |
@@ -193,7 +193,7 @@ Responses and failures:
 
 | Scope | Limit |
 |---|---|
-| `POST /auth/login` | 10 / 15 min per IP+email; 50 / 15 min per IP |
+| `POST /auth/login` | 10 / 15 min per IP+email; 50 / 15 min per IP; separately, 10 wrong passwords in 15 min lock the account for 15 min |
 | `POST /auth/signup`, `/auth/password/forgot` | 5 / hour per IP |
 | `POST /auth/signup` | 3 / hour per email address, registered or not (no inbox flooding); a refused password does not count |
 | `POST /auth/verify-email` | 20 / hour per IP; 10 / hour per account with a live link |

@@ -6,6 +6,7 @@ RLS: `firms` is visible only as the current firm (policy on `id`), `memberships`
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal, get_args
 from uuid import UUID
 
 from sqlalchemy import (
@@ -27,8 +28,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, check_in
 
-PLAN_CODES = ("trial", "solo", "practice", "firm", "demo")
-MEMBER_ROLES = ("owner", "staff")
+PlanCode = Literal["trial", "solo", "practice", "firm", "demo"]
+MemberRole = Literal["owner", "staff"]
+PLAN_CODES = get_args(PlanCode)
+MEMBER_ROLES = get_args(MemberRole)
 
 
 class Firm(Base):

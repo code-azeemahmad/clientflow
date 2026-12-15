@@ -23,7 +23,7 @@ Status: `todo` · `doing` · `done` · `blocked`. Only **one** task is `doing` a
 | T2.1 | Security primitives (argon2, tokens, TOTP, Fernet, QR) | P2 | done | 2026-12-15 | 56k password list; hash concurrency cap 2; TOTP replay needs a T2.5 column |
 | T2.2 | Celery app + auth emails (Mailpit/Resend) | P2 | done | 2026-12-15 | `worker` + `beat` in compose.dev (`worker-ai` in P6); Resend over stdlib, not yet run against the real API |
 | T2.3 | Signup + email verification | P2 | done | 2026-12-15 | verify takes token + password (stops account pre-hijacking); seed templates copy in T3.2 |
-| T2.4 | Login, sessions, CSRF, logout, me | P2 | todo | | |
+| T2.4 | Login, sessions, CSRF, logout, me | P2 | done | 2026-12-15 | logout also works before MFA; CSRF applies app-wide (webhooks need an exemption in P7) |
 | T2.5 | TOTP MFA + recovery + authz matrix scaffold | P2 | todo | | |
 | T2.6 | Password reset, invites, members, firm settings | P2 | todo | | |
 | T2.7 | Web auth pages, route guard, staff shell, settings | P2 | todo | | |

@@ -28,6 +28,7 @@ from app.core.errors import (
 )
 from app.core.request_context import current_request_id
 from app.main import create_app
+from tests.support import with_csrf
 
 BASE_URL = "https://app.clientflow.example"
 SECRET_IN_EXCEPTION = "db-password-in-exception-text"  # noqa: S105
@@ -162,7 +163,7 @@ def _build_app() -> FastAPI:
 @pytest.fixture
 def api() -> Iterator[TestClient]:
     with TestClient(_build_app(), raise_server_exceptions=True) as test_client:
-        yield test_client
+        yield with_csrf(test_client)
 
 
 def _assert_problem(response: Response, status: int, code: str) -> dict[str, Any]:

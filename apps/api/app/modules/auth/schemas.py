@@ -2,12 +2,14 @@
 
 from functools import cache
 from typing import Annotated
+from uuid import UUID
 from zoneinfo import available_timezones
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 
 from app.core.request_context import strip_control_characters
 from app.core.validation import MAX_EMAIL_LENGTH, is_single_address
+from app.modules.firms.models import MemberRole, PlanCode
 
 MAX_NAME_LENGTH = 120  # CHECKs on firms.name and users.full_name
 # Well above the 128-character rule, so the client gets `too_long` rather than a bare error.
@@ -93,3 +95,53 @@ class VerifyEmailRequest(BaseModel):
 
     token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")  # `new_token()`
     password: SecretStr = Field(max_length=MAX_PASSWORD_INPUT)
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailAddress
+    password: SecretStr = Field(max_length=MAX_PASSWORD_INPUT)
+
+
+class LoginResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mfa_enrolled: bool
+
+
+class MeUser(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    email: str
+    full_name: str
+
+
+class MeFirm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    name: str
+    slug: str
+    country: str
+    timezone: str
+
+
+class MeUsage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    active_clients: int
+    staff_users: int
+    storage_bytes: int
+
+
+class MeResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user: MeUser
+    firm: MeFirm
+    role: MemberRole
+    plan: PlanCode
+    usage: MeUsage
+    is_demo: bool

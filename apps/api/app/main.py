@@ -4,10 +4,11 @@
 is the ASGI entry point used by uvicorn (`uvicorn app.main:app`).
 """
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.routing import APIRoute
 
 from app.core.config import Settings, get_settings
+from app.core.csrf import csrf_protect
 from app.core.errors import PROBLEM_RESPONSES, register_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
@@ -37,6 +38,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url=None if is_production else "/api/openapi.json",
         generate_unique_id_function=_operation_id,
         responses=PROBLEM_RESPONSES,  # every route documents the problem shape
+        dependencies=[Depends(csrf_protect)],  # every non-GET, on every route
     )
     app.state.settings = settings
     register_error_handlers(app)
