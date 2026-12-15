@@ -2,6 +2,7 @@ import { baseApi as api } from "./baseApi";
 export const addTagTypes = [
   "auth",
   "clients",
+  "dashboard",
   "templates",
   "firm",
   "ops",
@@ -147,6 +148,10 @@ const injectedRtkApi = api
           body: queryArg.body,
         }),
         invalidatesTags: ["clients"],
+      }),
+      getSummary: build.query<GetSummaryApiResponse, GetSummaryApiArg>({
+        query: () => ({ url: `/api/v1/dashboard/summary` }),
+        providesTags: ["dashboard"],
       }),
       listDocTypes: build.query<ListDocTypesApiResponse, ListDocTypesApiArg>({
         query: () => ({ url: `/api/v1/doc-types` }),
@@ -411,6 +416,9 @@ export type ArchiveClientApiArg = {
   clientId: string;
   body: ArchiveRequest | null;
 };
+export type GetSummaryApiResponse =
+  /** status 200 Successful Response */ DashboardSummary;
+export type GetSummaryApiArg = void;
 export type ListDocTypesApiResponse =
   /** status 200 Successful Response */ DocTypeList;
 export type ListDocTypesApiArg = void;
@@ -678,6 +686,18 @@ export type ClientUpdate = {
 export type ArchiveRequest = {
   cancel_open_requests?: boolean;
 };
+export type DashboardSummary = {
+  /** Items of sent or in-progress requests waiting for staff: received or proposed as not applicable */
+  awaiting_review: number;
+  /** Done items (accepted or not applicable) of sent or in-progress requests, as a whole percent rounded down; null when they have no items */
+  completion_pct: number | null;
+  /** Sent or in-progress requests due today or in the next 7 days */
+  due_7d: number;
+  /** Requests in draft, sent or in progress */
+  open: number;
+  /** Sent or in-progress requests past their due date */
+  overdue: number;
+};
 export type DocTypeOut = {
   code: string;
   country: string | null;
@@ -902,6 +922,8 @@ export const {
   useLazyGetClientQuery,
   useUpdateClientMutation,
   useArchiveClientMutation,
+  useGetSummaryQuery,
+  useLazyGetSummaryQuery,
   useListDocTypesQuery,
   useLazyListDocTypesQuery,
   useGetFirmSettingsQuery,

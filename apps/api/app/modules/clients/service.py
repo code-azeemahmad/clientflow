@@ -34,6 +34,7 @@ from app.modules.clients.schemas import (
     ClientUpdate,
     ClientWorkspace,
 )
+from app.modules.dashboard.cache import invalidates_summary
 from app.modules.firms.models import Firm
 from app.modules.firms.service import firm_today
 from app.modules.requests import service as requests_service
@@ -185,6 +186,7 @@ def update_client(
         return ClientOut.model_validate(client)
 
 
+@invalidates_summary
 def archive_client(
     staff: StaffContext,
     client_id: UUID,

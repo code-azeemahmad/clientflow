@@ -83,5 +83,6 @@ warn_required_dynamic_aliases = true
 addopts = "-q -ra --strict-markers --strict-config"
 filterwarnings = ["error"]
 testpaths = ["tests"]
+markers = ["slow: timing checks against seeded data (run with the rest; deselect with -m 'not slow')"]
 # "alembic" exposes alembic/helpers as `helpers` (as alembic/env.py does for migrations).
 pythonpath = [".", "alembic"]

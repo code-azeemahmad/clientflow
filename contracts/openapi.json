@@ -416,6 +416,54 @@
         "title": "ClientWorkspace",
         "type": "object"
       },
+      "DashboardSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "awaiting_review": {
+            "description": "Items of sent or in-progress requests waiting for staff: received or proposed as not applicable",
+            "title": "Awaiting Review",
+            "type": "integer"
+          },
+          "completion_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Done items (accepted or not applicable) of sent or in-progress requests, as a whole percent rounded down; null when they have no items",
+            "title": "Completion Pct"
+          },
+          "due_7d": {
+            "description": "Sent or in-progress requests due today or in the next 7 days",
+            "title": "Due 7D",
+            "type": "integer"
+          },
+          "open": {
+            "description": "Requests in draft, sent or in progress",
+            "title": "Open",
+            "type": "integer"
+          },
+          "overdue": {
+            "description": "Sent or in-progress requests past their due date",
+            "title": "Overdue",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "open",
+          "overdue",
+          "due_7d",
+          "awaiting_review",
+          "completion_pct"
+        ],
+        "title": "DashboardSummary",
+        "type": "object"
+      },
       "DocTypeList": {
         "additionalProperties": false,
         "properties": {
@@ -3792,6 +3840,68 @@
         "summary": "Archive Client",
         "tags": [
           "clients"
+        ]
+      }
+    },
+    "/api/v1/dashboard/summary": {
+      "get": {
+        "description": "Open, overdue and due-soon requests, items awaiting review and completion (≤ 30 s old).",
+        "operationId": "get_summary",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Get Summary",
+        "tags": [
+          "dashboard"
         ]
       }
     },

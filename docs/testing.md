@@ -78,3 +78,5 @@ uv run python -m evals.run_eval --provider gemini   # manual AI eval
 ```
 
 Local E2E needs `FIELD_ENCRYPTION_KEY` in `apps/api/.env` (`make dev-key`) and the browser's system libraries (`pnpm exec playwright install --with-deps chromium`, which needs sudo). Without sudo, run the tests in the `mcr.microsoft.com/playwright` image with `--network host`. The signup and sign-in rate limits allow a few dozen runs an hour against one stack.
+
+Timing checks against seeded data carry `@pytest.mark.slow` (the dashboard p95 with 300 clients, NFR-04). They run with `make test`/`make check` and in CI; the limit has wide margin (78 ms measured against 300 ms). Skip them locally with `uv run pytest -m "not slow"`.

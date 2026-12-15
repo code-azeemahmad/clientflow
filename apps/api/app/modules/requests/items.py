@@ -27,6 +27,7 @@ from app.core.errors import (
 from app.core.request_context import RequestMeta
 from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Actor, Entity, record
+from app.modules.dashboard.cache import invalidates_summary
 from app.modules.requests.models import DocumentRequest, RequestItem
 from app.modules.requests.schemas import ItemUpdate, RequestDetail
 from app.modules.requests.service import load_request, lock_member, to_detail
@@ -70,6 +71,7 @@ class LastItemError(ConflictError):
     default_detail = "A request needs at least one item."
 
 
+@invalidates_summary
 def add_item(staff: StaffContext, request_id: UUID, data: TemplateItemIn) -> RequestDetail:
     """Append an item (`missing`) to an open request."""
     templates_service.check_doc_type(data.expected_doc_type, "expected_doc_type")
@@ -86,6 +88,7 @@ def add_item(staff: StaffContext, request_id: UUID, data: TemplateItemIn) -> Req
         return _finish(db, request)
 
 
+@invalidates_summary
 def update_item(
     staff: StaffContext,
     request_id: UUID,
@@ -108,6 +111,7 @@ def update_item(
         return _finish(db, request)
 
 
+@invalidates_summary
 def delete_item(
     staff: StaffContext, request_id: UUID, item_id: UUID, request_meta: RequestMeta
 ) -> None:

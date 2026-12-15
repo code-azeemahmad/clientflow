@@ -8,6 +8,7 @@ from app.core.request_context import RequestMeta
 from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Actor, Entity, record
 from app.modules.auth.sessions import StaffContext
+from app.modules.dashboard.cache import invalidates_summary
 from app.modules.firms.models import Firm
 from app.modules.firms.schemas import FirmSettings, FirmSettingsUpdate
 from app.modules.firms.service import confirm_owner, get_firm
@@ -18,6 +19,7 @@ def read_settings(staff: StaffContext) -> FirmSettings:
         return FirmSettings.model_validate(get_firm(db, staff.firm_id))
 
 
+@invalidates_summary  # a new time zone moves "today": overdue and due-in-7-days change
 def update_settings(
     staff: StaffContext, changes: FirmSettingsUpdate, request_meta: RequestMeta
 ) -> FirmSettings:

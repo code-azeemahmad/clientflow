@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P3 — Core domain (P2 closed 2026-12-15; P0 only has the manual T0.7 left)
-- **Current task:** T3.7 Dashboard
-- **Next task:** T3.8 Web (staff pages) (owner: T0.7 in parallel)
+- **Current task:** T3.8 Web (staff pages)
+- **Next task:** T3.9 Cross-tenant test matrix (owner: T0.7 in parallel)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -42,11 +42,17 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Metric | Value | Date |
 |---|---|---|
 | AI eval (provider / prompt version): type accuracy, mismatch recall, verified precision, p95 latency | | |
-| Dashboard p95 with 300 clients | | |
+| Dashboard p95 with 300 clients | 78 ms uncached through the app (300 clients, 600 requests, 6,000 items; `test_dashboard_api.py`, local testcontainers) | 2026-12-15 |
 | Backend coverage (services/core) | | |
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-15 — T3.7 Dashboard summary + cache
+- **Done:** `app/modules/dashboard` (`GET /dashboard/summary`): one statement (requests and items aggregates joined `ON true`), firm "today" from `firm_today`; cached 30 s per firm with `core/cache.get_or_set` (firm id from the session only); `invalidates_summary` decorator drops the entry after the commit of `create_request`, `update_request`, `cancel_request`, `add_item`, `update_item`, `delete_item` and `archive_client`. `slow` pytest marker registered.
+- **Decisions (my defaults, not yet confirmed by the owner):** open = draft/sent/in progress (as the clients list); overdue and due-in-7-days count only sent/in-progress requests, due-in-7-days includes today and today + 7; awaiting review counts items `received` and `na_proposed`; completion % over items of sent/in-progress requests, rounded down, `null` without items.
+- **Tests:** `test_dashboard_api.py` (rules table, rounding, tenant isolation, pre-MFA 403, cache TTL and staleness, Valkey down, an entry of another shape is replaced, each write path and a time zone change drop the entry, a refused write keeps it, p95 timing marked `slow`: 78 ms). Route added to the authz matrix. `make check` green (1544 backend, 102 web). Reviews: code + security, no Critical/High; fixed the matrix gap, stale-shape entries (500 → recompute) and time zone invalidation.
+- **Next:** T3.8 Web (staff pages). P4/P5 writes that change request or item status (portal upload, N/A proposal, send) must use `invalidates_summary` too.
 
 ### 2026-12-15 — Abuse caps, body limit and wider audit (owner decisions)
 - **Decisions (owner 2026-12-15, D-33):** took every recommendation still open from the T3.3, T3.4 and T3.6 security reviews.

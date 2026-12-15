@@ -5,6 +5,7 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 ## [Unreleased]
 
 ### Added
+- Dashboard summary (API): open, overdue and due-this-week requests, documents waiting for review and overall completion, refreshed as soon as staff change a request.
 - Safety limits: request bodies over 256 KB are refused; each practice has caps on clients, templates and requests per day (much lower for demo accounts) and on how fast clients, templates and checklist items change; the audit log also records items marked not applicable, edited rejection notes, removed items, client email changes and archived clients.
 - Reviewing documents (API): staff accept a received document, reject it with a note for the client, mark an item not applicable or back to missing, reorder, add and remove checklist items; the request completes on its own when everything required is in.
 - Document requests (API): staff create a request for a client from a template or their own checklist, list and filter requests by status, client, due date and assignee, edit them and cancel them. Requests complete on their own once every required document is accepted or marked not applicable, and each plan limits how many clients can be chased at once.

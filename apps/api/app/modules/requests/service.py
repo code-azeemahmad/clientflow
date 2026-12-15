@@ -32,6 +32,7 @@ from app.core.pagination import decode_cursor, encode_cursor
 from app.core.plans import ACTIVE_CLIENT_LIMITS, DAILY_REQUEST_LIMIT, DEMO_DAILY_REQUEST_LIMIT
 from app.modules.clients.errors import ClientArchivedError
 from app.modules.clients.models import Client
+from app.modules.dashboard.cache import invalidates_summary
 from app.modules.firms.models import Firm, Membership
 from app.modules.firms.service import firm_today
 from app.modules.requests.models import (
@@ -213,6 +214,7 @@ def check_active_client_limit(db: Session, firm_id: UUID, client_id: UUID) -> No
         )
 
 
+@invalidates_summary
 def create_request(staff: StaffContext, data: RequestCreate) -> RequestDetail:
     """A draft request with its items (copied from the template, or as given)."""
     if data.items is not None:
@@ -268,6 +270,7 @@ def get_request(staff: StaffContext, request_id: UUID) -> RequestDetail:
         return to_detail(db, load_request(db, staff.firm_id, request_id))
 
 
+@invalidates_summary
 def update_request(staff: StaffContext, request_id: UUID, changes: RequestUpdate) -> RequestDetail:
     """Edit an open request; `409 request_closed` once it is complete or cancelled."""
     firm_id = staff.firm_id
@@ -301,6 +304,7 @@ def update_request(staff: StaffContext, request_id: UUID, changes: RequestUpdate
         return to_detail(db, request)
 
 
+@invalidates_summary
 def cancel_request(staff: StaffContext, request_id: UUID) -> RequestDetail:
     """Cancel an open request (reminders stop); `409 request_closed` when complete.
     Cancelling a cancelled request changes nothing."""
