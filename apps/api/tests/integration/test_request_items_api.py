@@ -253,8 +253,8 @@ def test_the_same_status_again_changes_nothing_but_the_note(
     response = _patch(staff, request_id, item, {"status": "rejected", "status_note": "New"})
 
     assert response.json()["items"][0]["status_note"] == "New"
-    with tenant_session(firm_id) as db:
-        assert db.scalars(select(AuditEvent.action)).all() == []
+    with tenant_session(firm_id) as db:  # not a new review, but the client sees a new note
+        assert db.scalars(select(AuditEvent.action)).all() == ["item.note_changed"]
 
 
 @pytest.mark.parametrize(

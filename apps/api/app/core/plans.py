@@ -28,3 +28,15 @@ ACTIVE_CLIENT_LIMITS: dict[str, int | None] = {
 # clients, so without it a script could fill the disk). Not a plan feature: same for paid plans.
 DAILY_REQUEST_LIMIT = 500
 DEMO_DAILY_REQUEST_LIMIT = 50
+
+# Rows a firm may keep (archived ones included: they stay on disk). Abuse caps, not plan
+# features (owner 2026-12-15): demo firms are anonymous, so they get far less.
+MAX_CLIENTS = 5000
+DEMO_MAX_CLIENTS = 50
+MAX_TEMPLATES = 200
+DEMO_MAX_TEMPLATES = 20
+
+# Per-firm write rates (Valkey, fail-open like the session limit).
+TEMPLATE_WRITE_RATE = "60/m"
+CLIENT_WRITE_RATE = "60/m"
+ITEM_WRITE_RATE = "120/m"

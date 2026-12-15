@@ -5,7 +5,8 @@ Every change runs with the request row locked (FOR NO KEY UPDATE), re-derives th
 status (`status.recompute_status`) and refuses a closed request (`409 request_closed`).
 Lock order: the caller's membership -> the request -> its items (as member removal:
 memberships -> document_requests); a member removed meanwhile gets `403` on every item write.
-Only accept and reject are audited (FR-AUD-01). Deleting returns no body: clients refetch.
+Audited (owner 2026-12-15): accept, reject, not applicable, a changed note and removal: each
+can close a request or change what the client is told. Deleting returns no body: refetch.
 """
 
 from datetime import UTC, datetime
@@ -42,7 +43,11 @@ from app.seed.catalog import MAX_ITEMS_PER_TEMPLATE
 if TYPE_CHECKING:  # sessions -> firms.service -> ...: a runtime import would be circular
     from app.modules.auth.sessions import StaffContext
 
-_AUDITED = {"accepted": AuditAction.ITEM_ACCEPTED, "rejected": AuditAction.ITEM_REJECTED}
+_AUDITED = {
+    "accepted": AuditAction.ITEM_ACCEPTED,
+    "rejected": AuditAction.ITEM_REJECTED,
+    "not_applicable": AuditAction.ITEM_NOT_APPLICABLE,
+}
 
 
 class ItemLimitError(ConflictError):
@@ -96,12 +101,16 @@ def update_item(
             _move(db, request, item, changes.position)
         if changes.status is not None and changes.status != item.status:
             _review(db, staff, item, changes, request_meta)
-        elif changes.status is not None and changes.status_note is not None:
+        elif changes.status is not None and changes.status_note not in (None, item.status_note):
             item.status_note = changes.status_note  # same status: only the note changes
+            db.flush()
+            _audit(db, staff, AuditAction.ITEM_NOTE_CHANGED, item, request_meta)
         return _finish(db, request)
 
 
-def delete_item(staff: StaffContext, request_id: UUID, item_id: UUID) -> None:
+def delete_item(
+    staff: StaffContext, request_id: UUID, item_id: UUID, request_meta: RequestMeta
+) -> None:
     """Remove an item; `409` for an item with accepted uploads, or the request's last item."""
     with tenant_session(staff.firm_id) as db:
         request = _open_request(db, staff, request_id)
@@ -111,6 +120,7 @@ def delete_item(staff: StaffContext, request_id: UUID, item_id: UUID) -> None:
         if _item_count(db, request) == 1:
             raise LastItemError
         position = item.position
+        _audit(db, staff, AuditAction.ITEM_REMOVED, item, request_meta)
         db.delete(item)
         db.flush()
         _shift(db, request, start=position + 1, end=None, by=-1)
@@ -177,15 +187,7 @@ def _review(
     db.flush()
     action = _AUDITED.get(target)
     if action is not None:
-        record(
-            db,
-            staff.firm_id,
-            Actor.user(staff.user_id),
-            action,
-            Entity("request_item", item.id),
-            metadata={"request_id": str(item.request_id), "from": previous},
-            request_meta=request_meta,
-        )
+        _audit(db, staff, action, item, request_meta, previous=previous)
     # TODO(T5.2): queue the `item_rejected` email to the client (FR-REQ-06).
 
 
@@ -239,3 +241,27 @@ def _finish(db: Session, request: DocumentRequest) -> RequestDetail:
     db.flush()
     db.refresh(request)
     return to_detail(db, request)
+
+
+def _audit(  # noqa: PLR0913 - audit.record needs all of these
+    db: Session,
+    staff: StaffContext,
+    action: AuditAction,
+    item: RequestItem,
+    request_meta: RequestMeta,
+    *,
+    previous: str | None = None,
+) -> None:
+    """Ids and statuses only: the note and titles stay out of the audit log."""
+    # `from` for a status change; `status` when the status stays (note change, removal).
+    state = {"from": previous} if previous is not None else {"status": item.status}
+    metadata = {"request_id": str(item.request_id), **state}
+    record(
+        db,
+        staff.firm_id,
+        Actor.user(staff.user_id),
+        action,
+        Entity("request_item", item.id),
+        metadata=metadata,
+        request_meta=request_meta,
+    )

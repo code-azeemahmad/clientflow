@@ -92,7 +92,7 @@ IDs are stable: reference them in code comments, tests and commits (e.g. `test_f
 | ID | Requirement | Pri |
 |---|---|---|
 | FR-REP-01 | Completion report per request as CSV and print-friendly HTML (item, status, files, uploaded at, reviewed by/at, AI decision). | M |
-| FR-AUD-01 | Append-only audit log of security-relevant actions (login, MFA, member changes, upload, download, accept/reject, settings, billing, portal session). Owner can view and filter. | M |
+| FR-AUD-01 | Append-only audit log of security-relevant actions (login, MFA, member changes, upload, download, accept/reject, item not applicable/note changed/removed, client email changed/archived, settings, billing, portal session). Owner can view and filter. | M |
 | FR-BIL-01 | Plans (`trial`, `solo`, `practice`, `firm`) with limits on active clients, staff users and storage, defined in code. | M |
 | FR-BIL-02 | Paddle **sandbox** checkout and customer portal; webhooks update `subscriptions`; limits enforced with HTTP 402 `plan_limit_exceeded`. | M |
 | FR-RET-01 | Documents of completed/cancelled requests are hard-deleted after the firm's retention period (S3 object + row marked `deleted`), with audit entries. | M |

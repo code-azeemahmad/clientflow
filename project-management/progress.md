@@ -48,6 +48,12 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 ## Session log (newest first)
 
+### 2026-12-15 — Abuse caps, body limit and wider audit (owner decisions)
+- **Decisions (owner 2026-12-15, D-33):** took every recommendation still open from the T3.3, T3.4 and T3.6 security reviews.
+- **Done:** `BodySizeLimitMiddleware` (256 KB, `413 body_too_large`, Content-Length and chunked; buffers and replays the body because FastAPI turns read errors into 400); row caps in `plans.py` (clients 5,000 / demo 50, templates 200 / demo 20; archived included, counted under the firm lock); per-firm write rates `firm_write_limit` (clients 60/min, templates 60/min, items 120/min, fail-open); audit `item.not_applicable`, `item.note_changed`, `item.removed`, `client.email_changed` (not for a case-only change), `client.archived` (cancelled request ids). Docs: api.md §1/§5/§6, security.md §1/§2/§10, FR-AUD-01, D-33.
+- **Tests:** `test_hardening_api.py` (413 with length and chunked, normal bodies still pass, client cap normal/demo, demo template cap, write rate shared across a firm's sessions, item routes carry the item rate, the five audit events). `make check` green (1520 backend, 102 web).
+- **Next:** T3.7 Dashboard.
+
 ### 2026-12-15 — T3.6 Items API + review actions
 - **Done:** `POST /requests/{id}/items`, `PATCH`/`DELETE /requests/{id}/items/{item_id}` (S) in `requests/items.py`: add (appended, 50 max), review (accept / reject with a note / not applicable / back to missing), reorder (others shift; deferred unique), remove (refused for an accepted item, via `has_accepted_uploads`, or the last item). Every change locks the caller's membership → request → item, refuses a closed request and re-derives the request's status. Accept/reject audited. `service.load_request`/`to_detail`/`lock_member` made public; shared `check_doc_type(s)`; new `clean_note` (client-visible notes: no links, ≤ 1 blank line). `make openapi` regenerated the contract and RTK client.
 - **Decisions:** my defaults, in tasks.md (review moves, audit scope, 204 on delete).

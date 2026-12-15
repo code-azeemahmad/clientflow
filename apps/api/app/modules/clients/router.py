@@ -4,10 +4,11 @@ from http import HTTPStatus
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 
-from app.core.deps import current_staff
+from app.core.deps import current_staff, firm_write_limit, request_meta
 from app.core.errors import Problem
+from app.core.plans import CLIENT_WRITE_RATE
 from app.modules.auth.sessions import StaffContext
 from app.modules.clients import service
 from app.modules.clients.schemas import (
@@ -42,6 +43,8 @@ clients_router = APIRouter(
 )
 
 Staff = Annotated[StaffContext, Depends(current_staff)]
+# Writes also count against a per-firm rate (they write audit rows the app cannot delete).
+Writer = Annotated[StaffContext, Depends(firm_write_limit("clients.write", CLIENT_WRITE_RATE))]
 
 
 @clients_router.get("")
@@ -53,7 +56,7 @@ def list_clients(query: Annotated[ClientListQuery, Query()], staff: Staff) -> Cl
 
 
 @clients_router.post("", status_code=HTTPStatus.CREATED, responses=_CONFLICT)
-def create_client(body: ClientCreate, staff: Staff) -> ClientOut:
+def create_client(body: ClientCreate, staff: Writer) -> ClientOut:
     """Add a client; `409 client_email_taken` if a live client already uses the email."""
     return service.create_client(staff, body)
 
@@ -65,14 +68,21 @@ def get_client(client_id: UUID, staff: Staff) -> ClientWorkspace:
 
 
 @clients_router.patch("/{client_id}", responses=_NOT_FOUND | _CONFLICT)
-def update_client(client_id: UUID, body: ClientUpdate, staff: Staff) -> ClientOut:
-    """Change some fields; `null` clears phone, external ref and notes."""
-    return service.update_client(staff, client_id, body)
+def update_client(
+    client_id: UUID, body: ClientUpdate, request: Request, staff: Writer
+) -> ClientOut:
+    """Change some fields; `null` clears phone, external ref and notes. An email change is
+    audited."""
+    return service.update_client(staff, client_id, body, request_meta(request))
 
 
 @clients_router.post("/{client_id}/archive", responses=_NOT_FOUND | _CONFLICT)
-def archive_client(client_id: UUID, staff: Staff, body: ArchiveRequest | None = None) -> ClientOut:
-    """Archive; `409 client_has_open_requests` unless `cancel_open_requests` is true. The body
-    may be left out (nothing is cancelled)."""
+def archive_client(
+    client_id: UUID, request: Request, staff: Writer, body: ArchiveRequest | None = None
+) -> ClientOut:
+    """Archive (audited); `409 client_has_open_requests` unless `cancel_open_requests` is
+    true. The body may be left out (nothing is cancelled)."""
     cancel = body.cancel_open_requests if body else False
-    return service.archive_client(staff, client_id, cancel_open_requests=cancel)
+    return service.archive_client(
+        staff, client_id, cancel_open_requests=cancel, request_meta=request_meta(request)
+    )

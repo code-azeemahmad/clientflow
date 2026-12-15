@@ -11,7 +11,7 @@ from app.core.config import Settings, get_settings
 from app.core.csrf import csrf_protect
 from app.core.errors import PROBLEM_RESPONSES, register_error_handlers
 from app.core.logging import configure_logging
-from app.core.middleware import RequestContextMiddleware
+from app.core.middleware import BodySizeLimitMiddleware, RequestContextMiddleware
 from app.core.ops import ops_router
 from app.modules.auth.router import auth_router
 from app.modules.clients.router import clients_router
@@ -51,6 +51,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     register_error_handlers(app)
+    # Added first, so it runs inside the request-id middleware (a 413 still carries the id).
+    app.add_middleware(BodySizeLimitMiddleware, base_url=str(settings.app_base_url))
     app.add_middleware(RequestContextMiddleware, base_url=str(settings.app_base_url))
     app.include_router(ops_router, prefix=API_PREFIX)
     app.include_router(auth_router, prefix=API_PREFIX)

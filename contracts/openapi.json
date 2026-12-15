@@ -3582,7 +3582,7 @@
         ]
       },
       "patch": {
-        "description": "Change some fields; `null` clears phone, external ref and notes.",
+        "description": "Change some fields; `null` clears phone, external ref and notes. An email change is\naudited.",
         "operationId": "update_client",
         "parameters": [
           {
@@ -3686,7 +3686,7 @@
     },
     "/api/v1/clients/{client_id}/archive": {
       "post": {
-        "description": "Archive; `409 client_has_open_requests` unless `cancel_open_requests` is true. The body\nmay be left out (nothing is cancelled).",
+        "description": "Archive (audited); `409 client_has_open_requests` unless `cancel_open_requests` is\ntrue. The body may be left out (nothing is cancelled).",
         "operationId": "archive_client",
         "parameters": [
           {
@@ -5132,7 +5132,7 @@
     },
     "/api/v1/requests/{request_id}/items/{item_id}": {
       "delete": {
-        "description": "Remove an item; `409 item_has_accepted_uploads` or `last_item`.",
+        "description": "Remove an item (audited); `409 item_has_accepted_uploads` or `last_item`.",
         "operationId": "delete_item",
         "parameters": [
           {

@@ -6,8 +6,9 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 
-from app.core.deps import current_staff, request_meta
+from app.core.deps import current_staff, firm_write_limit, request_meta
 from app.core.errors import Problem
+from app.core.plans import ITEM_WRITE_RATE
 from app.modules.auth.sessions import StaffContext
 from app.modules.requests import items, service
 from app.modules.requests.schemas import (
@@ -45,6 +46,8 @@ requests_router = APIRouter(
 )
 
 Staff = Annotated[StaffContext, Depends(current_staff)]
+# Item writes also count against a per-firm rate (abuse cap, owner 2026-12-15).
+ItemWriter = Annotated[StaffContext, Depends(firm_write_limit("items.write", ITEM_WRITE_RATE))]
 
 
 @requests_router.get("")
@@ -85,14 +88,14 @@ def cancel_request(request_id: UUID, staff: Staff) -> RequestDetail:
 @requests_router.post(
     "/{request_id}/items", status_code=HTTPStatus.CREATED, responses=_NOT_FOUND | _CONFLICT
 )
-def add_item(request_id: UUID, body: TemplateItemIn, staff: Staff) -> RequestDetail:
+def add_item(request_id: UUID, body: TemplateItemIn, staff: ItemWriter) -> RequestDetail:
     """Append an item; `409 item_limit_reached` past 50, `request_closed` once closed."""
     return items.add_item(staff, request_id, body)
 
 
 @requests_router.patch("/{request_id}/items/{item_id}", responses=_NOT_FOUND | _CONFLICT)
 def update_item(
-    request_id: UUID, item_id: UUID, body: ItemUpdate, request: Request, staff: Staff
+    request_id: UUID, item_id: UUID, body: ItemUpdate, request: Request, staff: ItemWriter
 ) -> RequestDetail:
     """Review (accept / reject with a note / not applicable / missing) and/or move an item;
     the request's status follows. `409 invalid_item_transition` for a move the review rules
@@ -105,7 +108,7 @@ def update_item(
     status_code=HTTPStatus.NO_CONTENT,
     responses=_NOT_FOUND | _CONFLICT,
 )
-def delete_item(request_id: UUID, item_id: UUID, staff: Staff) -> Response:
-    """Remove an item; `409 item_has_accepted_uploads` or `last_item`."""
-    items.delete_item(staff, request_id, item_id)
+def delete_item(request_id: UUID, item_id: UUID, request: Request, staff: ItemWriter) -> Response:
+    """Remove an item (audited); `409 item_has_accepted_uploads` or `last_item`."""
+    items.delete_item(staff, request_id, item_id, request_meta(request))
     return Response(status_code=HTTPStatus.NO_CONTENT)

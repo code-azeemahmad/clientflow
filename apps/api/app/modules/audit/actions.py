@@ -35,6 +35,12 @@ class AuditAction(StrEnum):
     DOCUMENT_DOWNLOADED = "document.downloaded"
     ITEM_ACCEPTED = "item.accepted"
     ITEM_REJECTED = "item.rejected"
+    ITEM_NOT_APPLICABLE = "item.not_applicable"
+    ITEM_NOTE_CHANGED = "item.note_changed"
+    ITEM_REMOVED = "item.removed"
+    # clients (P3): where request emails and portal links go
+    CLIENT_EMAIL_CHANGED = "client.email_changed"
+    CLIENT_ARCHIVED = "client.archived"
     # billing, retention (P7)
     SUBSCRIPTION_CHANGED = "billing.subscription_changed"
     DOCUMENT_PURGED = "retention.document_purged"

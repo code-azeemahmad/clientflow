@@ -93,3 +93,67 @@ class RequestContextMiddleware:
                 aborted=not completed,  # crashed mid-stream or cancelled
                 duration_ms=round(duration * 1000, 1),
             )
+
+
+# The largest valid body (a 50-item template at every length cap) is about 66 KB in ASCII and
+# about 130 KB in accented text; files never pass through the API (presigned PUT straight to
+# storage). Nginx gets the same limit in T8.
+MAX_BODY_BYTES = 256 * 1024
+BODY_TOO_LARGE_DETAIL = f"The request body is larger than {MAX_BODY_BYTES // 1024} KB."
+
+
+class BodySizeLimitMiddleware:
+    """`413 body_too_large` for a body over `MAX_BODY_BYTES`, checked on `Content-Length` and
+    again by reading the body (chunked bodies have no length) before anything parses it.
+
+    The body is read here and replayed to the app: at most 64 KB, and FastAPI would turn an
+    error raised while it reads the body into a generic 400.
+    """
+
+    def __init__(self, app: ASGIApp, base_url: str, max_bytes: int = MAX_BODY_BYTES) -> None:
+        self.app = app
+        self.base_url = base_url
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        declared = Headers(scope=scope).get("content-length")
+        if declared is not None and not (
+            declared.isascii() and declared.isdigit() and int(declared) <= self.max_bytes
+        ):
+            await self._refuse(scope, receive, send)
+            return
+        chunks: list[bytes] = []
+        size = 0
+        while True:
+            message = await receive()
+            if message["type"] != "http.request":  # the client went away
+                return
+            chunk = message.get("body", b"")
+            size += len(chunk)
+            if size > self.max_bytes:
+                await self._refuse(scope, receive, send)
+                return
+            chunks.append(chunk)
+            if not message.get("more_body"):
+                break
+        body = b"".join(chunks)
+        replayed = False
+
+        async def replay() -> Message:
+            nonlocal replayed
+            if not replayed:
+                replayed = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return await receive()  # waits for the disconnect, as the server would
+
+        await self.app(scope, replay, send)
+
+    async def _refuse(self, scope: Scope, receive: Receive, send: Send) -> None:
+        response = problem_response(
+            self.base_url,
+            ProblemSpec(HTTPStatus.CONTENT_TOO_LARGE, "body_too_large", BODY_TOO_LARGE_DETAIL),
+        )
+        await response(scope, receive, send)

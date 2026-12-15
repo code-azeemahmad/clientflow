@@ -18,3 +18,8 @@ class OpenRequestsError(ConflictError):
 class ClientArchivedError(ConflictError):
     code = "client_archived"
     default_detail = "Archived clients cannot be changed."
+
+
+class ClientLimitError(ConflictError):
+    code = "client_limit_reached"
+    default_detail = "This practice has reached its limit of clients."

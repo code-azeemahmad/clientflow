@@ -103,3 +103,17 @@ def require_owner(staff: Annotated[StaffContext, Depends(current_staff)]) -> Sta
     if staff.role != "owner":
         raise ForbiddenError
     return staff
+
+
+def firm_write_limit(scope: str, rate: str) -> Callable[[StaffContext], StaffContext]:
+    """A dependency giving the signed-in staff member, after counting a write against `rate`
+    per firm (all of the firm's sessions share it). Fails open like the session limit."""
+    validate_scope(scope)
+    parsed = parse_rate(rate)
+
+    def dependency(staff: Annotated[StaffContext, Depends(current_staff)]) -> StaffContext:
+        enforce(scope, parsed, identity("firm", str(staff.firm_id)), fail_open=True)
+        return staff
+
+    dependency.__name__ = f"firm_write_limit_{scope.replace('.', '_')}"
+    return dependency

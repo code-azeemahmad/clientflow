@@ -160,7 +160,7 @@ def test_blank_help_text_and_description_become_null(staff: TestClient) -> None:
 def test_a_firm_cannot_exceed_the_template_cap(
     staff: TestClient, firm_id: UUID, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(service, "MAX_TEMPLATES_PER_FIRM", 2)
+    monkeypatch.setattr(service, "MAX_TEMPLATES", 2)
     make_template(firm_id)
     make_template(firm_id, is_archived=True)  # archived templates still count
 

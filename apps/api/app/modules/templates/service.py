@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import tenant_session
 from app.core.errors import ConflictError, FieldError, NotFoundError, ValidationFailedError
+from app.core.plans import DEMO_MAX_TEMPLATES, MAX_TEMPLATES
 from app.modules.firms.models import Firm
 from app.modules.templates.models import ChecklistTemplate, TemplateItem
 from app.modules.templates.schemas import (
@@ -31,9 +32,6 @@ from app.seed.catalog import DocType
 if TYPE_CHECKING:  # sessions -> firms.service -> templates.service: a runtime import is circular
     from app.modules.auth.sessions import StaffContext
 
-# Templates per firm, archived ones included (they stay as rows): keeps the unpaged list small
-# and bounds what one account can store.
-MAX_TEMPLATES_PER_FIRM = 200
 _UNIQUE_NAME = "uq_checklist_templates_firm_id_name"
 
 
@@ -49,7 +47,7 @@ class TemplateArchivedError(ConflictError):
 
 class TemplateLimitError(ConflictError):
     code = "template_limit_reached"
-    default_detail = f"A practice can have at most {MAX_TEMPLATES_PER_FIRM} templates."
+    default_detail = "This practice has reached its limit of templates."
 
 
 def list_doc_types() -> tuple[DocType, ...]:
@@ -140,11 +138,16 @@ def create_template(staff: StaffContext, data: TemplateIn) -> TemplateOut:
     """`409 template_name_taken` or `template_limit_reached`; unknown doc types are `422`."""
     check_doc_types(data.items)
     with tenant_session(staff.firm_id) as db:
-        # Serialises creates per firm so the cap holds (same lock as invitations take).
-        db.execute(select(Firm.id).where(Firm.id == staff.firm_id).with_for_update(key_share=True))
+        # Templates per firm, archived included (they stay as rows): keeps the unpaged list
+        # small and bounds what one account stores. The firm lock serialises creates so the
+        # cap holds (same lock as invitations take).
+        is_demo = db.execute(
+            select(Firm.is_demo).where(Firm.id == staff.firm_id).with_for_update(key_share=True)
+        ).scalar_one()
+        limit = DEMO_MAX_TEMPLATES if is_demo else MAX_TEMPLATES
         count = db.scalar(select(func.count()).where(ChecklistTemplate.firm_id == staff.firm_id))
-        if (count or 0) >= MAX_TEMPLATES_PER_FIRM:
-            raise TemplateLimitError
+        if (count or 0) >= limit:
+            raise TemplateLimitError(f"A practice can have at most {limit} templates.")
         template = ChecklistTemplate(
             firm_id=staff.firm_id,
             name=data.name,

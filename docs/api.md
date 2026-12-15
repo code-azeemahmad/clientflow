@@ -9,7 +9,7 @@ The **generated** OpenAPI document (`contracts/openapi.json`) is the machine con
 - `snake_case` fields. UUID ids. ISO 8601 UTC timestamps; dates `YYYY-MM-DD`.
 - Lists: cursor pagination `?limit=50&cursor=…` (max 100) → `{ "items": [...], "next_cursor": "…" | null }`.
 - Mutations require header `X-CSRF-Token` equal to cookie `cf_csrf` (set on login / portal session / first GET of `/auth/csrf`).
-- Request bodies ≤ 1 MB (Nginx + FastAPI). Files never go through the API.
+- Request bodies ≤ 256 KB (`BodySizeLimitMiddleware`, owner 2026-12-15; Nginx gets the same limit in T8) → `413 body_too_large`, checked on `Content-Length` and on chunked bodies. Files never go through the API (presigned PUT straight to storage).
 - Rate limits (Valkey sliding window): see §5. Over limit → `429` + `Retry-After`.
 - Idempotent creates accept optional `Idempotency-Key` header (V1; not required in MVP).
 - After changing any route or schema, run `make openapi`.
@@ -102,7 +102,7 @@ Every non-2xx response is `Content-Type: application/problem+json` with this sha
 | Method | Route | Auth | Purpose | Request → Response |
 |---|---|---|---|---|
 | GET | `/clients` | S | Search/list, by name then id; `no-store` | `?q=&archived=false&limit=50&cursor=` → page `{id, display_name, email, open_requests, email_status}`; `q` (≤ 100, one line) matches part of the name or email, wildcards literal; a bad `cursor` → `422` field `cursor` code `invalid_cursor`; unknown query parameters → `422` |
-| POST | `/clients` | S | Create (every `/clients` response is `no-store`) | `{display_name, email, secondary_names?, phone?, external_ref?, notes?}` → `201 {client}`; `409 client_email_taken` when a live client of this firm uses the email (any case) |
+| POST | `/clients` | S | Create (every `/clients` response is `no-store`); `409 client_limit_reached` past the firm's cap (§6) | `{display_name, email, secondary_names?, phone?, external_ref?, notes?}` → `201 {client}`; `409 client_email_taken` when a live client of this firm uses the email (any case) |
 | GET | `/clients/{id}` | S | Workspace; `no-store` | → `{client, requests:[{id, title, due_date, status, progress:{done,total}, overdue}]}`, newest first; `404` missing or another firm's |
 | PATCH | `/clients/{id}` | S | Edit | partial → `200 {client}`; `null` clears `phone`/`external_ref`/`notes` (blank notes are stored as `null`); `null` for `display_name`/`email`/`secondary_names` → `422 not_nullable`; `409 client_email_taken`; `409 client_archived` |
 | POST | `/clients/{id}/archive` | S | Archive (frees the email address; archiving again changes nothing) | optional `{cancel_open_requests: bool}` (default false) → `200 {client}`; open requests (draft, sent, in progress) → `409 client_has_open_requests` unless `cancel_open_requests`, which cancels them and stops their reminders; the client's recurring series stop |
@@ -116,7 +116,7 @@ Every non-2xx response is `Content-Type: application/problem+json` with this sha
 |---|---|---|---|---|
 | GET | `/doc-types` | S | Allowed doc types (catalogue order, same for every firm) | → `{items:[{code, label, country}]}`; `country` is `GB` for UK-only types, `null` for any |
 | GET | `/templates` | S | List by name | `?archived=false` → `{items:[{id, name, description, default_recurrence, item_count, is_archived, updated_at}]}` (not paged: at most 200 per firm); unknown query parameters → `422` |
-| POST | `/templates` | S | Create with items | `{name, description?, default_recurrence?, items:[{title, help_text?, expected_doc_type?, required?, allow_multiple?}]}` (1–50 items, kept in the order sent) → `201 {template}`; `expected_doc_type` (default `other`) must be a code from `/doc-types`, else `422` field `items.N.expected_doc_type` code `unknown_doc_type`; `409 template_name_taken` (names are unique per firm, archived templates included); `409 template_limit_reached` (200 per firm, archived included) |
+| POST | `/templates` | S | Create with items | `{name, description?, default_recurrence?, items:[{title, help_text?, expected_doc_type?, required?, allow_multiple?}]}` (1–50 items, kept in the order sent) → `201 {template}`; `expected_doc_type` (default `other`) must be a code from `/doc-types`, else `422` field `items.N.expected_doc_type` code `unknown_doc_type`; `409 template_name_taken` (names are unique per firm, archived templates included); `409 template_limit_reached` (200 per firm, 20 for demo firms, archived included) |
 | GET | `/templates/{id}` | S | Read | → `{id, name, description, default_recurrence, is_archived, created_at, updated_at, items:[{id, title, help_text, expected_doc_type, required, allow_multiple, position}]}` |
 | PUT | `/templates/{id}` | S | Replace, items included | same body as `POST` (fields left out take their defaults) → `200 {template}`; items are replaced in one transaction and get new ids; requests already made from the template keep their own copies; `409 template_name_taken`, `409 template_archived` |
 | DELETE | `/templates/{id}` | S | Archive (never deleted; archiving again changes nothing) | → `204` |
@@ -221,6 +221,9 @@ Responses and failures:
 | Authenticated API (default) | 300 / min per session |
 | `POST /requests/{id}/remind` | 1 / hour per request |
 | `POST /requests` | 500 created / 24 h per firm (demo: 50), counted in Postgres under the firm lock |
+| Client writes (`POST /clients`, `PATCH /clients/{id}`, `POST /clients/{id}/archive`) | 60 / min per firm (fail-open) |
+| Template writes (`POST`, `PUT`, `DELETE /templates…`) | 60 / min per firm, all its sessions together (fail-open) |
+| Item writes (`POST`, `PATCH`, `DELETE /requests/{id}/items…`) | 120 / min per firm (fail-open) |
 
 ## 6. Plans (in `app/core/plans.py`)
 
@@ -231,6 +234,8 @@ Responses and failures:
 | practice | 100 | 5 | 50 GB | £45/mo |
 | firm | 300 | unlimited | 150 GB | £99/mo |
 | demo | 10 | 1 | 100 MB | 24 h, 20 uploads, 10 AI checks |
+
+Row caps (abuse caps, not plan features; archived rows count): clients 5,000 per firm (demo 50) → `409 client_limit_reached`; templates 200 (demo 20) → `409 template_limit_reached`.
 
 "Active client" = client with ≥ 1 request in `sent`/`in_progress` in the current billing period. Until billing periods exist (P7) it is counted as of now. The limit is checked when a request is created (owner 2026-12-15) and again when one is sent (P4).
 

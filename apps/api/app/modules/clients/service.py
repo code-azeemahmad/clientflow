@@ -7,15 +7,24 @@ firm's client is `404`, the same as a missing one.
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import or_, select, tuple_
+from sqlalchemy import func, or_, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.db import tenant_session
 from app.core.errors import FieldError, NotFoundError, ValidationFailedError
 from app.core.pagination import decode_cursor, encode_cursor
+from app.core.plans import DEMO_MAX_CLIENTS, MAX_CLIENTS
+from app.core.request_context import RequestMeta
+from app.modules.audit.actions import AuditAction
+from app.modules.audit.service import Actor, Entity, record
 from app.modules.auth.sessions import StaffContext
-from app.modules.clients.errors import ClientArchivedError, ClientEmailTakenError, OpenRequestsError
+from app.modules.clients.errors import (
+    ClientArchivedError,
+    ClientEmailTakenError,
+    ClientLimitError,
+    OpenRequestsError,
+)
 from app.modules.clients.models import Client
 from app.modules.clients.schemas import (
     ClientCreate,
@@ -25,6 +34,7 @@ from app.modules.clients.schemas import (
     ClientUpdate,
     ClientWorkspace,
 )
+from app.modules.firms.models import Firm
 from app.modules.firms.service import firm_today
 from app.modules.requests import service as requests_service
 
@@ -108,11 +118,25 @@ def _save(db: Session, client: Client) -> None:
 
 
 def create_client(staff: StaffContext, data: ClientCreate) -> ClientOut:
+    """`409 client_email_taken` or `client_limit_reached`."""
     with tenant_session(staff.firm_id) as db:
+        _check_client_cap(db, staff.firm_id)
         client = Client(firm_id=staff.firm_id, **data.model_dump())
         _save(db, client)
         db.refresh(client)
         return ClientOut.model_validate(client)
+
+
+def _check_client_cap(db: Session, firm_id: UUID) -> None:
+    """Clients per firm, archived included (abuse cap, owner 2026-12-15). The firm lock
+    serialises creates so the cap holds."""
+    is_demo = db.execute(
+        select(Firm.is_demo).where(Firm.id == firm_id).with_for_update(key_share=True)
+    ).scalar_one()
+    limit = DEMO_MAX_CLIENTS if is_demo else MAX_CLIENTS
+    count = db.execute(select(func.count()).where(Client.firm_id == firm_id)).scalar_one()
+    if count >= limit:
+        raise ClientLimitError(f"A practice can have at most {limit} clients.")
 
 
 def _get(db: Session, firm_id: UUID, client_id: UUID, *, lock: bool = False) -> Client:
@@ -134,21 +158,39 @@ def get_workspace(staff: StaffContext, client_id: UUID) -> ClientWorkspace:
         )
 
 
-def update_client(staff: StaffContext, client_id: UUID, changes: ClientUpdate) -> ClientOut:
+def update_client(
+    staff: StaffContext, client_id: UUID, changes: ClientUpdate, request_meta: RequestMeta
+) -> ClientOut:
+    """A changed email is audited: it decides where request emails and portal links go."""
     values = changes.model_dump(exclude_unset=True)  # null only reaches nullable fields
     with tenant_session(staff.firm_id) as db:
         client = _get(db, staff.firm_id, client_id, lock=True)
         if client.archived_at is not None:
             raise ClientArchivedError
+        old_email = client.email
         for name, value in values.items():
             setattr(client, name, value)
         _save(db, client)
+        if client.email.casefold() != old_email.casefold():
+            record(
+                db,
+                staff.firm_id,
+                Actor.user(staff.user_id),
+                AuditAction.CLIENT_EMAIL_CHANGED,
+                Entity("client", client.id),
+                metadata={"from": old_email, "to": client.email},
+                request_meta=request_meta,
+            )
         db.refresh(client)
         return ClientOut.model_validate(client)
 
 
 def archive_client(
-    staff: StaffContext, client_id: UUID, *, cancel_open_requests: bool
+    staff: StaffContext,
+    client_id: UUID,
+    *,
+    cancel_open_requests: bool,
+    request_meta: RequestMeta,
 ) -> ClientOut:
     """Archive a client (frees their email address). Open requests block it unless cancelled
     here (owner 2026-12-15); recurring series stop. Archiving an archived client changes
@@ -163,5 +205,14 @@ def archive_client(
             requests_service.stop_series(db, staff.firm_id, client_id)
             client.archived_at = datetime.now(UTC)
             db.flush()
+            record(
+                db,
+                staff.firm_id,
+                Actor.user(staff.user_id),
+                AuditAction.CLIENT_ARCHIVED,
+                Entity("client", client.id),
+                metadata={"cancelled_request_ids": [str(i) for i in open_ids]},
+                request_meta=request_meta,
+            )
             db.refresh(client)
         return ClientOut.model_validate(client)

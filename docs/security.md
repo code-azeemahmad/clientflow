@@ -12,7 +12,7 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
 | Uploads | Malware, oversized/disguised files | ClamAV, magic bytes, size verification, download only when `clean` |
 | AI pipeline | Prompt injection inside documents | Document treated as untrusted data; output schema-validated enum; AI cannot accept items or call tools |
 | Webhooks | Forged billing events | Signature verification, idempotency table, reconcile |
-| Demo mode | Abuse (storage, AI quota, spam) | Per-IP/global caps, 5 MB files, no outbound email, 24 h expiry |
+| Demo mode | Abuse (storage, AI quota, spam) | Per-IP/global caps, 5 MB files, no outbound email, 24 h expiry; row caps (50 clients, 20 templates, 50 requests a day) and per-firm write rates |
 | Secrets | Leak via git/logs | gitleaks, `.env` ignored, structured logs with scrubbing |
 
 ## 2. Authentication
@@ -67,6 +67,8 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
   - URL query strings, DSN passwords and `token=`-style values inside strings are redacted;
   - emails are kept, so the owner sees who was invited or removed;
   - the JSON is capped at 4 KB.
+
+  Besides the P2 auth and member events, these are audited (owner 2026-12-15): item accepted, rejected, not applicable, note changed and removed (ids and statuses only, never the note); client email changed (old and new address) and client archived (the request ids it cancelled). Each can close a request or redirect where a client's emails and links go.
 
   IP and user agent come from `deps.request_meta`. The user agent is stripped of control characters and cut to 512.
 - `clientflow_app` cannot UPDATE/DELETE `audit_events` or draw ids from its sequence. The app cannot DELETE `firms` either (D-28), because a firm delete cascades its audit rows (FK cascades run as the table owner); firms are soft-deleted and hard deletes need the P7 maintenance path. Limit: an INSERT may still supply explicit ids (`OVERRIDING SYSTEM VALUE`), so ids are not tamper-evident.
@@ -153,8 +155,9 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
   - Behind Nginx this is the real client IP only if uvicorn trusts the Nginx container. `--proxy-headers` alone trusts only 127.0.0.1, so prod also needs `--forwarded-allow-ips` set to the Nginx address only (never `*`) (T8). Nginx sets `X-Forwarded-For` from `$remote_addr`, which `real_ip_header CF-Connecting-IP` with `set_real_ip_from` limited to Cloudflare ranges has already resolved.
   - Without this, every client shares one bucket.
   - Identities are HMAC'd (key derived from `SECRET_KEY`) before reaching Valkey.
-  - Limits fail closed (503), except the default per-session limit.
+  - Limits fail closed (503), except the default per-session limit and the per-firm write rates (clients, templates, items: D-33), which fail open; the row caps in Postgres still hold while Valkey is down.
   - T8: Valkey `maxmemory-policy noeviction`, because eviction would silently drop `rl:` keys and Celery data.
+- Request bodies are capped at 256 KB in the app (`app/core/middleware.py::BodySizeLimitMiddleware`, `413`); T8 sets Nginx `client_max_body_size 256k` for `/api/` too, so oversized bodies stop at the edge.
 - T8, before the first deploy: Valkey needs a password or ACL and must be off the `web`/`nginx` network. Its queue holds live email-link tokens, and anyone who can publish to it can send mail from our domain.
 - JSON cache (`app/core/cache.py`):
   - It fails open.
