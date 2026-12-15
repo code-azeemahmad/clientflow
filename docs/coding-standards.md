@@ -58,7 +58,7 @@ Enforced by tools wherever possible (`make lint`, `make typecheck`, pre-commit, 
 ## 6. Git
 
 - Trunk-based: `main` always deployable; branches `feat/T4.2-presign-upload`, `fix/…`, `chore/…`; live < 3 days.
-- Conventional Commits: `feat(uploads): presigned PUT to R2 (T4.2)`. Types: feat, fix, refactor, test, docs, chore, ci, perf, security.
+- Conventional Commits, with no phase or task IDs in the subject or body: `feat(uploads): presigned PUT to R2`. Types: feat, fix, refactor, test, docs, chore, ci, perf, security.
 - PR template: what/why, task ID, screenshots for UI, checklist (tests, docs, openapi, migration reviewed).
 - Squash merge; tags `v0.x.y` at phase completions (changelog entry required).
 

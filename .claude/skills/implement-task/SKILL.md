@@ -15,4 +15,4 @@ Implement task **$ARGUMENTS** for ClientFlow.
 6. **Review.** Delegate to the `code-reviewer` subagent. If the task touches auth, sessions, tokens, tenancy/RLS, uploads, webhooks, AI prompts or infra, also delegate to `security-reviewer`; for migrations, `database-specialist`. Fix every *Must fix* / *Critical* / *High*.
 7. **Sync docs.** API changed → `make openapi` + `docs/api.md`. Schema → `docs/database.md`. Behaviour/architecture → relevant doc. New dependency (approved) → `docs/tech-stack.md` + `docs/decisions.md`.
 8. **Track.** In `tasks.md` set `done` + date. Add a session entry to `progress.md` (done, decisions, tests, next task) and update "Current state". Add a `changelog.md` line if user-visible.
-9. **Finish** with: summary of changes, test results, follow-ups, and a Conventional Commit message including the task ID. Do not commit unless I ask.
+9. **Finish** with: summary of changes, test results, follow-ups, and a Conventional Commit message without phase or task IDs. Do not commit unless I ask.

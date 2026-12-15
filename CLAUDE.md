@@ -43,7 +43,7 @@ ClientFlow is a multi-tenant SaaS where accounting practices send clients a docu
 4. Run `make check` (lint + typecheck + backend + frontend tests). Fix until green. Run `make e2e` when the task says so.
 5. If the API changed: `make openapi` and update `docs/api.md`. If the schema changed: update `docs/database.md`. If behaviour or architecture changed: update the relevant doc.
 6. Update `project-management/tasks.md` (done + date), add a session entry to `progress.md`, and add to `changelog.md` if user-visible.
-7. Suggest a Conventional Commit message: `feat(uploads): presigned PUT to R2 (T4.5)`.
+7. Suggest a Conventional Commit message without phase or task IDs: `feat(uploads): presigned PUT to R2`.
 
 Useful skills: `/implement-task <ID>`, `/add-endpoint`, `/db-migration`, `/run-checks`, `/phase-review <P#>`. Subagents: `code-reviewer`, `security-reviewer` (required for auth/tenancy/upload/token changes), `test-writer`, `database-specialist`.
 
