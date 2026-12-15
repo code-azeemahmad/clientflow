@@ -126,6 +126,29 @@ describe("MfaFlow", () => {
     document.cookie = "cf_csrf=present; path=/";
   });
 
+  it.each([
+    [problem(503, "unavailable"), false],
+    [problem(401, "unauthenticated"), true],
+    [{ status: 204 }, true],
+  ])("signs out (logout answers %j: leaves = %s)", async (response, leaves) => {
+    stubApi({ "POST /api/v1/auth/logout": response });
+    const user = userEvent.setup();
+    renderWithStore(<MfaFlow step="verify" next="/dashboard" />);
+
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+
+    if (leaves) {
+      await waitFor(() =>
+        expect(router.replace).toHaveBeenCalledWith("/login?notice=signed_out"),
+      );
+    } else {
+      expect(
+        await screen.findByText(/could not sign you out/),
+      ).toBeInTheDocument();
+      expect(router.replace).not.toHaveBeenCalled();
+    }
+  });
+
   it("enrols, shows the recovery codes once, then continues", async () => {
     const codes = Array.from({ length: 10 }, (_, index) => `code-${index}`);
     stubApi({
@@ -248,14 +271,20 @@ describe("StaffGate", () => {
       problem(401, "unauthenticated"),
       "/login?notice=expired&next=%2Fsettings%3Ftab%3Dmembers",
     ],
-  ])("redirects %j without showing the page", async (response, target) => {
-    window.history.replaceState(null, "", "/settings?tab=members");
-    stubApi({ "GET /api/v1/auth/me": response });
-    renderWithStore(<StaffGate>secret page</StaffGate>);
+  ])(
+    "redirects %j with a full page load (dropping cached data), without showing the page",
+    async (response, target) => {
+      window.history.replaceState(null, "", "/settings?tab=members");
+      const replace = vi.fn();
+      vi.stubGlobal("location", { ...window.location, replace });
+      stubApi({ "GET /api/v1/auth/me": response });
+      renderWithStore(<StaffGate>secret page</StaffGate>);
 
-    await waitFor(() => expect(router.replace).toHaveBeenCalledWith(target));
-    expect(screen.queryByText("secret page")).not.toBeInTheDocument();
-  });
+      await waitFor(() => expect(replace).toHaveBeenCalledWith(target));
+      expect(router.replace).not.toHaveBeenCalled();
+      expect(screen.queryByText("secret page")).not.toBeInTheDocument();
+    },
+  );
 
   it("offers a retry when the API is down", async () => {
     stubApi({

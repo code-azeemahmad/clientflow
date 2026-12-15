@@ -1,12 +1,11 @@
 import { StaffGate } from "@/components/staff/StaffGate";
+import { StaffShell } from "@/components/staff/StaffShell";
 
-/** Staff pages. The shell (sidebar, top bar, user menu) arrives with the settings pages. */
+/** Staff pages: signed in (StaffGate), inside the shell. */
 export default function StaffLayout({ children }: LayoutProps<"/">) {
   return (
     <StaffGate>
-      <main className="mx-auto w-full max-w-[1280px] flex-1 p-6">
-        {children}
-      </main>
+      <StaffShell>{children}</StaffShell>
     </StaffGate>
   );
 }

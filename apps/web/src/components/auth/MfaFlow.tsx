@@ -74,11 +74,19 @@ export function MfaFlow({ step, next }: { step: MfaStep; next: string }) {
   }
 
   async function signOut() {
+    setNotice(undefined);
     try {
       await logout().unwrap();
-    } finally {
-      router.replace("/login?notice=signed_out");
+    } catch (error) {
+      // 401: the session had already ended. Anything else may have left it alive.
+      if (statusOf(error) !== 401) {
+        setNotice(
+          "We could not sign you out. Check your connection and try again.",
+        );
+        return;
+      }
     }
+    router.replace("/login?notice=signed_out");
   }
 
   if (recoveryCodes)

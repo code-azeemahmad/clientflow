@@ -45,7 +45,7 @@ Coverage target: ≥ 80 % lines on `app/modules/*/service.py` and `app/core/`; d
 
 ## 4. E2E scenarios (Playwright)
 
-1. **staff-onboarding:** signup → open Mailpit → verify → login → MFA enrol (TOTP generated in test with the secret) → dashboard.
+1. **staff-onboarding:** signup → open Mailpit → verify → login → MFA enrol (TOTP generated in test with the secret) → recovery codes → dashboard → settings → invite a colleague → the colleague accepts in a second browser context and signs in → the owner sees the member → sign out. Email links must point at the E2E base URL (`APP_BASE_URL`).
 2. **request-loop:** create client → request from *UK MTD quarterly* → send → read portal link from Mailpit → portal upload PDF → "Looks good" → staff accepts all → request complete → report CSV downloads.
 3. **reject-loop:** staff rejects with note → client email in Mailpit → client re-uploads → accepted.
 4. **mismatch-warning:** fake LLM returns wrong_type for filename `*-wrongtype.pdf` → portal warning visible.
@@ -72,7 +72,9 @@ Coverage target: ≥ 80 % lines on `app/modules/*/service.py` and `app/core/`; d
 ```bash
 make test            # backend unit + integration + security
 make test-web        # vitest
-make e2e             # compose up (test profile) + playwright
+make e2e             # playwright against the running local stack (make dev first)
 make check           # lint + typecheck + test + test-web (run before every PR)
 uv run python -m evals.run_eval --provider gemini   # manual AI eval
 ```
+
+Local E2E needs `FIELD_ENCRYPTION_KEY` in `apps/api/.env` (`make dev-key`) and the browser's system libraries (`pnpm exec playwright install --with-deps chromium`, which needs sudo). Without sudo, run the tests in the `mcr.microsoft.com/playwright` image with `--network host`. The signup and sign-in rate limits allow a few dozen runs an hour against one stack.

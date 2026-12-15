@@ -4,8 +4,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 ## Current state
 
-- **Phase:** P2 — Auth & firm (T2.1–T2.5 done; P0 only has the manual T0.7 left)
-- **Current task:** T2.7 Web auth pages, route guard, staff shell, settings
+- **Phase:** P2 — Auth & firm (T2.1–T2.7 done; P0 only has the manual T0.7 left)
+- **Current task:** P2 phase review (`/phase-review P2`)
 - **Next task:** T3.1 Migration (clients, templates, requests, items, notifications) (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
 - **Blockers:** none
 - **Live URL:** not deployed yet
@@ -47,6 +47,15 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-15 — T2.7 part 2: staff shell, settings, onboarding E2E
+- **Done:** staff shell (`components/staff`: skip link, sidebar, header with the firm name, user menu, demo banner) around `StaffGate`; `/settings` with Practice (owners edit, staff read-only, only changed fields sent) and Members tabs (inline-confirmed remove/leave, owner-only invitations with per-row cancel). The tab lives in `?tab=` (read with `useSearchParams`). Generic `ui/Tabs` (WAI-ARIA keyboard). `make dev-key` prints a Fernet key for `apps/api/.env` (owner decision: per-developer `.env`, no key in the repo). Playwright `staff-onboarding` covers signup through invite-accept and sign-out (docs/testing.md §4).
+- **Decisions (owner 2026-12-15):** per-developer `FIELD_ENCRYPTION_KEY` via `make dev-key`; the E2E fails early with a message naming it.
+- **Reviews:** security-reviewer M1 (cached firm data could survive a 401 into the next user's sign-in on the same tab): StaffGate now redirects with a full page load. M2 (sign-out claimed success when it failed): it redirects only on success or 401, otherwise shows an error. Seat-changing mutations refresh `/auth/me` through `api.enhanceEndpoints` in `store/index.ts`. code-reviewer: tab state follows the URL, inline confirm manages focus (starts on Keep, returns to the trigger), per-row cancel loading, `aria-controls` only on the selected tab, and the user-menu Settings entry is a link. New tests for these (99 web tests).
+- **Security re-review of the fixes:** M1 and M2 confirmed fixed, nothing new at Medium or above. Both Lows fixed: the MFA page's sign-out now also reports a failed logout, and sign-in (login, MFA verify, recovery code) invalidates `firm` as well as `auth`, so a new sign-in never reuses another user's cached firm data (102 web tests).
+- **Found by the E2E:** the generated `logout` invalidates `auth`, so `/auth/me` refetched, got a 401, and the gate's "session expired" redirect overrode "signed out". `logout` no longer invalidates (the page reloads anyway). Leaving the practice skips the refresh for the same reason. Also: signup takes about 5 s on the dev stack, so `expect` waits 15 s.
+- **Verified:** `make check` (967 backend, 99 web), `pnpm build`, and both E2E tests green (rerun after the re-review fixes) against a throwaway compose stack plus host `next dev`. Chromium could not start on this WSL host without `install-deps` (sudo), so it ran in the `mcr.microsoft.com/playwright` image with the host's 1.66 browsers mounted.
+- **Next:** `/phase-review P2`, then T3.1.
 
 ### 2026-12-15 — T2.7 part 1: auth pages and route guard
 - **Done:** UI primitives (`components/ui`: Button, TextField, SelectField, Alert), `StoreProvider`, `src/proxy.ts` (cookie-only guard on staff routes, `?next=` checked by `lib/safeNext.ts`), `(auth)` pages (login, signup, verify-email, mfa with QR + recovery codes shown once, reset with and without token, invite), minimal `(staff)` layout with `StaffGate` (`/auth/me`) and a placeholder dashboard. react-hook-form, zod 4 and lucide-react installed (already approved in tech-stack.md); zod is wired in with a local resolver instead of `@hookform/resolvers`. Token pages get `no-referrer` + `no-store` and drop the token with `history.replaceState`. Dev `/api/*` forwarding via Next rewrites (`API_INTERNAL_URL`).
