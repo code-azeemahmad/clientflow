@@ -7,7 +7,16 @@ codes are stored as SHA-256 hashes, the TOTP secret Fernet-encrypted; never raw.
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, LargeBinary, false, func, text
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    LargeBinary,
+    false,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import CITEXT, INET
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -75,6 +84,20 @@ class AuthToken(Base):
             name="invite_fields",
         ),
         CheckConstraint("purpose = 'invite' OR user_id IS NOT NULL", name="user_fields"),
+        CheckConstraint("purpose = 'invite' OR invited_by IS NULL", name="invited_by_invite_only"),
+        # Pending invites of a firm: listing (in order), seats, replacing and cancelling.
+        Index(
+            "ix_auth_tokens_firm_id_created_at",
+            "firm_id",
+            "created_at",
+            postgresql_where=text("purpose = 'invite' AND used_at IS NULL"),
+        ),
+        # The FK's ON DELETE SET NULL, and cancelling a removed member's invites.
+        Index(
+            "ix_auth_tokens_invited_by",
+            "invited_by",
+            postgresql_where=text("invited_by IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, server_default=func.gen_random_uuid())
@@ -83,6 +106,8 @@ class AuthToken(Base):
     firm_id: Mapped[UUID | None] = mapped_column(ForeignKey("firms.id", ondelete="CASCADE"))
     email: Mapped[str | None] = mapped_column(CITEXT)
     role: Mapped[str | None]
+    # Who sent an invite: listed to owners, and a removed member's invites are cancelled.
+    invited_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     token_hash: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
     expires_at: Mapped[datetime]
     used_at: Mapped[datetime | None]

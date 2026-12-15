@@ -55,11 +55,15 @@ auth_tokens(                                            -- verify_email | reset_
   id uuid PK, purpose text NOT NULL CHECK (purpose IN ('verify_email','reset_password','invite')),
   user_id uuid → users ON DELETE CASCADE, firm_id uuid → firms ON DELETE CASCADE,
   email citext, role text CHECK (role IN ('owner','staff')),
+  invited_by uuid → users ON DELETE SET NULL,           -- invite sender; NULL if unknown or deleted
   token_hash bytea NOT NULL UNIQUE, expires_at timestamptz NOT NULL, used_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   CHECK (octet_length(token_hash) = 32),
   CHECK (purpose <> 'invite' OR (firm_id IS NOT NULL AND email IS NOT NULL AND role IS NOT NULL)),
-  CHECK (purpose = 'invite' OR user_id IS NOT NULL))
+  CHECK (purpose = 'invite' OR user_id IS NOT NULL),
+  CHECK (purpose = 'invite' OR invited_by IS NULL))
+  INDEX ix_auth_tokens_invited_by (invited_by) WHERE invited_by IS NOT NULL,
+  INDEX ix_auth_tokens_firm_id_created_at (firm_id, created_at) WHERE purpose = 'invite' AND used_at IS NULL
 
 mfa_recovery_codes(
   id uuid PK, user_id uuid NOT NULL → users ON DELETE CASCADE,
@@ -291,7 +295,7 @@ CREATE POLICY tenant_isolation ON <t>
 
 `app.current_firm` is set by a session event in `app.core.db` at the start of every transaction: the firm for `tenant_session(firm_id)`, `''` for `system_session()` (for calling the functions below, and for the global tables without RLS: sign-up and login read `users`, and email links read `auth_tokens` by token hash, before any tenant is known). It is `set_config(..., true)`: transaction-local, gone at COMMIT/ROLLBACK, and it overrides any session-level value left on a pooled connection. Inside the block the transaction belongs to the context manager: after a stray `db.commit()` every statement raises. Limit of GUC-keyed RLS: SQL injected as `clientflow_app` could call `set_config` itself, so injection is still prevented at the source (bound parameters only).
 
-Lock order: a flow that changes a user's auth state locks the `users` row first and only then touches `sessions` (login, MFA; password reset and member removal must do the same).
+Lock order: a flow that changes a user's auth state locks the `users` row first and only then touches `sessions` (login, MFA; password reset and member removal must do the same). Member removal locks the user row `FOR NO KEY UPDATE`, not `FOR UPDATE`: an invite holds the sender's membership `FOR SHARE` and its `auth_tokens.invited_by` FK takes `KEY SHARE` on the sender's user row, so `FOR UPDATE` there deadlocks with an owner being removed while inviting (regression test in `test_firm_api.py`). Removal then takes memberships → sessions → `auth_tokens` (cancelling the removed member's invites) and no firm row; invite, cancel and accept take firms → memberships → `auth_tokens`.
 
 Pre-tenant functions (`SECURITY DEFINER`, owner **`clientflow_definer`** (D-27), created with `alembic/helpers/functions.py` (`DefinerFunction`, `grant_definer_select` for the tables each reads, `create_definer_function`), `SET search_path = pg_catalog, public, pg_temp` (pg_temp last so temp tables can't shadow real ones), `EXECUTE` granted to `clientflow_app` only, **return ids only**; arguments are plain IN parameters without defaults, because the helpers reuse the argument list in GRANT/DROP). The definer can SELECT only the tables its functions read (after T1.4: `sessions`, `memberships`, `firms`). The migration grants the definer CREATE on `public` just for the `CREATE FUNCTION` (under `SET LOCAL ROLE clientflow_definer`) and revokes it in the same transaction, so code running as the definer can never create objects:
 

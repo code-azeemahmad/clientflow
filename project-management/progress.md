@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P2 — Auth & firm (T2.1–T2.5 done; P0 only has the manual T0.7 left)
-- **Current task:** T2.6 (PR 1 reset and PR 2 firm/members/invites done; PR 3 list/cancel invites next)
-- **Next task:** T2.6 Password reset, invites, members, firm settings (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
+- **Current task:** T2.7 Web auth pages, route guard, staff shell, settings
+- **Next task:** T3.1 Migration (clients, templates, requests, items, notifications) (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -47,6 +47,12 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-15 — T2.6 part 3: list and cancel invites
+- **Done:** migration `20261215_0351` adds `auth_tokens.invited_by` (FK users `ON DELETE SET NULL`, CHECK invite-only, partial index) and a partial index of pending invites by firm; `GET /firm/invites`, `DELETE /firm/invites/{id}` (owner only, audit `member.invite_cancelled`); `invite` records the sender; removing a member cancels the invites they sent (count in the `member.removed` audit). T2.6 done.
+- **Decisions:** removal locks the user row `FOR NO KEY UPDATE`: with the new FK, `FOR UPDATE` deadlocked with an owner being removed while inviting (reproduced by a 10-round two-connection test, which fails with `DeadlockDetected` under the old lock). Invites sent before this release have no sender and are not cancelled by removal (documented gap, expires within 7 days).
+- **Reviews:** database-specialist: Must fix (deadlock) fixed; firm index and partial `invited_by` index added. security-reviewer: no Critical/High; L1 (owner recheck on list) and L2 (audit entity is the invite) fixed, missing tests added. code-reviewer: docs finding was stale; one `now`, extra tests added.
+- **Next:** T2.7 web auth + shell.
 
 ### 2026-12-15 — T2.6 part 2: firm settings, members, invites
 - **Done:** `GET/PATCH /firm`, `GET /firm/members`, `POST /firm/invites`, `DELETE /firm/members/{id}` (`modules/firms/{router,schemas,firm_settings,members}.py`) and `POST /auth/invites/accept`; `plans.STAFF_USER_LIMITS`; `sessions.revoke_for_user_in_firm`; `firms.service.confirm_owner`; `core.validation.looks_like_link`; authz matrix `O` level.

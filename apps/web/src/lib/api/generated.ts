@@ -112,12 +112,25 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["firm"],
       }),
+      listInvites: build.query<ListInvitesApiResponse, ListInvitesApiArg>({
+        query: () => ({ url: `/api/v1/firm/invites` }),
+        providesTags: ["firm"],
+      }),
       inviteMember: build.mutation<InviteMemberApiResponse, InviteMemberApiArg>(
         {
           query: (queryArg) => ({
             url: `/api/v1/firm/invites`,
             method: "POST",
             body: queryArg.inviteRequest,
+          }),
+          invalidatesTags: ["firm"],
+        },
+      ),
+      cancelInvite: build.mutation<CancelInviteApiResponse, CancelInviteApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/api/v1/firm/invites/${queryArg.inviteId}`,
+            method: "DELETE",
           }),
           invalidatesTags: ["firm"],
         },
@@ -194,10 +207,17 @@ export type UpdateFirmSettingsApiResponse =
 export type UpdateFirmSettingsApiArg = {
   firmSettingsUpdate: FirmSettingsUpdate;
 };
+export type ListInvitesApiResponse =
+  /** status 200 Successful Response */ InviteList;
+export type ListInvitesApiArg = void;
 export type InviteMemberApiResponse =
   /** status 201 Successful Response */ InviteResponse;
 export type InviteMemberApiArg = {
   inviteRequest: InviteRequest;
+};
+export type CancelInviteApiResponse = unknown;
+export type CancelInviteApiArg = {
+  inviteId: string;
 };
 export type ListMembersApiResponse =
   /** status 200 Successful Response */ MemberList;
@@ -330,6 +350,17 @@ export type FirmSettingsUpdate = {
   retention_months?: number | null;
   timezone?: string | null;
 };
+export type Invite = {
+  created_at: string;
+  email: string;
+  expires_at: string;
+  id: string;
+  invited_by_name: string | null;
+  role: "owner" | "staff";
+};
+export type InviteList = {
+  items: Invite[];
+};
 export type InviteResponse = {
   email: string;
   expires_at: string;
@@ -369,7 +400,10 @@ export const {
   useGetFirmSettingsQuery,
   useLazyGetFirmSettingsQuery,
   useUpdateFirmSettingsMutation,
+  useListInvitesQuery,
+  useLazyListInvitesQuery,
   useInviteMemberMutation,
+  useCancelInviteMutation,
   useListMembersQuery,
   useLazyListMembersQuery,
   useRemoveMemberMutation,

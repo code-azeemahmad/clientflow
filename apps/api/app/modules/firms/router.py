@@ -13,6 +13,7 @@ from app.modules.firms import firm_settings, members
 from app.modules.firms.schemas import (
     FirmSettings,
     FirmSettingsUpdate,
+    InviteList,
     InviteRequest,
     InviteResponse,
     MemberList,
@@ -23,7 +24,7 @@ _ERRORS: dict[int | str, dict[str, Any]] = {
     HTTPStatus.FORBIDDEN.value: {"model": Problem, "description": "Not allowed or CSRF failed"},
 }
 _OWNER_ERRORS: dict[int | str, dict[str, Any]] = {
-    HTTPStatus.NOT_FOUND.value: {"model": Problem, "description": "No such member"},
+    HTTPStatus.NOT_FOUND.value: {"model": Problem, "description": "No such member or invitation"},
     HTTPStatus.CONFLICT.value: {"model": Problem, "description": "Conflicts with current state"},
     HTTPStatus.PAYMENT_REQUIRED.value: {"model": Problem, "description": "No free seats"},
     HTTPStatus.TOO_MANY_REQUESTS.value: {"model": Problem, "description": "Rate limited"},
@@ -63,6 +64,24 @@ def list_members(response: Response, staff: Staff) -> MemberList:
 def invite_member(body: InviteRequest, request: Request, owner: Owner) -> InviteResponse:
     """Email an invitation (owner only); pending invitations take a seat."""
     return members.invite(owner, body, request_meta(request))
+
+
+@firm_router.get("/invites")
+def list_invites(response: Response, owner: Owner) -> InviteList:
+    """Pending invitations, oldest first (owner only)."""
+    response.headers["Cache-Control"] = "no-store"  # email addresses
+    return members.list_invites(owner)
+
+
+@firm_router.delete(
+    "/invites/{invite_id}",
+    status_code=HTTPStatus.NO_CONTENT,
+    response_class=Response,
+    responses=_OWNER_ERRORS,
+)
+def cancel_invite(invite_id: UUID, request: Request, owner: Owner) -> None:
+    """Cancel a pending invitation and free its seat (owner only)."""
+    members.cancel_invite(owner, invite_id, request_meta(request))
 
 
 @firm_router.delete(

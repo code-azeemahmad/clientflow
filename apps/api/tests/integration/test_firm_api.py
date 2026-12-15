@@ -242,7 +242,9 @@ def test_removing_a_member_ends_their_sessions_in_this_firm_only(
     assert revoked == {here: True, there: False}
     remaining = [item["user_id"] for item in owner.get(MEMBERS).json()["items"]]
     assert str(staff_id) not in remaining
-    assert _audit(firm_id, "member.removed") == [{"email": INVITED, "role": "staff"}]
+    assert _audit(firm_id, "member.removed") == [
+        {"email": INVITED, "role": "staff", "invites_cancelled": 0}
+    ]
 
 
 def test_the_last_owner_cannot_be_removed(owner: TestClient, firm_id: UUID, owner_id: UUID) -> None:
@@ -283,7 +285,7 @@ def test_removing_someone_outside_the_firm_is_not_found(owner: TestClient, whose
 
 
 def test_an_invite_stores_a_hashed_7_day_link_and_emails_it(
-    owner: TestClient, firm_id: UUID, queued: list[tuple[Any, ...]]
+    owner: TestClient, firm_id: UUID, owner_id: UUID, queued: list[tuple[Any, ...]]
 ) -> None:
     response = _invite(owner, role="owner")
 
@@ -295,11 +297,12 @@ def test_an_invite_stores_a_hashed_7_day_link_and_emails_it(
     with system_session() as db:
         [stored] = db.execute(select(AuthToken).where(AuthToken.purpose == "invite")).scalars()
     assert stored.token_hash == hash_token(_link_token(queued))
-    assert (stored.firm_id, stored.email, stored.role, stored.user_id) == (
+    assert (stored.firm_id, stored.email, stored.role, stored.user_id, stored.invited_by) == (
         firm_id,
         INVITED,
         "owner",
         None,
+        owner_id,
     )
     assert timedelta(days=6, hours=23) < stored.expires_at - datetime.now(UTC) <= timedelta(days=7)
     assert _audit(firm_id, "member.invited") == [{"email": INVITED, "role": "owner"}]
@@ -364,6 +367,167 @@ def test_invites_are_limited_per_firm(owner: TestClient, firm_id: UUID, queued: 
     statuses = [_invite(owner, f"person{n}@example.com").status_code for n in range(21)]
 
     assert statuses == [201] * 20 + [429]
+
+
+# --- pending invites: list and cancel -----------------------------------------------------------
+
+
+def _invite_ids() -> dict[str | None, UUID]:
+    with system_session() as db:
+        rows = db.execute(
+            select(AuthToken.email, AuthToken.id).where(AuthToken.purpose == "invite")
+        )
+        return {email: token_id for email, token_id in rows.all()}
+
+
+def test_pending_invites_list_this_firms_live_invites_oldest_first(
+    app: FastAPI, owner: TestClient, firm_id: UUID, queued: list[tuple[Any, ...]]
+) -> None:
+    _set_firm(firm_id, plan_code="firm")
+    for email in (INVITED, "later@example.com", "used@example.com", "expired@example.com"):
+        assert _invite(owner, email).status_code == 201
+    other_firm = make_firm()
+    other_owner = make_staff(other_firm, "owner")
+    other = _signed_in(app, other_firm, other_owner, ip="203.0.113.9")
+    assert _invite(other, "elsewhere@example.com").status_code == 201
+    now = datetime.now(UTC)  # fixed inside the test transaction: order the rows explicitly
+    with system_session() as db:
+        db.execute(
+            update(AuthToken)
+            .where(AuthToken.email == "later@example.com")
+            .values(created_at=now + timedelta(minutes=1))
+        )
+        db.execute(
+            update(AuthToken).where(AuthToken.email == "used@example.com").values(used_at=now)
+        )
+        db.execute(
+            update(AuthToken)
+            .where(AuthToken.email == "expired@example.com")
+            .values(expires_at=now - timedelta(minutes=1))
+        )
+
+    response = owner.get(INVITES)
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    items = response.json()["items"]
+    assert [(item["email"], item["invited_by_name"]) for item in items] == [
+        (INVITED, "Sarah Smith"),
+        ("later@example.com", "Sarah Smith"),
+    ]
+    ids = _invite_ids()
+    assert [item["id"] for item in items] == [str(ids[INVITED]), str(ids["later@example.com"])]
+    assert set(items[0]) == {"id", "email", "role", "invited_by_name", "created_at", "expires_at"}
+
+
+def test_an_invite_whose_sender_is_gone_lists_no_sender(
+    owner: TestClient, queued: list[tuple[Any, ...]]
+) -> None:
+    assert _invite(owner).status_code == 201
+    with system_session() as db:  # sent before invited_by existed, or the sender was deleted
+        db.execute(update(AuthToken).values(invited_by=None))
+
+    [item] = owner.get(INVITES).json()["items"]
+
+    assert (item["email"], item["invited_by_name"]) == (INVITED, None)
+
+
+def test_cancelling_an_invite_kills_the_link_and_frees_the_seat(
+    app: FastAPI, owner: TestClient, firm_id: UUID, queued: list[tuple[Any, ...]]
+) -> None:
+    assert _invite(owner).status_code == 201  # trial: 2 seats, owner + this invite
+    token = _link_token(queued)
+
+    response = owner.delete(f"{INVITES}/{_invite_ids()[INVITED]}")
+
+    assert (response.status_code, response.content) == (204, b"")
+    assert owner.get(INVITES).json()["items"] == []
+    assert _field_error(_accept(app, token)) == INVALID_LINK
+    assert _invite(owner, "third@example.com").status_code == 201
+    assert _audit(firm_id, "member.invite_cancelled") == [{"email": INVITED, "role": "staff"}]
+
+
+@pytest.mark.parametrize("which", ["unknown", "already_cancelled", "expired", "another_firm"])
+def test_cancelling_an_invite_that_is_not_pending_here_is_not_found(
+    app: FastAPI, owner: TestClient, firm_id: UUID, queued: list[tuple[Any, ...]], which: str
+) -> None:
+    elsewhere = make_firm()
+    if which == "another_firm":
+        browser = _signed_in(app, elsewhere, make_staff(elsewhere, "owner"), ip="203.0.113.9")
+        assert _invite(browser).status_code == 201
+    elif which != "unknown":
+        assert _invite(owner).status_code == 201
+        column = "used_at" if which == "already_cancelled" else "expires_at"
+        with system_session() as db:
+            db.execute(update(AuthToken).values({column: datetime.now(UTC) - timedelta(minutes=1)}))
+    target = _invite_ids().get(INVITED, uuid4())
+
+    assert owner.delete(f"{INVITES}/{target}").status_code == 404
+
+    assert _audit(firm_id, "member.invite_cancelled") == []
+    if which == "another_firm":  # the other firm's invite is untouched
+        with system_session() as db:
+            used = db.execute(select(AuthToken.used_at).where(AuthToken.id == target)).scalar_one()
+        assert used is None
+
+
+def test_removing_a_member_cancels_the_invites_they_sent(
+    app: FastAPI, owner: TestClient, firm_id: UUID, queued: list[tuple[Any, ...]]
+) -> None:
+    _set_firm(firm_id, plan_code="firm")
+    second_id = make_staff(firm_id, "owner", email="second@example.com")
+    second = _signed_in(app, firm_id, second_id, ip="203.0.113.7")
+    assert _invite(second, "theirs@example.com").status_code == 201
+    theirs = _link_token(queued)
+    assert _invite(owner, "mine@example.com").status_code == 201
+
+    assert owner.delete(f"{MEMBERS}/{second_id}").status_code == 204
+
+    assert [item["email"] for item in owner.get(INVITES).json()["items"]] == ["mine@example.com"]
+    assert _field_error(_accept(app, theirs)) == INVALID_LINK
+    assert _audit(firm_id, "member.removed") == [
+        {"email": "second@example.com", "role": "owner", "invites_cancelled": 1}
+    ]
+
+
+def test_a_replaced_invite_is_not_listed(owner: TestClient, queued: list[tuple[Any, ...]]) -> None:
+    assert _invite(owner).status_code == 201
+    assert _invite(owner, role="owner").status_code == 201
+
+    items = owner.get(INVITES).json()["items"]
+
+    assert [(item["email"], item["role"]) for item in items] == [(INVITED, "owner")]
+
+
+def test_removing_a_member_frees_the_seats_of_their_invites(
+    app: FastAPI, owner: TestClient, firm_id: UUID, queued: list[tuple[Any, ...]]
+) -> None:
+    _set_firm(firm_id, plan_code="practice")  # 5 seats
+    second_id = make_staff(firm_id, "owner", email="second@example.com")
+    second = _signed_in(app, firm_id, second_id, ip="203.0.113.7")
+    for number in range(3):
+        assert _invite(second, f"guest{number}@example.com").status_code == 201
+    assert _invite(owner, "sixth@example.com").status_code == 402
+
+    assert owner.delete(f"{MEMBERS}/{second_id}").status_code == 204
+
+    assert _invite(owner, "sixth@example.com").status_code == 201
+
+
+def test_an_invite_with_no_recorded_sender_survives_removing_a_member(
+    app: FastAPI, owner: TestClient, firm_id: UUID, queued: list[tuple[Any, ...]]
+) -> None:
+    """Invites sent before invited_by existed: their sender is unknown (docs/security.md)."""
+    second_id = make_staff(firm_id, "owner", email="second@example.com")
+    _set_firm(firm_id, plan_code="firm")
+    second = _signed_in(app, firm_id, second_id, ip="203.0.113.7")
+    assert _invite(second).status_code == 201
+    with system_session() as db:
+        db.execute(update(AuthToken).values(invited_by=None))
+
+    assert owner.delete(f"{MEMBERS}/{second_id}").status_code == 204
+
+    assert [item["email"] for item in owner.get(INVITES).json()["items"]] == [INVITED]
 
 
 # --- accept --------------------------------------------------------------------------------------
@@ -536,6 +700,63 @@ def test_two_owners_removing_each_other_at_once_leave_one_owner(
             connection.execute(delete(User).where(User.id.in_(user_ids)))
 
 
+def test_removing_an_owner_while_they_invite_never_deadlocks(
+    migrated_app: object,
+    superuser_db: Engine,
+    valkey_client: redis.Redis,
+    queued: list[tuple[Any, ...]],
+) -> None:
+    """Real commits: the invite's FK takes KEY SHARE on the sender's user row, which removal
+    locks too. Either the invite is refused or it is cancelled with the removal; never a 500."""
+    firms = []
+    try:
+        for attempt in range(10):
+            firm = make_firm(plan_code="firm")
+            firms.append(firm)
+            remover, sender = make_staff(firm, "owner"), make_staff(firm, "owner")
+            start = threading.Barrier(2)
+
+            def send(
+                firm: UUID = firm, sender: UUID = sender, start: threading.Barrier = start
+            ) -> str:
+                staff = StaffContext(uuid4(), sender, firm, "owner", mfa_verified=True)
+                start.wait()
+                try:
+                    members.invite(staff, InviteRequest(email=INVITED, role="owner"), RequestMeta())
+                except ForbiddenError:  # removed first
+                    return "refused"
+                return "sent"
+
+            def remove(
+                firm: UUID = firm,
+                pair: tuple[UUID, UUID] = (remover, sender),
+                start: threading.Barrier = start,
+            ) -> str:
+                staff = StaffContext(uuid4(), pair[0], firm, "owner", mfa_verified=True)
+                start.wait()
+                members.remove_member(staff, pair[1], RequestMeta())
+                return "removed"
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                futures = [pool.submit(send), pool.submit(remove)]
+                results = [future.result() for future in futures]  # a deadlock raises here
+
+            with system_session() as db:
+                live = db.execute(
+                    select(func.count())
+                    .select_from(AuthToken)
+                    .where(AuthToken.firm_id == firm, AuthToken.used_at.is_(None))
+                ).scalar_one()
+            assert results[1] == "removed", attempt
+            assert live == 0, (attempt, results)
+    finally:  # committed rows: later tests may count users or firms
+        with superuser_db.begin() as connection:
+            users = select(Membership.user_id).where(Membership.firm_id.in_(firms))
+            user_ids = list(connection.execute(users).scalars())
+            connection.execute(delete(Firm).where(Firm.id.in_(firms)))
+            connection.execute(delete(User).where(User.id.in_(user_ids)))
+
+
 # --- an owner removed meanwhile ------------------------------------------------------------------
 
 
@@ -561,6 +782,25 @@ def test_a_removed_owner_cannot_finish_an_invite(
     with pytest.raises(ForbiddenError):
         members.invite(removed_owner, InviteRequest(email=INVITED, role="owner"), RequestMeta())
     assert queued == []
+
+
+def test_a_removed_owner_cannot_list_invites(removed_owner: StaffContext) -> None:
+    with pytest.raises(ForbiddenError):
+        members.list_invites(removed_owner)
+
+
+def test_a_removed_owner_cannot_finish_a_cancel(
+    owner: TestClient, removed_owner: StaffContext, queued: list[tuple[Any, ...]]
+) -> None:
+    assert _invite(owner).status_code == 201
+    invite_id = _invite_ids()[INVITED]
+
+    with pytest.raises(ForbiddenError):
+        members.cancel_invite(removed_owner, invite_id, RequestMeta())
+
+    with system_session() as db:
+        used = db.execute(select(AuthToken.used_at).where(AuthToken.id == invite_id)).scalar_one()
+    assert used is None
 
 
 def test_a_removed_owner_cannot_finish_a_settings_change(removed_owner: StaffContext) -> None:
