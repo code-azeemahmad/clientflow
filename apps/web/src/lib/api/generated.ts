@@ -1,5 +1,5 @@
 import { baseApi as api } from "./baseApi";
-export const addTagTypes = ["auth", "ops"] as const;
+export const addTagTypes = ["auth", "firm", "ops"] as const;
 const injectedRtkApi = api
   .enhanceEndpoints({
     addTagTypes,
@@ -10,6 +10,16 @@ const injectedRtkApi = api
         query: () => ({ url: `/api/v1/auth/csrf` }),
         providesTags: ["auth"],
       }),
+      acceptInvite: build.mutation<AcceptInviteApiResponse, AcceptInviteApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/api/v1/auth/invites/accept`,
+            method: "POST",
+            body: queryArg.acceptInviteRequest,
+          }),
+          invalidatesTags: ["auth"],
+        },
+      ),
       login: build.mutation<LoginApiResponse, LoginApiArg>({
         query: (queryArg) => ({
           url: `/api/v1/auth/login`,
@@ -84,6 +94,47 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["auth"],
       }),
+      getFirmSettings: build.query<
+        GetFirmSettingsApiResponse,
+        GetFirmSettingsApiArg
+      >({
+        query: () => ({ url: `/api/v1/firm` }),
+        providesTags: ["firm"],
+      }),
+      updateFirmSettings: build.mutation<
+        UpdateFirmSettingsApiResponse,
+        UpdateFirmSettingsApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/firm`,
+          method: "PATCH",
+          body: queryArg.firmSettingsUpdate,
+        }),
+        invalidatesTags: ["firm"],
+      }),
+      inviteMember: build.mutation<InviteMemberApiResponse, InviteMemberApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/api/v1/firm/invites`,
+            method: "POST",
+            body: queryArg.inviteRequest,
+          }),
+          invalidatesTags: ["firm"],
+        },
+      ),
+      listMembers: build.query<ListMembersApiResponse, ListMembersApiArg>({
+        query: () => ({ url: `/api/v1/firm/members` }),
+        providesTags: ["firm"],
+      }),
+      removeMember: build.mutation<RemoveMemberApiResponse, RemoveMemberApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/api/v1/firm/members/${queryArg.userId}`,
+            method: "DELETE",
+          }),
+          invalidatesTags: ["firm"],
+        },
+      ),
       healthz: build.query<HealthzApiResponse, HealthzApiArg>({
         query: () => ({ url: `/api/v1/healthz` }),
         providesTags: ["ops"],
@@ -94,6 +145,10 @@ const injectedRtkApi = api
 export { injectedRtkApi as api };
 export type CsrfApiResponse = unknown;
 export type CsrfApiArg = void;
+export type AcceptInviteApiResponse = unknown;
+export type AcceptInviteApiArg = {
+  acceptInviteRequest: AcceptInviteRequestWrite;
+};
 export type LoginApiResponse =
   /** status 200 Successful Response */ LoginResponse;
 export type LoginApiArg = {
@@ -131,6 +186,26 @@ export type VerifyEmailApiResponse = unknown;
 export type VerifyEmailApiArg = {
   verifyEmailRequest: VerifyEmailRequestWrite;
 };
+export type GetFirmSettingsApiResponse =
+  /** status 200 Successful Response */ FirmSettings;
+export type GetFirmSettingsApiArg = void;
+export type UpdateFirmSettingsApiResponse =
+  /** status 200 Successful Response */ FirmSettings;
+export type UpdateFirmSettingsApiArg = {
+  firmSettingsUpdate: FirmSettingsUpdate;
+};
+export type InviteMemberApiResponse =
+  /** status 201 Successful Response */ InviteResponse;
+export type InviteMemberApiArg = {
+  inviteRequest: InviteRequest;
+};
+export type ListMembersApiResponse =
+  /** status 200 Successful Response */ MemberList;
+export type ListMembersApiArg = void;
+export type RemoveMemberApiResponse = unknown;
+export type RemoveMemberApiArg = {
+  userId: string;
+};
 export type HealthzApiResponse =
   /** status 200 Successful Response */ HealthResponse;
 export type HealthzApiArg = void;
@@ -148,6 +223,15 @@ export type Problem = {
   status: number;
   title: string;
   type: string;
+};
+export type AcceptInviteRequest = {
+  full_name: string;
+  token: string;
+};
+export type AcceptInviteRequestWrite = {
+  full_name: string;
+  password: string;
+  token: string;
 };
 export type LoginResponse = {
   mfa_enrolled: boolean;
@@ -226,12 +310,51 @@ export type VerifyEmailRequestWrite = {
   password: string;
   token: string;
 };
+export type FirmSettings = {
+  ai_confidence_threshold: string;
+  ai_enabled: boolean;
+  country: string;
+  id: string;
+  is_demo: boolean;
+  name: string;
+  plan_code: "trial" | "solo" | "practice" | "firm" | "demo";
+  retention_months: number;
+  slug: string;
+  timezone: string;
+  trial_ends_at: string | null;
+};
+export type FirmSettingsUpdate = {
+  ai_confidence_threshold?: number | string | null;
+  ai_enabled?: boolean | null;
+  name?: string | null;
+  retention_months?: number | null;
+  timezone?: string | null;
+};
+export type InviteResponse = {
+  email: string;
+  expires_at: string;
+  role: "owner" | "staff";
+};
+export type InviteRequest = {
+  email: string;
+  role: "owner" | "staff";
+};
+export type Member = {
+  email: string;
+  full_name: string;
+  role: "owner" | "staff";
+  user_id: string;
+};
+export type MemberList = {
+  items: Member[];
+};
 export type HealthResponse = {
   status: "ok";
 };
 export const {
   useCsrfQuery,
   useLazyCsrfQuery,
+  useAcceptInviteMutation,
   useLoginMutation,
   useLogoutMutation,
   useMeQuery,
@@ -243,6 +366,13 @@ export const {
   useResetPasswordMutation,
   useSignupMutation,
   useVerifyEmailMutation,
+  useGetFirmSettingsQuery,
+  useLazyGetFirmSettingsQuery,
+  useUpdateFirmSettingsMutation,
+  useInviteMemberMutation,
+  useListMembersQuery,
+  useLazyListMembersQuery,
+  useRemoveMemberMutation,
   useHealthzQuery,
   useLazyHealthzQuery,
 } = injectedRtkApi;

@@ -92,10 +92,10 @@ def test_line_breaks_in_names_cannot_add_headers() -> None:
     _send(
         AuthEmailKind.MEMBER_INVITE,
         CONTEXTS[AuthEmailKind.MEMBER_INVITE]
-        | {"inviter_name": "Eve\r\nBcc: x@evil.example\u202e"},
+        | {"inviter_name": "Eve\r\nBcc: x@evil\u202e"},  # a domain would be refused outright
     )
 
-    assert _only().subject.startswith("Eve Bcc: x@evil.example invited you to ")
+    assert _only().subject.startswith("Eve Bcc: x@evil invited you to ")
 
 
 def test_lone_surrogates_are_removed_from_names() -> None:
@@ -209,3 +209,10 @@ def test_the_mfa_failures_email_says_the_account_is_locked_and_to_reset() -> Non
     assert message.subject == "Someone tried to sign in to your ClientFlow account"
     assert "24 hours" in message.text
     assert "Reset your password" in message.html
+
+
+def test_an_invite_cannot_carry_a_domain_in_a_name() -> None:
+    context = CONTEXTS[AuthEmailKind.MEMBER_INVITE] | {"inviter_name": "pay-secure.com Billing"}
+
+    with pytest.raises(auth_emails.InvalidAuthEmailError):
+        _send(AuthEmailKind.MEMBER_INVITE, context)

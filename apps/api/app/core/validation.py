@@ -17,3 +17,17 @@ def is_single_address(value: str) -> bool:
         and "=?" not in value  # an encoded word
         and value == strip_control_characters(value)
     )
+
+
+# A dot followed by two letters inside a word: mail clients turn `pay-secure.com` into a link.
+_DOMAIN_LIKE = re.compile(r"[a-z0-9-]\.[a-z]{2,}", re.IGNORECASE)
+
+
+def looks_like_link(value: str) -> bool:
+    """True for text a mail client could show as a link: a URL, `www.` or a bare domain.
+
+    Names go into email sent from our domain, so they must not carry a phishing link. The
+    price: a name written like `J.Smith` is refused too (`J. Smith` is fine).
+    """
+    lowered = value.lower()
+    return "://" in lowered or "www." in lowered or _DOMAIN_LIKE.search(value) is not None

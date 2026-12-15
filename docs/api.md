@@ -70,9 +70,9 @@ Every non-2xx response is `Content-Type: application/problem+json` with this sha
 | GET | `/auth/me` | S | Current user, firm, role, plan, usage, `is_demo` | → `{user:{id, email, full_name}, firm:{id, name, slug, country, timezone}, role, plan, usage:{active_clients, staff_users, storage_bytes}, is_demo}`, `Cache-Control: no-store`; `active_clients` is 0 until clients exist (T3.1) |
 | POST | `/auth/password/forgot` | P | Send reset link (30 min) | `{email}` → `202` with no body for any address |
 | POST | `/auth/password/reset` | P | Reset, verify the email, revoke all sessions and links, lift the lockout; MFA stays | `{token, new_password}` → `204`; unknown, used or expired link → `422` on `token` (`invalid_or_expired`; a token that is not 43 URL-safe characters gets the generic validation error instead); password problems → `422` on `new_password`, link stays usable |
-| POST | `/auth/invites/accept` | P | Join firm | `{token, full_name, password}` → `204` |
+| POST | `/auth/invites/accept` | P | Create the account and join the firm (verified; not signed in) | `{token, full_name, password}` → `204`; bad link → `422` on `token` (`invalid_or_expired`); password problems → `422` on `password`; `409` the address already has an account (one firm per account for now, D-30); `402` no free seat. The link stays usable after `409`/`402`/`422` |
 
-**Sign-up fields.** `firm_name`, `full_name`: 1–120 characters, collapsed to one line, no control characters, no `://` or `www.`. `email`: one plain ASCII address with a dotted domain and no trailing dot. `password`: the rules in security.md §2; problems come back as `errors[]` on `password` (`too_short`, `too_long`, `too_common`, `matches_email`, `invalid_characters`). `country`: two capital letters. `timezone`: an IANA name; old names browsers still report (`Asia/Calcutta`, `Europe/Kiev`, …) are stored under the current one.
+**Sign-up fields.** `firm_name`, `full_name`: 1–120 characters, collapsed to one line, no control characters, nothing a mail client would show as a link (`://`, `www.`, a bare domain like `smith.co`). `email`: one plain ASCII address with a dotted domain and no trailing dot. `password`: the rules in security.md §2; problems come back as `errors[]` on `password` (`too_short`, `too_long`, `too_common`, `matches_email`, `invalid_characters`). `country`: two capital letters. `timezone`: an IANA name; old names browsers still report (`Asia/Calcutta`, `Europe/Kiev`, …) are stored under the current one.
 
 **Existing address.** The response is the same and the account is not changed. An unverified account is sent a new verification link (this is how a lost or expired link is replaced); a verified one gets a "you already have an account" email; demo accounts get nothing.
 
@@ -90,11 +90,11 @@ Every non-2xx response is `Content-Type: application/problem+json` with this sha
 ### Firm and members
 | Method | Route | Auth | Purpose | Request → Response |
 |---|---|---|---|---|
-| GET | `/firm` | S | Firm settings | → `{firm}` |
-| PATCH | `/firm` | O | Update name, timezone, ai_enabled, ai_confidence_threshold, retention_months, reminder_defaults | partial → `200 {firm}` |
-| GET | `/firm/members` | S | Members | → `{items:[{user_id, full_name, email, role}]}` |
-| POST | `/firm/invites` | O | Invite staff (seat limit) | `{email, role}` → `201` |
-| DELETE | `/firm/members/{user_id}` | O | Remove; revoke sessions | → `204`; `409` last owner |
+| GET | `/firm` | S | Firm settings | → `{id, name, slug, country, timezone, ai_enabled, ai_confidence_threshold, retention_months, plan_code, trial_ends_at, is_demo}` |
+| PATCH | `/firm` | O | Update name, timezone, ai_enabled, ai_confidence_threshold (0.50–0.99, 2 decimals), retention_months (3–24); `reminder_defaults` comes with P5 (D-30) | partial; fields left out or `null` are kept → `200` with the settings |
+| GET | `/firm/members` | S | Members, oldest first | → `{items:[{user_id, full_name, email, role}]}` |
+| POST | `/firm/invites` | O | Invite staff (seat limit; pending invites take a seat; a new invite to the same address replaces the old one) | `{email, role}` → `201 {email, role, expires_at}`; `409` already a member; `402 plan_limit_exceeded` + `limit`; `403` demo firm |
+| DELETE | `/firm/members/{user_id}` | O | Remove; revoke their sessions in this firm | → `204`; `404` not a member of this firm; `409` last owner |
 
 ### Clients
 | Method | Route | Auth | Purpose | Request → Response |
@@ -199,6 +199,8 @@ Responses and failures:
 | `POST /auth/signup` | 5 / hour per IP; 3 / hour per email address, registered or not (no inbox flooding); a refused password does not count |
 | `POST /auth/password/forgot` | 5 / hour per IP; 3 / hour per email address, registered or not |
 | `POST /auth/password/reset` | 20 / hour per IP |
+| `POST /auth/invites/accept` | 20 / hour per IP |
+| `POST /firm/invites` | 30 / hour per IP; 20 / day per firm (the email carries names the owner typed) |
 | `POST /auth/verify-email` | 20 / hour per IP; 10 / hour per account with a live link |
 | `POST /auth/mfa/*` | 30 / 15 min per IP; verify and recover also 10 / 15 min per account |
 | `POST /demo/start` | 5 / day per IP; 200 active demo firms global |
