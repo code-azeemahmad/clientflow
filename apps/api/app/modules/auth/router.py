@@ -15,14 +15,16 @@ from app.core.deps import (
 )
 from app.core.errors import Problem
 from app.modules.auth import login as login_service
-from app.modules.auth import mfa, service, sessions
+from app.modules.auth import mfa, password_reset, service, sessions
 from app.modules.auth.schemas import (
+    ForgotPasswordRequest,
     LoginRequest,
     LoginResponse,
     MeResponse,
     MfaCodeRequest,
     MfaEnrollResponse,
     MfaVerifyResponse,
+    ResetPasswordRequest,
     SignupRequest,
     VerifyEmailRequest,
 )
@@ -173,3 +175,27 @@ def signup(body: SignupRequest, request: Request) -> None:
 def verify_email(body: VerifyEmailRequest, request: Request) -> None:
     """Confirm an email address with the token from the verification link and the password."""
     service.verify_email(body.token, body.password.get_secret_value(), request_meta(request))
+
+
+@auth_router.post(
+    "/password/forgot",
+    status_code=HTTPStatus.ACCEPTED,
+    response_class=Response,
+    dependencies=[Depends(rate_limit("auth.password_forgot", "5/h"))],
+)
+def forgot_password(body: ForgotPasswordRequest, request: Request) -> None:
+    """Email a password reset link. Answers 202 whether or not the address has an account."""
+    password_reset.request_reset(body.email, request_meta(request))
+
+
+@auth_router.post(
+    "/password/reset",
+    status_code=HTTPStatus.NO_CONTENT,
+    response_class=Response,
+    dependencies=[Depends(rate_limit("auth.password_reset", "20/h"))],
+)
+def reset_password(body: ResetPasswordRequest, request: Request) -> None:
+    """Set a new password with the token from the reset link; ends every session."""
+    password_reset.reset_password(
+        body.token, body.new_password.get_secret_value(), request_meta(request)
+    )

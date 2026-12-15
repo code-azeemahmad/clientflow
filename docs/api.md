@@ -68,8 +68,8 @@ Every non-2xx response is `Content-Type: application/problem+json` with this sha
 | POST | `/auth/mfa/recover` | PM | Use recovery code (single use) | `{code}` → `204`, new `cf_session` and `cf_csrf` |
 | POST | `/auth/logout` | PM | Revoke session (also before MFA) | → `204` |
 | GET | `/auth/me` | S | Current user, firm, role, plan, usage, `is_demo` | → `{user:{id, email, full_name}, firm:{id, name, slug, country, timezone}, role, plan, usage:{active_clients, staff_users, storage_bytes}, is_demo}`, `Cache-Control: no-store`; `active_clients` is 0 until clients exist (T3.1) |
-| POST | `/auth/password/forgot` | P | Send reset link | `{email}` → `202` always |
-| POST | `/auth/password/reset` | P | Reset + revoke all sessions | `{token, new_password}` → `204` |
+| POST | `/auth/password/forgot` | P | Send reset link (30 min) | `{email}` → `202` with no body for any address |
+| POST | `/auth/password/reset` | P | Reset, verify the email, revoke all sessions and links, lift the lockout; MFA stays | `{token, new_password}` → `204`; unknown, used or expired link → `422` on `token` (`invalid_or_expired`; a token that is not 43 URL-safe characters gets the generic validation error instead); password problems → `422` on `new_password`, link stays usable |
 | POST | `/auth/invites/accept` | P | Join firm | `{token, full_name, password}` → `204` |
 
 **Sign-up fields.** `firm_name`, `full_name`: 1–120 characters, collapsed to one line, no control characters, no `://` or `www.`. `email`: one plain ASCII address with a dotted domain and no trailing dot. `password`: the rules in security.md §2; problems come back as `errors[]` on `password` (`too_short`, `too_long`, `too_common`, `matches_email`, `invalid_characters`). `country`: two capital letters. `timezone`: an IANA name; old names browsers still report (`Asia/Calcutta`, `Europe/Kiev`, …) are stored under the current one.
@@ -196,8 +196,9 @@ Responses and failures:
 | Scope | Limit |
 |---|---|
 | `POST /auth/login` | 10 / 15 min per IP+email; 50 / 15 min per IP; separately, 10 wrong passwords in 15 min lock the account for 15 min |
-| `POST /auth/signup`, `/auth/password/forgot` | 5 / hour per IP |
-| `POST /auth/signup` | 3 / hour per email address, registered or not (no inbox flooding); a refused password does not count |
+| `POST /auth/signup` | 5 / hour per IP; 3 / hour per email address, registered or not (no inbox flooding); a refused password does not count |
+| `POST /auth/password/forgot` | 5 / hour per IP; 3 / hour per email address, registered or not |
+| `POST /auth/password/reset` | 20 / hour per IP |
 | `POST /auth/verify-email` | 20 / hour per IP; 10 / hour per account with a live link |
 | `POST /auth/mfa/*` | 30 / 15 min per IP; verify and recover also 10 / 15 min per account |
 | `POST /demo/start` | 5 / day per IP; 200 active demo firms global |
