@@ -4,6 +4,8 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15  (P2 Auth & firm)
+
 ### Added
 - Staff workspace (web): a sidebar and header showing the practice, a user menu with sign-out, and a settings page where owners edit the practice's details, AI threshold and file retention, remove members, and invite or cancel invitations within their plan's seats.
 - Sign-in pages (web): sign up, verify email, sign in, two-factor setup with a QR code and one-time recovery codes, password reset and accepting an invitation; staff pages send signed-out visitors to sign in.

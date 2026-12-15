@@ -36,6 +36,7 @@ Status: `todo` · `doing` · `done` · `blocked`. Only **one** task is `doing` a
 | T3.7 | Dashboard summary + cache | P3 | todo | | |
 | T3.8 | Web: dashboard, clients, templates, request wizard/detail | P3 | todo | | |
 | T3.9 | Cross-tenant test matrix | P3 | todo | | |
+| T3.10 | P2 security follow-ups (phase review Lows) | P3 | todo | | From `/phase-review P2`, none blocking: L2 `__Host-` prefix on `cf_session`/`cf_csrf` and a fresh CSRF cookie on logout (**changes auth design: ask the owner first**); L3 login rehash after commit with `UPDATE … WHERE password_hash = :old` instead of under the user row lock; L4 correct the per-flow lock order in database.md §4 (reset: users→auth_tokens→sessions; removal: users→memberships→sessions→auth_tokens; accept: firms→auth_tokens, then inserts); L5 authz matrix fills every `{…}` path placeholder with a UUID (`DELETE /firm/invites/{invite_id}` hits 422 today); L6 `Cache-Control: no-store` on staff pages so Back after sign-out cannot restore them from bfcache |
 | T4.1 | Migration 0003 (portal links/sessions, uploads) | P4 | todo | | |
 | T4.2 | Storage adapter (R2) + CORS + Content-Length experiment | P4 | todo | | |
 | T4.3 | Send/rotate/preview portal links | P4 | todo | | |
@@ -63,12 +64,12 @@ Status: `todo` · `doing` · `done` · `blocked`. Only **one** task is `doing` a
 | T7.4 | Retention purge | P7 | todo | | |
 | T7.5 | Demo mode | P7 | todo | | |
 | T7.6 | Landing + security page | P7 | todo | | |
-| T8.1 | Prod Dockerfiles, compose.prod, Nginx | P8 | todo | | Nginx: no second `Referrer-Policy` on `/verify-email`, `/reset`, `/invite/*` (browsers use the last; web sends `no-referrer`); do not log query strings; never set `API_INTERNAL_URL` in the web image (dev-only rewrite) |
+| T8.1 | Prod Dockerfiles, compose.prod, Nginx | P8 | todo | | Nginx: no second `Referrer-Policy` on `/verify-email`, `/reset`, `/invite/*` (browsers use the last; web sends `no-referrer`); do not log query strings, and mask `/invite/<token>` paths (the token is in the path); never set `API_INTERNAL_URL` in the web image (dev-only rewrite) |
 | T8.2 | Provision VM + external services | P8 | todo | | |
 | T8.3 | Image + deploy workflows; first deploy | P8 | todo | | |
 | T8.4 | Backups + restore drill | P8 | todo | | |
 | T8.5 | Monitoring + alerts | P8 | todo | | |
-| T8.6 | Security pass | P8 | todo | | CSP must allow `img-src data:` for the MFA QR code (`/mfa`) |
+| T8.6 | Security pass | P8 | todo | | CSP must allow `img-src data:` for the MFA QR code (`/mfa`); re-run gitleaks, pip-audit, pnpm audit and Trivy for the P2 dependencies (celery, pyotp, segno, argon2-cffi, jinja2, zod, react-hook-form, lucide-react); uvicorn `--forwarded-allow-ips` so rate limits see the real client IP |
 | T8.7 | Runbooks | P8 | todo | | |
 | T8.8 | Performance smoke | P8 | todo | | |
 | T8.9 | Portfolio polish + v1.0.0 | P8 | todo | | |

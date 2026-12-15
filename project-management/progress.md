@@ -4,9 +4,9 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 ## Current state
 
-- **Phase:** P2 — Auth & firm (T2.1–T2.7 done; P0 only has the manual T0.7 left)
-- **Current task:** P2 phase review (`/phase-review P2`)
-- **Next task:** T3.1 Migration (clients, templates, requests, items, notifications) (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
+- **Phase:** P3 — Core domain (P2 closed 2026-12-15; P0 only has the manual T0.7 left)
+- **Current task:** T3.1 Migration (clients, templates, requests, items, notifications)
+- **Next task:** T3.2 Seeds + provision firm (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27 before T3.1's `make migrate`)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -16,7 +16,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 |---|---|---|
 | P0 Setup | doing | |
 | P1 Foundation | done | 2026-12-14 (`/phase-review P1`; tag `v0.1.0`) |
-| P2 Auth & firm | doing | |
+| P2 Auth & firm | done | 2026-12-15 (`/phase-review P2`; tag `v0.2.0`) |
 | P3 Core domain | todo | |
 | P4 Portal & uploads | todo | |
 | P5 Email & jobs | todo | |
@@ -47,6 +47,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-15 — P2 phase review (closed)
+- **Tasks:** T2.1–T2.7 all done.
+- **Exit criteria:** ✅ Playwright staff-onboarding passes (throwaway compose stack + host `next dev`, browsers via the `mcr.microsoft.com/playwright` image; CI E2E comes in P4). ✅ All auth tests green: `make check` (967 backend, 102 web). ✅ No S route without MFA: authz matrix + CSRF suites (120 tests). Every must-have in testing.md §3 maps to a named test.
+- **Docs in sync:** `make openapi` produced no drift; every implemented endpoint is in api.md; database.md matches the P2 migrations (0003 `mfa_last_totp_step`, 0004 `invited_by`); migration and RLS tests pass; P2 verify items (Next 16 `proxy.ts`, Resend API) recorded above.
+- **Security review** of `64e18de...HEAD`: phase can close; no Critical/High/Medium. Six Lows recorded as T3.10 (L2–L6) and notes on T8.1 (L1, invite token in the path) and T8.6 (dependency audits, forwarded IPs).
+- **Also:** the P1 tag `v0.1.0` had never been created; tagged `64e18de` and pushed (owner request). One web test flaked once under load; Testing Library's async wait is now 3 s.
 
 ### 2026-12-15 — T2.7 part 2: staff shell, settings, onboarding E2E
 - **Done:** staff shell (`components/staff`: skip link, sidebar, header with the firm name, user menu, demo banner) around `StaffGate`; `/settings` with Practice (owners edit, staff read-only, only changed fields sent) and Members tabs (inline-confirmed remove/leave, owner-only invitations with per-row cancel). The tab lives in `?tab=` (read with `useSearchParams`). Generic `ui/Tabs` (WAI-ARIA keyboard). `make dev-key` prints a Fernet key for `apps/api/.env` (owner decision: per-developer `.env`, no key in the repo). Playwright `staff-onboarding` covers signup through invite-accept and sign-out (docs/testing.md §4).
