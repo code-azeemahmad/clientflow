@@ -2,8 +2,9 @@
 
 - `tenant_session(firm_id)`: every tenant query. Postgres RLS policies only expose rows of
   the firm in `app.current_firm`.
-- `system_session()`: no firm, so RLS tables show no rows. Only for calling the
-  `SECURITY DEFINER` pre-tenant functions listed in `docs/database.md` §4.
+- `system_session()`: no firm, so RLS tables show no rows. Only for work before the tenant is
+  known: the `SECURITY DEFINER` functions in `docs/database.md` §4 and the global tables
+  without RLS (`users`, `auth_tokens`, `sessions`, ...).
 
 Each block owns its one transaction: it commits on success and rolls back on error. Don't
 call `db.commit()` inside the block: any statement after it raises. When the transaction
@@ -122,6 +123,6 @@ def tenant_session(firm_id: UUID) -> Iterator[Session]:
 
 @contextmanager
 def system_session() -> Iterator[Session]:
-    """A transaction with no firm set. Use only to call SECURITY DEFINER lookup functions."""
+    """A transaction with no firm set: definer lookups and global (non-RLS) tables only."""
     with get_sessionmaker()() as db, db.begin():
         yield db

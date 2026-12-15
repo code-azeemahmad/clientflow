@@ -14,7 +14,7 @@ from kombu.exceptions import OperationalError
 from app.integrations.email.base import EmailError, EmailMessage, EmailRejectedError
 from app.integrations.email.fake import FakeEmailSender
 from app.modules.auth import emails as auth_emails
-from app.modules.auth.emails import TOKEN_LIFETIMES, AuthEmailKind
+from app.modules.auth.emails import EMAIL_LIFETIMES, AuthEmailKind
 from app.workers.celery_app import celery_app
 from app.workers.tasks.emails import enqueue_auth_email, send_auth_email
 
@@ -130,7 +130,7 @@ def test_published_message_expires_with_the_link_and_hides_args_from_reprs(
     [message] = published
     assert message["routing_key"] == "emails"
     expires = datetime.fromisoformat(message["headers"]["expires"])
-    assert abs(expires - before - TOKEN_LIFETIMES[kind]) < timedelta(seconds=30)
+    assert abs(expires - before - EMAIL_LIFETIMES[kind]) < timedelta(seconds=30)
     _assert_args_hidden(message["headers"])
 
 

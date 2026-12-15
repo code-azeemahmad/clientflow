@@ -9,7 +9,7 @@ IDs are stable: reference them in code comments, tests and commits (e.g. `test_f
 | ID | Requirement | Pri |
 |---|---|---|
 | FR-AUTH-01 | Sign-up creates a firm and its owner. The response is identical whether or not the email exists (no account enumeration). | M |
-| FR-AUTH-02 | Email verification by single-use link (24 h expiry) before first login. | M |
+| FR-AUTH-02 | Email verification by single-use link (24 h expiry) plus the sign-up password, before first login. | M |
 | FR-AUTH-03 | Login with email + password (argon2id). Generic error on failure. Lockout for 15 min after 10 failures. | M |
 | FR-AUTH-04 | TOTP MFA is mandatory for every non-demo staff user; enrolment on first login; 10 single-use recovery codes. | M |
 | FR-AUTH-05 | Sessions are server-side, cookie `cf_session` (HttpOnly, Secure, SameSite=Lax), 12 h idle / 7 d absolute. Logout revokes. | M |
@@ -77,7 +77,7 @@ IDs are stable: reference them in code comments, tests and commits (e.g. `test_f
 
 | ID | Requirement | Pri |
 |---|---|---|
-| FR-EML-01 | All email goes through an outbox table (`email_messages`) with a unique idempotency key, sent by a Celery task with retry. Exception: verify-email, password-reset and invite emails carry tokens, so they are queued as task arguments and never stored. | M |
+| FR-EML-01 | All email goes through an outbox table (`email_messages`) with a unique idempotency key, sent by a Celery task with retry. Exception: verify-email, password-reset and invite emails carry tokens, so they are queued as task arguments and never stored; the account-exists notice sent on a repeat sign-up goes the same way. | M |
 | FR-EML-02 | From name "{Staff name} at {Firm} via ClientFlow"; Reply-To = staff email. | M |
 | FR-EML-03 | Demo firms never send real email: messages are stored `suppressed` and shown in the in-app Outbox. | M |
 | FR-EML-04 | Bounce/complaint webhook pauses reminders for that client. | V1 |

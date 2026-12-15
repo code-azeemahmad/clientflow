@@ -60,8 +60,8 @@ Every non-2xx response is `Content-Type: application/problem+json` with this sha
 | Method | Route | Auth | Purpose | Request → Response |
 |---|---|---|---|---|
 | GET | `/auth/csrf` | P | Issue `cf_csrf` cookie | → `204` |
-| POST | `/auth/signup` | P | Create firm + owner, send verification | `{firm_name, full_name, email, password, country, timezone}` → `202` (same response if email exists) |
-| POST | `/auth/verify-email` | P | Confirm email | `{token}` → `204` |
+| POST | `/auth/signup` | P | Create firm + owner, send verification | `{firm_name, full_name, email, password, country, timezone}` → `202` with no body (same if the email exists, see below) |
+| POST | `/auth/verify-email` | P | Confirm email | `{token, password}` → `204`; unknown, used or expired link → `422` on `token` (`invalid_or_expired`); wrong password → `422` on `password` (`incorrect`), link stays usable |
 | POST | `/auth/login` | P | Password step; sets `cf_session` (mfa_verified=false) | `{email, password}` → `200 {mfa_enrolled}`; generic `401` |
 | POST | `/auth/mfa/enroll` | PM | Start TOTP enrolment | → `200 {otpauth_uri}` |
 | POST | `/auth/mfa/verify` | PM | Verify TOTP; first time returns recovery codes | `{code}` → `200 {recovery_codes?: string[10]}` |
@@ -71,6 +71,12 @@ Every non-2xx response is `Content-Type: application/problem+json` with this sha
 | POST | `/auth/password/forgot` | P | Send reset link | `{email}` → `202` always |
 | POST | `/auth/password/reset` | P | Reset + revoke all sessions | `{token, new_password}` → `204` |
 | POST | `/auth/invites/accept` | P | Join firm | `{token, full_name, password}` → `204` |
+
+**Sign-up fields.** `firm_name`, `full_name`: 1–120 characters, collapsed to one line, no control characters, no `://` or `www.`. `email`: one plain ASCII address with a dotted domain and no trailing dot. `password`: the rules in security.md §2; problems come back as `errors[]` on `password` (`too_short`, `too_long`, `too_common`, `matches_email`, `invalid_characters`). `country`: two capital letters. `timezone`: an IANA name; old names browsers still report (`Asia/Calcutta`, `Europe/Kiev`, …) are stored under the current one.
+
+**Existing address.** The response is the same and the account is not changed. An unverified account is sent a new verification link (this is how a lost or expired link is replaced); a verified one gets a "you already have an account" email; demo accounts get nothing.
+
+CSRF protection for these routes arrives with `core/csrf.py` (T2.4).
 
 ### Demo
 | Method | Route | Auth | Purpose | Request → Response |
@@ -189,6 +195,8 @@ Responses and failures:
 |---|---|
 | `POST /auth/login` | 10 / 15 min per IP+email; 50 / 15 min per IP |
 | `POST /auth/signup`, `/auth/password/forgot` | 5 / hour per IP |
+| `POST /auth/signup` | 3 / hour per email address, registered or not (no inbox flooding); a refused password does not count |
+| `POST /auth/verify-email` | 20 / hour per IP; 10 / hour per account with a live link |
 | `POST /demo/start` | 5 / day per IP; 200 active demo firms global |
 | `POST /portal/session` | 10 / min per IP |
 | `POST /portal/uploads` | 30 / hour per portal session |

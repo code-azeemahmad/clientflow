@@ -48,6 +48,14 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
   - Celery's logs and events show redacted `argsrepr`/`kwargsrepr` headers (also on retry), and `celery inspect` reports a redacted request (`RedactedRequest`). The message body still holds the arguments: never dump or paste queue contents. Adapter errors carry a status and error name only.
   - With the broker unreachable, `enqueue_auth_email` returns False instead of raising, so the response does not differ for addresses that would get an email.
   - The queued context is validated again before sending: one recipient, known fields, names on one line, and a link whose scheme and host are those of `APP_BASE_URL`.
+- Sign-up (`modules/auth/service.py`) does not reveal whether an address is registered:
+  - same `202` and no body; the password is hashed before the lookup, so both paths cost about the same (not identical: a new account writes a few more rows);
+  - an existing account is never modified, so nobody can change another person's password or names by signing up with their address. Unverified: a new verification link (older links stay valid until one is used). Verified: a "you already have an account" email. Demo: nothing;
+  - 3 sign-ups per hour per address, on top of 5 per IP;
+  - the verification email carries no firm or person name, because anyone can sign up with someone else's address;
+  - verifying takes the link **and** the sign-up password, so someone who registers another person's address cannot get the account activated by its owner. A wrong password leaves the link usable; guesses are limited to 10 per hour per account;
+  - an owner whose address was registered first recovers through password reset (T2.6), which must also mark the email verified, remove MFA and recovery codes, revoke sessions and outstanding tokens, and deal with any members or invites added by whoever registered it;
+  - login (T2.4) must give unverified accounts the same generic `401` and no session, otherwise sign-up reveals which addresses have accounts.
 - Demo users: no password, no MFA, `is_demo=true`, session limited to their demo firm, cannot change email/password, cannot invite.
 
 ## 3. Client portal tokens

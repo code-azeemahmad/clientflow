@@ -1,0 +1,6 @@
+Someone, perhaps you, tried to create a ClientFlow account with this email address.
+You already have one, so nothing has changed. Sign in here:
+
+{{ link }}
+
+If it was not you, you can ignore this email.

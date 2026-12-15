@@ -19,6 +19,7 @@ CONTEXTS: dict[AuthEmailKind, dict[str, str]] = {
         "firm_name": "Smith & Co",
         "inviter_name": "Sarah Jones",
     },
+    AuthEmailKind.ACCOUNT_EXISTS: {"link": LINK},
 }
 
 
@@ -181,3 +182,20 @@ def test_recipient_must_be_a_single_address(to: str) -> None:
 def test_unknown_kind_is_rejected() -> None:
     with pytest.raises(InvalidAuthEmailError):
         auth_emails.send_auth_email("newsletter", "jane@example.com", {"link": LINK})
+
+
+@pytest.mark.parametrize("kind", list(AuthEmailKind))
+def test_every_kind_renders(kind: AuthEmailKind) -> None:
+    _send(kind, CONTEXTS[kind])
+
+    message = _only()
+    assert LINK in message.text
+    assert "</html>" in message.html
+
+
+def test_the_verification_email_says_the_password_will_be_asked_for() -> None:
+    _send(AuthEmailKind.VERIFY_EMAIL, CONTEXTS[AuthEmailKind.VERIFY_EMAIL])
+
+    message = _only()
+    assert "password you chose" in message.text
+    assert "password you chose" in message.html

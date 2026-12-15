@@ -4,9 +4,9 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 ## Current state
 
-- **Phase:** P2 — Auth & firm (T2.1–T2.2 done; P0 only has the manual T0.7 left)
+- **Phase:** P2 — Auth & firm (T2.1–T2.3 done; P0 only has the manual T0.7 left)
 - **Current task:** —
-- **Next task:** T2.3 Signup + email verification (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
+- **Next task:** T2.4 Login, sessions, CSRF, logout, me (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -47,6 +47,21 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-15 — T2.3 Signup + email verification
+- **Done:**
+  - `POST /auth/signup` (202, no body) and `POST /auth/verify-email` (204): `modules/auth/{router,service,schemas}.py`, `modules/firms/service.py` (slug, trial firm, owner membership), `core/{plans,validation}.py`.
+  - Fourth email, "you already have an account".
+- **Decisions (owner):** a repeat sign-up emails the account owner and changes nothing; verifying takes the link **and** the sign-up password.
+- **Tests:** 659 backend, 13 web, `make check` green. Live compose run of signup → verify: wrong and missing password refused, link single use, no token or password in logs.
+- **Reviews:** code-reviewer and security-reviewer: no Critical. Fixed: High (account pre-hijacking), per-email limit bypass with `İ`, deadlock between two live links, refused passwords using up the quota. The password-on-verify fix was not sent back to the reviewers.
+- **Follow-ups:**
+  - **T2.4:** CSRF covers signup and verify; unverified accounts get the same generic 401 and no session.
+  - **T2.5:** authz matrix lists these two public routes.
+  - **T2.6:** reset marks the email verified, removes MFA and recovery codes, revokes sessions and tokens, deals with members or invites added by whoever registered the address; refuse domain-like names in invite mail.
+  - **T2.7:** verify page needs a password field and posts only on button press (`design.md`).
+  - **T3.2:** copy seed templates in `provision_firm`.
+  - **T8:** timeout on the argon2 slot and a Cloudflare rule on `/api/v1/auth/*`; no query strings in Nginx logs.
 
 ### 2026-12-15 — T2.2 Celery + system emails
 - **Done:**

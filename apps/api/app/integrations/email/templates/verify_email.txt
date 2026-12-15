@@ -1,4 +1,5 @@
-Confirm your email address to finish creating your ClientFlow account:
+Confirm your email address to finish creating your ClientFlow account. You will be asked for
+the password you chose when signing up:
 
 {{ link }}
 
