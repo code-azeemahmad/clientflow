@@ -27,6 +27,7 @@ from app.modules.auth.models import StaffSession, User
 from app.modules.auth.sessions import StaffContext
 from app.modules.firms.models import Membership
 from tests.factories import make_firm, make_membership, make_staff, make_user
+from tests.support import csrf_browser
 
 BASE = "https://testserver"  # the cookies are `Secure`
 CSRF = "/api/v1/auth/csrf"
@@ -53,14 +54,6 @@ def _app() -> FastAPI:
     return app
 
 
-def _browser(app: FastAPI, ip: str = "203.0.113.5") -> TestClient:
-    """A client that has fetched its CSRF cookie, as the web app does first."""
-    browser = TestClient(app, base_url=BASE, client=(ip, 50000))
-    assert browser.get(CSRF).status_code == 204
-    browser.headers["X-CSRF-Token"] = browser.cookies["cf_csrf"]
-    return browser
-
-
 @pytest.fixture
 def app(db: Connection, valkey_client: redis.Redis) -> FastAPI:
     return _app()
@@ -68,7 +61,7 @@ def app(db: Connection, valkey_client: redis.Redis) -> FastAPI:
 
 @pytest.fixture
 def api(app: FastAPI) -> Iterator[TestClient]:
-    with _browser(app) as browser:
+    with csrf_browser(app) as browser:
         yield browser
 
 
@@ -356,7 +349,7 @@ def test_ten_failures_lock_the_account_for_fifteen_minutes(
     assert _actions(firm_id).count("auth.account_locked") == 1
 
     # From another address, so the per-IP limit is not what refuses it.
-    elsewhere = _browser(app, ip="198.51.100.7")
+    elsewhere = csrf_browser(app, ip="198.51.100.7")
     assert _problem(_login(elsewhere)) == BAD_CREDENTIALS
     # Attempts while locked do not push the lock further out.
     _login(elsewhere, "not the password at all")

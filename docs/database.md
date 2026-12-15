@@ -38,6 +38,7 @@ users(
   full_name text NOT NULL CHECK (length(full_name) <= 120),
   is_demo bool NOT NULL DEFAULT false,
   email_verified_at timestamptz, mfa_secret_enc bytea, mfa_enabled_at timestamptz,
+  mfa_last_totp_step bigint,                            -- last TOTP step accepted (replay guard)
   failed_login_count int NOT NULL DEFAULT 0, locked_until timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(), last_login_at timestamptz)
 
@@ -289,6 +290,8 @@ CREATE POLICY tenant_isolation ON <t>
 ```
 
 `app.current_firm` is set by a session event in `app.core.db` at the start of every transaction: the firm for `tenant_session(firm_id)`, `''` for `system_session()` (for calling the functions below, and for the global tables without RLS: sign-up and login read `users`, and email links read `auth_tokens` by token hash, before any tenant is known). It is `set_config(..., true)`: transaction-local, gone at COMMIT/ROLLBACK, and it overrides any session-level value left on a pooled connection. Inside the block the transaction belongs to the context manager: after a stray `db.commit()` every statement raises. Limit of GUC-keyed RLS: SQL injected as `clientflow_app` could call `set_config` itself, so injection is still prevented at the source (bound parameters only).
+
+Lock order: a flow that changes a user's auth state locks the `users` row first and only then touches `sessions` (login, MFA; password reset and member removal must do the same).
 
 Pre-tenant functions (`SECURITY DEFINER`, owner **`clientflow_definer`** (D-27), created with `alembic/helpers/functions.py` (`DefinerFunction`, `grant_definer_select` for the tables each reads, `create_definer_function`), `SET search_path = pg_catalog, public, pg_temp` (pg_temp last so temp tables can't shadow real ones), `EXECUTE` granted to `clientflow_app` only, **return ids only**; arguments are plain IN parameters without defaults, because the helpers reuse the argument list in GRANT/DROP). The definer can SELECT only the tables its functions read (after T1.4: `sessions`, `memberships`, `firms`). The migration grants the definer CREATE on `public` just for the `CREATE FUNCTION` (under `SET LOCAL ROLE clientflow_definer`) and revokes it in the same transaction, so code running as the definer can never create objects:
 

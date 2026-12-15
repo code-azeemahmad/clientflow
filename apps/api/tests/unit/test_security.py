@@ -1,6 +1,7 @@
 """app/core/security.py (T2.1): passwords, tokens, TOTP, QR, field encryption."""
 
 import base64
+import re
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -21,8 +22,10 @@ from app.core.security import (
     decrypt_field,
     encrypt_field,
     hash_password,
+    hash_recovery_code,
     hash_token,
     new_field_encryption_key,
+    new_recovery_code,
     new_token,
     new_totp_secret,
     password_needs_rehash,
@@ -308,3 +311,32 @@ def test_tampered_or_foreign_ciphertext_is_rejected() -> None:
 def test_encryption_requires_a_configured_key() -> None:
     with pytest.raises(FieldEncryptionNotConfiguredError):
         encrypt_field("secret")
+
+
+def test_recovery_codes_are_random_and_easy_to_type() -> None:
+    codes = {new_recovery_code() for _ in range(50)}
+
+    assert len(codes) == 50
+    for code in codes:
+        assert re.fullmatch(r"[a-z2-7]{4}(-[a-z2-7]{4}){3}", code)  # 80 bits
+
+
+@pytest.mark.parametrize(
+    "typed", ["abcd-efgh-ijkl-mnop", "ABCDEFGHIJKLMNOP", "  abcd efgh ijkl mnop  "]
+)
+def test_a_recovery_code_hashes_the_same_however_it_is_typed(typed: str) -> None:
+    assert hash_recovery_code(typed) == hash_recovery_code("abcd-efgh-ijkl-mnop")
+
+
+def test_recovery_code_hashes_need_the_server_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stolen database alone is not enough to test guesses against them."""
+    code = "abcd-efgh-ijkl-mnop"
+    monkeypatch.setenv("SECRET_KEY", "a" * 64)
+    get_settings.cache_clear()
+    first = hash_recovery_code(code)
+    monkeypatch.setenv("SECRET_KEY", "b" * 64)
+    get_settings.cache_clear()
+
+    assert hash_recovery_code(code) != first
+    assert first != hash_token("abcdefghijklmnop")
+    assert len(first) == 32

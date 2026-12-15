@@ -145,3 +145,25 @@ class MeResponse(BaseModel):
     plan: PlanCode
     usage: MeUsage
     is_demo: bool
+
+
+class MfaCodeRequest(BaseModel):
+    """A TOTP or recovery code as typed. Its shape is checked where it is compared, so that a
+    garbled guess counts like any other."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(max_length=64)
+
+
+class MfaEnrollResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    otpauth_uri: str
+    qr_svg: str  # a `data:` URI
+
+
+class MfaVerifyResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    recovery_codes: list[str] | None  # only when MFA is first enabled

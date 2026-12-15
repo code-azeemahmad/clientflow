@@ -15,11 +15,14 @@ from app.core.deps import (
 )
 from app.core.errors import Problem
 from app.modules.auth import login as login_service
-from app.modules.auth import service, sessions
+from app.modules.auth import mfa, service, sessions
 from app.modules.auth.schemas import (
     LoginRequest,
     LoginResponse,
     MeResponse,
+    MfaCodeRequest,
+    MfaEnrollResponse,
+    MfaVerifyResponse,
     SignupRequest,
     VerifyEmailRequest,
 )
@@ -35,7 +38,24 @@ _UNAUTHENTICATED: dict[int | str, dict[str, Any]] = {
     HTTPStatus.UNAUTHORIZED.value: {"model": Problem, "description": "Not signed in"},
 }
 
+_MFA_ERRORS: dict[int | str, dict[str, Any]] = _UNAUTHENTICATED | {
+    HTTPStatus.CONFLICT.value: {"model": Problem, "description": "Wrong MFA state"},
+}
+_MFA_LIMIT = Depends(rate_limit("auth.mfa", "30/15m"))  # per IP, on top of the account limit
+
 auth_router = APIRouter(prefix="/auth", tags=["auth"], responses=_PUBLIC_ERRORS)
+
+
+def _set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        sessions.SESSION_COOKIE,
+        token,
+        max_age=int(sessions.ABSOLUTE_LIFETIME.total_seconds()),
+        path="/",
+        secure=True,
+        httponly=True,
+        samesite="lax",
+    )
 
 
 @auth_router.get("/csrf", status_code=HTTPStatus.NO_CONTENT, response_class=Response)
@@ -57,17 +77,52 @@ def login(body: LoginRequest, request: Request, response: Response) -> LoginResp
         client=client_ip(request),
         previous_token=request.cookies.get(sessions.SESSION_COOKIE),
     )
-    response.set_cookie(
-        sessions.SESSION_COOKIE,
-        result.token,
-        max_age=int(sessions.ABSOLUTE_LIFETIME.total_seconds()),
-        path="/",
-        secure=True,
-        httponly=True,
-        samesite="lax",
-    )
+    _set_session_cookie(response, result.token)
     set_csrf_cookie(response)
     return LoginResponse(mfa_enrolled=result.mfa_enrolled)
+
+
+@auth_router.post("/mfa/enroll", responses=_MFA_ERRORS, dependencies=[_MFA_LIMIT])
+def mfa_enroll(
+    response: Response, staff: Annotated[StaffContext, Depends(current_session)]
+) -> MfaEnrollResponse:
+    """Start TOTP enrolment: the `otpauth://` URI and its QR code."""
+    response.headers["Cache-Control"] = "no-store"  # carries the secret
+    return mfa.enroll(staff)
+
+
+@auth_router.post("/mfa/verify", responses=_MFA_ERRORS, dependencies=[_MFA_LIMIT])
+def mfa_verify(
+    body: MfaCodeRequest,
+    request: Request,
+    response: Response,
+    staff: Annotated[StaffContext, Depends(current_session)],
+) -> MfaVerifyResponse:
+    """Pass MFA with a TOTP code; the first time also returns the recovery codes."""
+    result = mfa.verify(staff, body.code, request_meta(request))
+    _set_session_cookie(response, result.token)
+    set_csrf_cookie(response)
+    response.headers["Cache-Control"] = "no-store"
+    return MfaVerifyResponse(recovery_codes=result.recovery_codes)
+
+
+@auth_router.post(
+    "/mfa/recover",
+    status_code=HTTPStatus.NO_CONTENT,
+    response_class=Response,
+    responses=_MFA_ERRORS,
+    dependencies=[_MFA_LIMIT],
+)
+def mfa_recover(
+    body: MfaCodeRequest,
+    request: Request,
+    response: Response,
+    staff: Annotated[StaffContext, Depends(current_session)],
+) -> None:
+    """Pass MFA with a single-use recovery code."""
+    result = mfa.recover(staff, body.code, request_meta(request))
+    _set_session_cookie(response, result.token)
+    set_csrf_cookie(response)
 
 
 @auth_router.post(

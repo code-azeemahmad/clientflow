@@ -26,6 +26,26 @@ const injectedRtkApi = api
         query: () => ({ url: `/api/v1/auth/me` }),
         providesTags: ["auth"],
       }),
+      mfaEnroll: build.mutation<MfaEnrollApiResponse, MfaEnrollApiArg>({
+        query: () => ({ url: `/api/v1/auth/mfa/enroll`, method: "POST" }),
+        invalidatesTags: ["auth"],
+      }),
+      mfaRecover: build.mutation<MfaRecoverApiResponse, MfaRecoverApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/auth/mfa/recover`,
+          method: "POST",
+          body: queryArg.mfaCodeRequest,
+        }),
+        invalidatesTags: ["auth"],
+      }),
+      mfaVerify: build.mutation<MfaVerifyApiResponse, MfaVerifyApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/auth/mfa/verify`,
+          method: "POST",
+          body: queryArg.mfaCodeRequest,
+        }),
+        invalidatesTags: ["auth"],
+      }),
       signup: build.mutation<SignupApiResponse, SignupApiArg>({
         query: (queryArg) => ({
           url: `/api/v1/auth/signup`,
@@ -61,6 +81,18 @@ export type LogoutApiResponse = unknown;
 export type LogoutApiArg = void;
 export type MeApiResponse = /** status 200 Successful Response */ MeResponse;
 export type MeApiArg = void;
+export type MfaEnrollApiResponse =
+  /** status 200 Successful Response */ MfaEnrollResponse;
+export type MfaEnrollApiArg = void;
+export type MfaRecoverApiResponse = unknown;
+export type MfaRecoverApiArg = {
+  mfaCodeRequest: MfaCodeRequest;
+};
+export type MfaVerifyApiResponse =
+  /** status 200 Successful Response */ MfaVerifyResponse;
+export type MfaVerifyApiArg = {
+  mfaCodeRequest: MfaCodeRequest;
+};
 export type SignupApiResponse = unknown;
 export type SignupApiArg = {
   signupRequest: SignupRequestWrite;
@@ -122,6 +154,16 @@ export type MeResponse = {
   usage: MeUsage;
   user: MeUser;
 };
+export type MfaEnrollResponse = {
+  otpauth_uri: string;
+  qr_svg: string;
+};
+export type MfaCodeRequest = {
+  code: string;
+};
+export type MfaVerifyResponse = {
+  recovery_codes: string[] | null;
+};
 export type SignupRequest = {
   country: string;
   email: string;
@@ -154,6 +196,9 @@ export const {
   useLogoutMutation,
   useMeQuery,
   useLazyMeQuery,
+  useMfaEnrollMutation,
+  useMfaRecoverMutation,
+  useMfaVerifyMutation,
   useSignupMutation,
   useVerifyEmailMutation,
   useHealthzQuery,

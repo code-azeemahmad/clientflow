@@ -8,17 +8,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from tests.security.routes import api_routes
 
-NON_GET_ROUTES = sorted(
-    (method, path)
-    for path, operations in create_app().openapi()["paths"].items()
-    for method in operations
-    if method != "get"
-)
+NON_GET_ROUTES = [(method, path) for method, path in api_routes(create_app()) if method != "GET"]
 
 
 def test_there_are_routes_to_check() -> None:
-    assert ("post", "/api/v1/auth/login") in NON_GET_ROUTES
+    assert ("POST", "/api/v1/auth/login") in NON_GET_ROUTES
 
 
 @pytest.mark.parametrize(("method", "path"), NON_GET_ROUTES)
@@ -35,6 +31,6 @@ def test_route_needs_a_matching_csrf_header(
     headers = {} if header is None else {"X-CSRF-Token": header}
 
     # The body is invalid on purpose: the CSRF check answers before validation does.
-    response = browser.request(method.upper(), path, json={}, headers=headers)
+    response = browser.request(method, path, json={}, headers=headers)
 
     assert (response.status_code, response.json()["code"]) == (403, "csrf_failed")

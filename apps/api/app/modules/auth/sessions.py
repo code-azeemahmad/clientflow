@@ -2,7 +2,8 @@
 
 The raw token lives only in the `cf_session` cookie; the table holds its SHA-256. A session
 ends 7 days after it starts, after 12 idle hours, when revoked, or when the user stops being a
-member of the firm (`resolve_session` checks the last two).
+member of the firm (`resolve_session` checks the last two). One that has not passed MFA ends 15
+minutes after it starts: a stolen password alone buys a short session.
 """
 
 from dataclasses import dataclass
@@ -22,6 +23,7 @@ from app.modules.firms.models import MemberRole
 SESSION_COOKIE = "cf_session"
 ABSOLUTE_LIFETIME = timedelta(days=7)
 IDLE_TIMEOUT = timedelta(hours=12)
+PRE_MFA_LIFETIME = timedelta(minutes=15)  # from the start, however busy
 # `last_seen_at` is only as precise as this, to spare a write on every request.
 TOUCH_INTERVAL = timedelta(minutes=1)
 
@@ -70,10 +72,12 @@ def resolve(raw_token: str) -> StaffContext | None:
         if found is None or found.expires_at <= now:
             return None
         this_session = StaffSession.id == found.session_id
-        last_seen_at = db.execute(
-            select(StaffSession.last_seen_at).where(this_session)
-        ).scalar_one()
+        created_at, last_seen_at = db.execute(
+            select(StaffSession.created_at, StaffSession.last_seen_at).where(this_session)
+        ).one()
         if now - last_seen_at >= IDLE_TIMEOUT:
+            return None
+        if not found.mfa_verified and now - created_at >= PRE_MFA_LIFETIME:
             return None
         if now - last_seen_at >= TOUCH_INTERVAL:
             db.execute(update(StaffSession).where(this_session).values(last_seen_at=now))
@@ -101,3 +105,25 @@ def revoke_token(db: Session, raw_token: str) -> None:
         .where(StaffSession.token_hash == hash_token(raw_token), StaffSession.revoked_at.is_(None))
         .values(revoked_at=datetime.now(UTC))
     )
+
+
+def rotate_after_mfa(db: Session, session_id: UUID) -> str | None:
+    """Mark a session as having passed MFA under a new token; the old cookie stops working.
+
+    Its start and absolute expiry stay. None if the session was revoked, already passed, or is
+    past its pre-MFA lifetime (it may have been resolved just before that ran out).
+    """
+    raw, token_hash = new_token()
+    started_after = datetime.now(UTC) - PRE_MFA_LIFETIME
+    rotated = db.execute(
+        update(StaffSession)
+        .where(
+            StaffSession.id == session_id,
+            StaffSession.revoked_at.is_(None),
+            StaffSession.mfa_verified.is_(False),
+            StaffSession.created_at > started_after,
+        )
+        .values(token_hash=token_hash, mfa_verified=True)
+        .returning(StaffSession.id)
+    ).scalar_one_or_none()
+    return None if rotated is None else raw

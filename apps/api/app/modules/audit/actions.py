@@ -18,6 +18,7 @@ class AuditAction(StrEnum):
     PASSWORD_RESET = "auth.password_reset"  # noqa: S105 - action name
     MFA_ENROLLED = "auth.mfa_enrolled"
     MFA_VERIFIED = "auth.mfa_verified"
+    MFA_FAILED = "auth.mfa_failed"
     MFA_RECOVERY_CODE_USED = "auth.mfa_recovery_code_used"
     # firm and members (P2)
     FIRM_CREATED = "firm.created"

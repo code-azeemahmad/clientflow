@@ -7,7 +7,7 @@ codes are stored as SHA-256 hashes, the TOTP secret Fernet-encrypted; never raw.
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, ForeignKey, LargeBinary, false, func, text
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, LargeBinary, false, func, text
 from sqlalchemy.dialects.postgresql import CITEXT, INET
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -29,6 +29,7 @@ class User(Base):
     email_verified_at: Mapped[datetime | None]
     mfa_secret_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
     mfa_enabled_at: Mapped[datetime | None]
+    mfa_last_totp_step: Mapped[int | None] = mapped_column(BigInteger)  # a code works once
     failed_login_count: Mapped[int] = mapped_column(server_default=text("0"))
     locked_until: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
