@@ -4,15 +4,17 @@ import re
 import secrets
 import unicodedata
 from datetime import UTC, datetime
+from typing import cast
 from uuid import UUID
 
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.plans import TRIAL_LENGTH, TRIAL_PLAN
 from app.core.request_context import RequestMeta
 from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Actor, Entity, record
-from app.modules.firms.models import Firm, Membership
+from app.modules.firms.models import Firm, MemberRole, Membership
 
 _SLUG_STEM_LENGTH = 50  # leaves room for "-<8 hex>" within the 63-character CHECK
 _NOT_SLUG = re.compile(r"[^a-z0-9]+")
@@ -64,3 +66,28 @@ def provision_firm(  # noqa: PLR0913 - the firm's sign-up fields
         Entity("firm", firm_id),
         request_meta=request_meta,
     )
+
+
+def first_firm_of(db: Session, user_id: UUID) -> UUID | None:
+    """The firm a user signs in to: their oldest live membership (works before any tenant)."""
+    firm_id: UUID | None = db.execute(
+        text("SELECT firm_id FROM memberships_for_user(:user_id) LIMIT 1"), {"user_id": user_id}
+    ).scalar_one_or_none()
+    return firm_id
+
+
+def member_role(db: Session, firm_id: UUID, user_id: UUID) -> MemberRole | None:
+    role = db.execute(
+        select(Membership.role).where(Membership.firm_id == firm_id, Membership.user_id == user_id)
+    ).scalar_one_or_none()
+    return cast("MemberRole | None", role)  # the column's CHECK allows no other value
+
+
+def get_firm(db: Session, firm_id: UUID) -> Firm:
+    return db.execute(select(Firm).where(Firm.id == firm_id)).scalar_one()
+
+
+def count_members(db: Session, firm_id: UUID) -> int:
+    return db.execute(
+        select(func.count()).select_from(Membership).where(Membership.firm_id == firm_id)
+    ).scalar_one()

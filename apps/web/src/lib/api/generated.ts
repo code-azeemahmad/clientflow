@@ -6,6 +6,26 @@ const injectedRtkApi = api
   })
   .injectEndpoints({
     endpoints: (build) => ({
+      csrf: build.query<CsrfApiResponse, CsrfApiArg>({
+        query: () => ({ url: `/api/v1/auth/csrf` }),
+        providesTags: ["auth"],
+      }),
+      login: build.mutation<LoginApiResponse, LoginApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/auth/login`,
+          method: "POST",
+          body: queryArg.loginRequest,
+        }),
+        invalidatesTags: ["auth"],
+      }),
+      logout: build.mutation<LogoutApiResponse, LogoutApiArg>({
+        query: () => ({ url: `/api/v1/auth/logout`, method: "POST" }),
+        invalidatesTags: ["auth"],
+      }),
+      me: build.query<MeApiResponse, MeApiArg>({
+        query: () => ({ url: `/api/v1/auth/me` }),
+        providesTags: ["auth"],
+      }),
       signup: build.mutation<SignupApiResponse, SignupApiArg>({
         query: (queryArg) => ({
           url: `/api/v1/auth/signup`,
@@ -30,6 +50,17 @@ const injectedRtkApi = api
     overrideExisting: false,
   });
 export { injectedRtkApi as api };
+export type CsrfApiResponse = unknown;
+export type CsrfApiArg = void;
+export type LoginApiResponse =
+  /** status 200 Successful Response */ LoginResponse;
+export type LoginApiArg = {
+  loginRequest: LoginRequestWrite;
+};
+export type LogoutApiResponse = unknown;
+export type LogoutApiArg = void;
+export type MeApiResponse = /** status 200 Successful Response */ MeResponse;
+export type MeApiArg = void;
 export type SignupApiResponse = unknown;
 export type SignupApiArg = {
   signupRequest: SignupRequestWrite;
@@ -55,6 +86,41 @@ export type Problem = {
   status: number;
   title: string;
   type: string;
+};
+export type LoginResponse = {
+  mfa_enrolled: boolean;
+};
+export type LoginRequest = {
+  email: string;
+};
+export type LoginRequestWrite = {
+  email: string;
+  password: string;
+};
+export type MeFirm = {
+  country: string;
+  id: string;
+  name: string;
+  slug: string;
+  timezone: string;
+};
+export type MeUsage = {
+  active_clients: number;
+  staff_users: number;
+  storage_bytes: number;
+};
+export type MeUser = {
+  email: string;
+  full_name: string;
+  id: string;
+};
+export type MeResponse = {
+  firm: MeFirm;
+  is_demo: boolean;
+  plan: "trial" | "solo" | "practice" | "firm" | "demo";
+  role: "owner" | "staff";
+  usage: MeUsage;
+  user: MeUser;
 };
 export type SignupRequest = {
   country: string;
@@ -82,6 +148,12 @@ export type HealthResponse = {
   status: "ok";
 };
 export const {
+  useCsrfQuery,
+  useLazyCsrfQuery,
+  useLoginMutation,
+  useLogoutMutation,
+  useMeQuery,
+  useLazyMeQuery,
   useSignupMutation,
   useVerifyEmailMutation,
   useHealthzQuery,

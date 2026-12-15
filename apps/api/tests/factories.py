@@ -44,9 +44,9 @@ def make_user(email: str | None = None, **overrides: Any) -> UUID:
     return user_id
 
 
-def make_membership(firm_id: UUID, user_id: UUID, role: str = "owner") -> None:
+def make_membership(firm_id: UUID, user_id: UUID, role: str = "owner", **overrides: Any) -> None:
     with tenant_session(firm_id) as db:
-        db.add(Membership(firm_id=firm_id, user_id=user_id, role=role))
+        db.add(Membership(firm_id=firm_id, user_id=user_id, role=role, **overrides))
 
 
 def make_staff(firm_id: UUID, role: str = "owner", **user_overrides: Any) -> UUID:

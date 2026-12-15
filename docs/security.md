@@ -31,9 +31,13 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
     - The enrolment QR and URI carry the secret: `Cache-Control: no-store`, never logged, and only served before `mfa_enabled_at`.
   - `qr_svg_data_uri`: segno SVG, inline, with no external request.
   - `encrypt_field`/`decrypt_field`: Fernet with `FIELD_ENCRYPTION_KEY`. Fernet is AES-128-CBC + HMAC-SHA256, kept over AES-256-GCM: approved, authenticated, and with no nonce handling of our own. Key rotation (MultiFernet with a previous key, plus a re-encrypt task) is a follow-up.
-- Lockout: 10 failures / 15 min per account → `locked_until`; generic error messages; constant-time compare.
+- Lockout: 10 failures / 15 min per account → `locked_until` for 15 min; generic error messages; constant-time compare.
+  - The window is a Valkey sliding window (`auth.login_failure`); `users.failed_login_count` counts failures since the last success and is informational.
+  - Attempts while locked do not count and do not extend the lock. A correct password is refused while locked.
+  - Anyone can lock a known account by guessing wrongly; the lock is short, and password reset (T2.6) must clear it.
+- Login (`modules/auth/login.py`): unknown address, wrong password, unverified, locked and no-firm all answer the same `401` and run one argon2 verification. A known account also writes an audit event (`auth.login_failed` with a reason), so timing differs by a few database writes. Attempts on a locked account write nothing, so they cannot grow the audit log. A successful login ends the session the browser already held, upgrades an outdated password hash, and opens the new session in the user's oldest firm.
 - MFA: TOTP (pyotp, 30 s, ±1 step); secret encrypted with `FIELD_ENCRYPTION_KEY`; 10 recovery codes hashed; MFA mandatory for all non-demo staff before any `S` endpoint.
-- Sessions: random 256-bit token in `cf_session` (HttpOnly, Secure, SameSite=Lax, Path=/); only SHA-256 stored; 12 h idle, 7 d absolute; rotate token on MFA verify and privilege change; revoke all on password reset/member removal (the schema does not tie a session to a membership: `remove_member` must revoke that user's sessions for the firm in the same transaction). `resolve_session` also ignores revoked and expired sessions, sessions of deleted or expired-demo firms and of users no longer members (defence in depth).
+- Sessions (`modules/auth/sessions.py`; dependencies `current_session`, `current_staff`, `require_owner` in `core/deps.py`): random 256-bit token in `cf_session` (HttpOnly, Secure, SameSite=Lax, Path=/); only SHA-256 stored; 12 h idle, 7 d absolute (`last_seen_at` is written at most once a minute); rotate token on MFA verify and privilege change; revoke all on password reset/member removal (the schema does not tie a session to a membership: `remove_member` must revoke that user's sessions for the firm in the same transaction). `resolve_session` also ignores revoked and expired sessions, sessions of deleted or expired-demo firms and of users no longer members (defence in depth).
 - Audit trail: written only through `app/modules/audit/service.py::record(db, firm_id, actor, action, entity, *, metadata, request_meta)` inside the same `tenant_session` as the change (it refuses a session for another firm, and RLS rejects one too). Actions are `AuditAction` constants (`modules/audit/actions.py`). Metadata carries ids and field names, never secrets:
   - secret-looking keys are stored as `[redacted]`;
   - URL query strings, DSN passwords and `token=`-style values inside strings are redacted;
@@ -55,7 +59,7 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
   - the verification email carries no firm or person name, because anyone can sign up with someone else's address;
   - verifying takes the link **and** the sign-up password, so someone who registers another person's address cannot get the account activated by its owner. A wrong password leaves the link usable; guesses are limited to 10 per hour per account;
   - an owner whose address was registered first recovers through password reset (T2.6), which must also mark the email verified, remove MFA and recovery codes, revoke sessions and outstanding tokens, and deal with any members or invites added by whoever registered it;
-  - login (T2.4) must give unverified accounts the same generic `401` and no session, otherwise sign-up reveals which addresses have accounts.
+  - login gives unverified accounts the same generic `401` and no session, otherwise sign-up would reveal which addresses have accounts.
 - Demo users: no password, no MFA, `is_demo=true`, session limited to their demo firm, cannot change email/password, cannot invite.
 
 ## 3. Client portal tokens
@@ -76,7 +80,7 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
 
 ## 5. CSRF, CORS, headers
 
-- Double-submit: `cf_csrf` cookie (not HttpOnly) + `X-CSRF-Token` header on every non-GET; plus SameSite=Lax.
+- Double-submit: `cf_csrf` cookie (not HttpOnly) + `X-CSRF-Token` header on every non-GET; plus SameSite=Lax. `create_app` applies `core/csrf.py::csrf_protect` to every route, so new routes are covered by default. A new token is set by `GET /auth/csrf` and on login.
 - No CORS for the app (same origin). Webhook routes exempt from CSRF (signature instead).
 - Nginx headers: `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` (portal landing: `no-referrer`), `Permissions-Policy: camera=(), microphone=(), geolocation=()`, `X-Frame-Options: DENY`.
 - CSP (set by Next.js): `default-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://<account>.r2.cloudflarestorage.com https://*.paddle.com; frame-src https://*.paddle.com; script-src 'self' 'nonce-…' https://cdn.paddle.com; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`. Verify the Paddle.js domains in Paddle's docs.

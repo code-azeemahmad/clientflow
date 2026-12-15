@@ -1,5 +1,6 @@
 """Shared test helpers (importable; fixtures stay in conftest.py)."""
 
+import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -7,6 +8,7 @@ from pathlib import Path
 from uuid import UUID
 
 from alembic.config import Config
+from fastapi.testclient import TestClient
 from sqlalchemy import Connection, Engine, make_url, text
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -68,3 +70,11 @@ def insert_note(db: Session, table: str, firm_id: UUID, note: str) -> None:
 def notes(db: Session, table: str) -> list[str]:
     rows = db.execute(text(f"SELECT note FROM {table} ORDER BY note"))  # noqa: S608
     return [row.note for row in rows]
+
+
+def with_csrf(client: TestClient) -> TestClient:
+    """Give `client` a `cf_csrf` cookie and the matching header, as the web app does."""
+    token = secrets.token_urlsafe(32)
+    client.cookies.set("cf_csrf", token)
+    client.headers["X-CSRF-Token"] = token
+    return client

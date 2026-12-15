@@ -29,6 +29,7 @@ from app.modules.firms.models import Firm, Membership
 from app.workers.celery_app import celery_app
 from app.workers.tasks import emails as email_tasks
 from tests.factories import make_firm, make_staff, make_user
+from tests.support import with_csrf
 
 SIGNUP = "/api/v1/auth/signup"
 VERIFY = "/api/v1/auth/verify-email"
@@ -56,7 +57,7 @@ def outbox(monkeypatch: pytest.MonkeyPatch) -> list[EmailMessage]:
 
 @pytest.fixture
 def api(client: TestClient, db: Connection, valkey_client: redis.Redis) -> TestClient:
-    return client
+    return with_csrf(client)
 
 
 def _signup(api: TestClient, **overrides: Any) -> Response:

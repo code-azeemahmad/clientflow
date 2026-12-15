@@ -9,10 +9,11 @@ person's address and have that person activate the account with a password they 
 """
 
 from datetime import UTC, datetime
+from typing import cast
 from uuid import UUID, uuid4
 
 import structlog
-from sqlalchemy import select, text, update
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -32,8 +33,16 @@ from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Actor, Entity, record
 from app.modules.auth.emails import EMAIL_LIFETIMES, AuthEmailKind
 from app.modules.auth.models import AuthToken, User
-from app.modules.auth.schemas import SignupRequest
+from app.modules.auth.schemas import (
+    MeFirm,
+    MeResponse,
+    MeUsage,
+    MeUser,
+    SignupRequest,
+)
+from app.modules.auth.sessions import StaffContext
 from app.modules.firms import service as firms_service
+from app.modules.firms.models import PlanCode
 from app.workers.tasks import emails as email_tasks
 
 log = structlog.get_logger()
@@ -155,6 +164,32 @@ def verify_email(raw_token: str, password: str, request_meta: RequestMeta) -> No
         )
 
 
+def describe_me(staff: StaffContext) -> MeResponse:
+    """The signed-in user, their firm and what it has used."""
+    with system_session() as db:
+        user = db.execute(select(User).where(User.id == staff.user_id)).scalar_one()
+    with tenant_session(staff.firm_id) as db:
+        firm = firms_service.get_firm(db, staff.firm_id)
+        staff_users = firms_service.count_members(db, staff.firm_id)
+    return MeResponse(
+        user=MeUser(id=user.id, email=user.email, full_name=user.full_name),
+        firm=MeFirm(
+            id=firm.id,
+            name=firm.name,
+            slug=firm.slug,
+            country=firm.country,
+            timezone=firm.timezone,
+        ),
+        role=staff.role,
+        plan=cast("PlanCode", firm.plan_code),  # limited by a CHECK
+        # TODO(T3.1): count active clients once the table exists.
+        usage=MeUsage(
+            active_clients=0, staff_users=staff_users, storage_bytes=firm.storage_bytes_used
+        ),
+        is_demo=firm.is_demo,
+    )
+
+
 def _check_password(password: str, email: str) -> None:
     problems = password_problems(password, email=email)
     if problems:
@@ -220,10 +255,7 @@ def _notify_existing(email: str) -> None:
             return
         firm_id = None
         if user.email_verified_at is None:
-            firm_id = db.execute(
-                text("SELECT firm_id FROM memberships_for_user(:user_id) LIMIT 1"),
-                {"user_id": user.id},
-            ).scalar_one_or_none()
+            firm_id = firms_service.first_firm_of(db, user.id)
     log.info("signup_for_existing_account", user_id=str(user.id))
     if firm_id is None:
         email_tasks.enqueue_auth_email(
