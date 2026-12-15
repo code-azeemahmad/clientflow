@@ -7,7 +7,17 @@ from app.core.validation import looks_like_link
 
 @pytest.mark.parametrize(
     "text",
-    ["https://evil.example", "www.evil", "pay-secure.com", "Smith.CO.uk Ltd", "a.bc"],
+    [
+        "https://evil.example",
+        "www.evil",
+        "pay-secure.com",
+        "Smith.CO.uk Ltd",
+        "a.bc",
+        "Pay at evil\uff0ecom",  # full-width full stop
+        "Pay at evil\u3002com",  # ideographic full stop
+        "Pay at evil\uff61com",  # half-width ideographic full stop
+        "\uff57\uff57\uff57.evil",  # full-width "www"
+    ],
 )
 def test_links_and_bare_domains_are_caught(text: str) -> None:
     assert looks_like_link(text)

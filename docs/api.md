@@ -101,11 +101,15 @@ Every non-2xx response is `Content-Type: application/problem+json` with this sha
 ### Clients
 | Method | Route | Auth | Purpose | Request → Response |
 |---|---|---|---|---|
-| GET | `/clients` | S | Search/list | `?q=&archived=false&cursor=` → page `{id, display_name, email, open_requests, email_status}` |
-| POST | `/clients` | S | Create | `{display_name, email, secondary_names?, phone?, external_ref?, notes?}` → `201 {client}` |
-| GET | `/clients/{id}` | S | Workspace | → `{client, requests:[summary]}` |
-| PATCH | `/clients/{id}` | S | Edit | partial → `200 {client}` |
-| POST | `/clients/{id}/archive` | S | Archive | `{cancel_open_requests: bool}` → `200` |
+| GET | `/clients` | S | Search/list, by name then id; `no-store` | `?q=&archived=false&limit=50&cursor=` → page `{id, display_name, email, open_requests, email_status}`; `q` (≤ 100, one line) matches part of the name or email, wildcards literal; a bad `cursor` → `422` field `cursor` code `invalid_cursor`; unknown query parameters → `422` |
+| POST | `/clients` | S | Create (every `/clients` response is `no-store`) | `{display_name, email, secondary_names?, phone?, external_ref?, notes?}` → `201 {client}`; `409 client_email_taken` when a live client of this firm uses the email (any case) |
+| GET | `/clients/{id}` | S | Workspace; `no-store` | → `{client, requests:[{id, title, due_date, status, progress:{done,total}, overdue}]}`, newest first; `404` missing or another firm's |
+| PATCH | `/clients/{id}` | S | Edit | partial → `200 {client}`; `null` clears `phone`/`external_ref`/`notes` (blank notes are stored as `null`); `null` for `display_name`/`email`/`secondary_names` → `422 not_nullable`; `409 client_email_taken`; `409 client_archived` |
+| POST | `/clients/{id}/archive` | S | Archive (frees the email address; archiving again changes nothing) | optional `{cancel_open_requests: bool}` (default false) → `200 {client}`; open requests (draft, sent, in progress) → `409 client_has_open_requests` unless `cancel_open_requests`, which cancels them and stops their reminders; the client's recurring series stop |
+
+**Client fields.** `display_name` 1–200 and each of ≤ 10 `secondary_names`: one line, no control characters, nothing a mail client would show as a link (they appear in emails). `email`: as for sign-up. `phone`: digits, spaces, `+ ( ) . -`, 3–40. `external_ref` ≤ 100, one line. `notes` ≤ 2000, may span lines.
+
+**Request rules (owner 2026-12-15).** Open = `draft`, `sent` or `in_progress`. Progress = items `accepted` or `not_applicable` out of all items. Overdue = past `due_date` in the firm's time zone while `sent` or `in_progress`.
 
 ### Templates and doc types
 | Method | Route | Auth | Purpose | Request → Response |

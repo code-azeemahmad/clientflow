@@ -5,6 +5,7 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 ## [Unreleased]
 
 ### Added
+- Clients (API): staff add, search, page through, edit and archive clients, and open a client's workspace with each request's progress and whether it is overdue. Archiving a client with open requests needs explicit confirmation, which cancels them.
 - Starter checklists (API): every new practice starts with its own editable copies of *UK MTD quarterly*, *UK year-end* and *General onboarding*, and `GET /doc-types` lists the document types a checklist item can ask for.
 
 ## [0.2.0] - 2026-12-15  (P2 Auth & firm)

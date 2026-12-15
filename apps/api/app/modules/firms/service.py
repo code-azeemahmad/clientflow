@@ -3,9 +3,10 @@
 import re
 import secrets
 import unicodedata
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import cast
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -86,6 +87,12 @@ def member_role(db: Session, firm_id: UUID, user_id: UUID) -> MemberRole | None:
 
 def get_firm(db: Session, firm_id: UUID) -> Firm:
     return db.execute(select(Firm).where(Firm.id == firm_id)).scalar_one()
+
+
+def firm_today(db: Session, firm_id: UUID) -> date:
+    """Today's date where the firm is (due dates and "overdue" use the firm's time zone)."""
+    timezone = db.execute(select(Firm.timezone).where(Firm.id == firm_id)).scalar_one()
+    return datetime.now(ZoneInfo(timezone)).date()
 
 
 def count_members(db: Session, firm_id: UUID) -> int:

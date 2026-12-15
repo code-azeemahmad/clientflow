@@ -14,6 +14,7 @@ from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
 from app.core.ops import ops_router
 from app.modules.auth.router import auth_router
+from app.modules.clients.router import clients_router
 from app.modules.firms.router import firm_router
 from app.modules.templates.router import templates_router
 from app.seed import catalog
@@ -53,6 +54,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(ops_router, prefix=API_PREFIX)
     app.include_router(auth_router, prefix=API_PREFIX)
     app.include_router(firm_router, prefix=API_PREFIX)
+    app.include_router(clients_router, prefix=API_PREFIX)
     app.include_router(templates_router, prefix=API_PREFIX)
     return app
 

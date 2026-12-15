@@ -1,6 +1,7 @@
 """Input checks shared by request schemas and queued-job arguments."""
 
 import re
+import unicodedata
 
 from app.core.request_context import strip_control_characters
 
@@ -29,5 +30,26 @@ def looks_like_link(value: str) -> bool:
     Names go into email sent from our domain, so they must not carry a phishing link. The
     price: a name written like `J.Smith` is refused too (`J. Smith` is fine).
     """
-    lowered = value.lower()
-    return "://" in lowered or "www." in lowered or _DOMAIN_LIKE.search(value) is not None
+    # NFKC folds full-width letters and dots (U+FF0E, U+FF61); IDNA also reads U+3002 as a dot.
+    folded = unicodedata.normalize("NFKC", value).replace("\u3002", ".")
+    lowered = folded.lower()
+    return "://" in lowered or "www." in lowered or _DOMAIN_LIKE.search(folded) is not None
+
+
+def one_line(value: str) -> str:
+    """Collapse whitespace to single spaces; `ValueError` on control or invisible characters."""
+    line = " ".join(value.split())
+    if strip_control_characters(line) != line:
+        raise ValueError("control characters are not allowed")
+    return line
+
+
+def clean_name(value: str) -> str:
+    """One visible line, no links: names appear in email that carries our domain.
+
+    Raises `ValueError` for anything a mail client could turn into a link (`looks_like_link`).
+    """
+    line = one_line(value)
+    if looks_like_link(line):
+        raise ValueError("not a name")
+    return line

@@ -7,8 +7,7 @@ from zoneinfo import available_timezones
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 
-from app.core.request_context import strip_control_characters
-from app.core.validation import MAX_EMAIL_LENGTH, is_single_address, looks_like_link
+from app.core.validation import MAX_EMAIL_LENGTH, clean_name, is_single_address
 from app.modules.firms.models import MemberRole, PlanCode
 
 MAX_NAME_LENGTH = 120  # CHECKs on firms.name and users.full_name
@@ -39,14 +38,6 @@ LEGACY_TIMEZONES = {
 _NOT_ZONES = frozenset({"Factory", "localtime", "posixrules"})  # files, not places
 
 
-def _name(value: str) -> str:
-    """One visible line, no links: names appear in email that carries our domain."""
-    line = " ".join(value.split())
-    if strip_control_characters(line) != line or looks_like_link(line):
-        raise ValueError("not a name")
-    return line
-
-
 def _email(value: str) -> str:
     address = value.strip()
     domain = address.rpartition("@")[2]
@@ -71,7 +62,7 @@ def _timezone(value: str) -> str:
 
 
 Name = Annotated[
-    str, AfterValidator(_name), StringConstraints(min_length=1, max_length=MAX_NAME_LENGTH)
+    str, AfterValidator(clean_name), StringConstraints(min_length=1, max_length=MAX_NAME_LENGTH)
 ]
 EmailAddress = Annotated[
     str, StringConstraints(max_length=MAX_EMAIL_LENGTH), AfterValidator(_email)

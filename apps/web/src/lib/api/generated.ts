@@ -1,5 +1,11 @@
 import { baseApi as api } from "./baseApi";
-export const addTagTypes = ["auth", "templates", "firm", "ops"] as const;
+export const addTagTypes = [
+  "auth",
+  "clients",
+  "templates",
+  "firm",
+  "ops",
+] as const;
 const injectedRtkApi = api
   .enhanceEndpoints({
     addTagTypes,
@@ -93,6 +99,53 @@ const injectedRtkApi = api
           body: queryArg.verifyEmailRequest,
         }),
         invalidatesTags: ["auth"],
+      }),
+      listClients: build.query<ListClientsApiResponse, ListClientsApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/clients`,
+          params: {
+            q: queryArg.q,
+            archived: queryArg.archived,
+            limit: queryArg.limit,
+            cursor: queryArg.cursor,
+          },
+        }),
+        providesTags: ["clients"],
+      }),
+      createClient: build.mutation<CreateClientApiResponse, CreateClientApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/api/v1/clients`,
+            method: "POST",
+            body: queryArg.clientCreate,
+          }),
+          invalidatesTags: ["clients"],
+        },
+      ),
+      getClient: build.query<GetClientApiResponse, GetClientApiArg>({
+        query: (queryArg) => ({ url: `/api/v1/clients/${queryArg.clientId}` }),
+        providesTags: ["clients"],
+      }),
+      updateClient: build.mutation<UpdateClientApiResponse, UpdateClientApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/api/v1/clients/${queryArg.clientId}`,
+            method: "PATCH",
+            body: queryArg.clientUpdate,
+          }),
+          invalidatesTags: ["clients"],
+        },
+      ),
+      archiveClient: build.mutation<
+        ArchiveClientApiResponse,
+        ArchiveClientApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/clients/${queryArg.clientId}/archive`,
+          method: "POST",
+          body: queryArg.body,
+        }),
+        invalidatesTags: ["clients"],
       }),
       listDocTypes: build.query<ListDocTypesApiResponse, ListDocTypesApiArg>({
         query: () => ({ url: `/api/v1/doc-types` }),
@@ -202,6 +255,36 @@ export type SignupApiArg = {
 export type VerifyEmailApiResponse = unknown;
 export type VerifyEmailApiArg = {
   verifyEmailRequest: VerifyEmailRequestWrite;
+};
+export type ListClientsApiResponse =
+  /** status 200 Successful Response */ ClientPage;
+export type ListClientsApiArg = {
+  q?: string | null;
+  archived?: boolean;
+  limit?: number;
+  cursor?: string | null;
+};
+export type CreateClientApiResponse =
+  /** status 201 Successful Response */ ClientOut;
+export type CreateClientApiArg = {
+  clientCreate: ClientCreate;
+};
+export type GetClientApiResponse =
+  /** status 200 Successful Response */ ClientWorkspace;
+export type GetClientApiArg = {
+  clientId: string;
+};
+export type UpdateClientApiResponse =
+  /** status 200 Successful Response */ ClientOut;
+export type UpdateClientApiArg = {
+  clientId: string;
+  clientUpdate: ClientUpdate;
+};
+export type ArchiveClientApiResponse =
+  /** status 200 Successful Response */ ClientOut;
+export type ArchiveClientApiArg = {
+  clientId: string;
+  body: ArchiveRequest | null;
 };
 export type ListDocTypesApiResponse =
   /** status 200 Successful Response */ DocTypeList;
@@ -337,6 +420,65 @@ export type VerifyEmailRequestWrite = {
   password: string;
   token: string;
 };
+export type ClientListItem = {
+  display_name: string;
+  email: string;
+  email_status: "ok" | "bounced" | "unsubscribed";
+  id: string;
+  open_requests: number;
+};
+export type ClientPage = {
+  items: ClientListItem[];
+  next_cursor: string | null;
+};
+export type ClientOut = {
+  archived_at: string | null;
+  created_at: string;
+  display_name: string;
+  email: string;
+  email_status: "ok" | "bounced" | "unsubscribed";
+  external_ref: string | null;
+  id: string;
+  notes: string | null;
+  phone: string | null;
+  secondary_names: string[];
+  updated_at: string;
+};
+export type ClientCreate = {
+  display_name: string;
+  email: string;
+  external_ref?: string | null;
+  notes?: string | null;
+  phone?: string | null;
+  secondary_names?: string[];
+};
+export type Progress = {
+  done: number;
+  total: number;
+};
+export type RequestSummary = {
+  due_date: string;
+  id: string;
+  overdue: boolean;
+  progress: Progress;
+  status: "draft" | "sent" | "in_progress" | "complete" | "cancelled";
+  title: string;
+};
+export type ClientWorkspace = {
+  client: ClientOut;
+  requests: RequestSummary[];
+};
+export type ClientUpdate = {
+  display_name?: string | null;
+  email?: string | null;
+  external_ref?: string | null;
+  notes?: string | null;
+  phone?: string | null;
+  secondary_names?: string[] | null;
+};
+export type ArchiveRequest = {
+  cancel_open_requests?: boolean;
+};
 export type DocTypeOut = {
   code: string;
   country: string | null;
@@ -412,6 +554,13 @@ export const {
   useResetPasswordMutation,
   useSignupMutation,
   useVerifyEmailMutation,
+  useListClientsQuery,
+  useLazyListClientsQuery,
+  useCreateClientMutation,
+  useGetClientQuery,
+  useLazyGetClientQuery,
+  useUpdateClientMutation,
+  useArchiveClientMutation,
   useListDocTypesQuery,
   useLazyListDocTypesQuery,
   useGetFirmSettingsQuery,

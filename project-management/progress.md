@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P3 — Core domain (P2 closed 2026-12-15; P0 only has the manual T0.7 left)
-- **Current task:** T3.3 Clients API
-- **Next task:** T3.4 Templates API (owner: T0.7 in parallel)
+- **Current task:** T3.4 Templates API
+- **Next task:** T3.5 Requests API (owner: T0.7 in parallel)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -47,6 +47,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-15 — T3.3 Clients API
+- **Done:** `GET/POST /clients`, `GET/PATCH /clients/{id}`, `POST /clients/{id}/archive` (S). Cursor pagination in `app/core/pagination.py` (opaque base64url JSON of `(display_name, id)`, keyset). Search by part of name or email (ILIKE, wildcards escaped). Workspace lists requests newest first with progress and overdue (firm time zone, `firms/service.py::firm_today`). `requests/service.py` holds the request rules shared with T3.5 (`OPEN_STATUSES`, `cancel_requests`, `stop_series`). `clean_name`/`one_line` moved to `core/validation.py`. `make openapi` regenerated the contract and RTK client.
+- **Decisions (owner 2026-12-15):** archive with open requests → `409 client_has_open_requests` unless `cancel_open_requests`; counting rules above.
+- **Reviews:** code: a 200-character name in a 4-byte script made a cursor longer than the limit (limit now 1,200, tested per script); required PATCH fields sent as `null` now `422 not_nullable` instead of silently ignored; blank notes stored as NULL; archive body optional; unique-email detection by constraint name. Security: no Critical/High. Fixed: M1 archive now deactivates the client's recurring series; M2 `cancel_requests` documented as the single cancel path; L2 NUL/lone surrogates in `q` or the cursor gave 500 → 422; L3 `no-store` on every `/clients` response; L4 full-width/ideographic dots slipped past the link check in names (NFKC fold). **Open for the owner:** M3 no per-firm cap on client creation (demo/trial abuse of disk); L1 no audit entry for client email change or archive. Info for T8: Nginx must not log query strings for `/clients` (search terms).
+- **Tests:** `test_clients_api.py` (create/dedupe/validation, paging incl. same names, search, wildcards, archived filter, open counts, no-store, query validation, workspace progress/overdue in firm time zone, PATCH, null fields, conflicts, archive variants, series stop, cross-tenant 404 with row untouched), `test_pagination.py`, `test_request_rules.py`, link-check cases; authz matrix rows. `make check` green (1200 backend, 102 web).
+- **Next:** T3.4 Templates API.
 
 ### 2026-12-15 — T3.2 seeds + provision firm
 - **Done:** `app/seed/doc_types.json` (17 codes; `p60`, `p11d`, `vat_return` marked `GB`) and `system_templates.json` (*UK MTD quarterly*, *UK year-end*, *General onboarding*), validated by `app/seed/catalog.py` (Pydantic, same limits as the column CHECKs, item doc types must exist, cached) and loaded in `create_app()`. `templates/service.py::copy_system_templates` runs in `provision_firm`, inside the sign-up transaction. `GET /api/v1/doc-types` (S). `make openapi` regenerated the contract and RTK client.
