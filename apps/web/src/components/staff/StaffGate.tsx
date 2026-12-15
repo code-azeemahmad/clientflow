@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 
 import { Alert } from "@/components/ui/Alert";
@@ -12,9 +11,10 @@ import { errorMessage, problemOf, statusOf } from "@/lib/forms";
  * The real sign-in check for staff pages (proxy.ts only looks for the cookie): `/auth/me`
  * answers 401 `mfa_required` before two-factor, and 401 when the session is gone. A 401 wins
  * over data kept from an earlier answer, so a session that ends hides the page at once.
+ * The redirect is a full page load on purpose: it drops the cached firm data, so whoever signs
+ * in next on this tab never sees the previous user's.
  */
 export function StaffGate({ children }: { children: ReactNode }) {
-  const router = useRouter();
   const { data, error, isLoading, refetch } = useMeQuery();
   const signedOut = statusOf(error) === 401;
   const mfaRequired = signedOut && problemOf(error)?.code === "mfa_required";
@@ -22,12 +22,12 @@ export function StaffGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!signedOut) return;
     const next = `${window.location.pathname}${window.location.search}`;
-    router.replace(
+    window.location.replace(
       mfaRequired
         ? `/mfa?${new URLSearchParams({ step: "verify", next })}`
         : `/login?${new URLSearchParams({ notice: "expired", next })}`,
     );
-  }, [signedOut, mfaRequired, router]);
+  }, [signedOut, mfaRequired]);
 
   if (signedOut || isLoading) {
     return (

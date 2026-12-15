@@ -12,7 +12,7 @@ PNPM_WEB  := pnpm --dir $(WEB_DIR)
 PSQL_USER := clientflow_owner
 DB_NAME   := clientflow
 
-.PHONY: help dev down migrate seed-dev psql test test-web e2e lint lint-api lint-web \
+.PHONY: help dev down dev-key migrate seed-dev psql test test-web e2e lint lint-api lint-web \
 	typecheck typecheck-api typecheck-web check hooks openapi
 
 help: ## List available targets
@@ -33,6 +33,9 @@ dev: $(COMPOSE_ENV) ## Start the local stack (web :3000, api :8000, mailpit :802
 
 down: $(COMPOSE_ENV) ## Stop the local stack
 	$(COMPOSE) down
+
+dev-key: ## Print a new FIELD_ENCRYPTION_KEY for apps/api/.env (local dev; never commit it)
+	@cd $(API_DIR) && uv run --locked python -c "from cryptography.fernet import Fernet; print('FIELD_ENCRYPTION_KEY=' + Fernet.generate_key().decode())"
 
 migrate: $(COMPOSE_ENV) ## Apply Alembic migrations (owner role, via MIGRATIONS_DATABASE_URL)
 	$(COMPOSE) exec api alembic upgrade head

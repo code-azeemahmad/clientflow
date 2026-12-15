@@ -26,7 +26,7 @@ Status: `todo` · `doing` · `done` · `blocked`. Only **one** task is `doing` a
 | T2.4 | Login, sessions, CSRF, logout, me | P2 | done | 2026-12-15 | logout also works before MFA; CSRF applies app-wide (webhooks need an exemption in P7) |
 | T2.5 | TOTP MFA + recovery + authz matrix scaffold | P2 | done | 2026-12-15 | adds `users.mfa_last_totp_step` (migration 0003); MFA guess caps added (15 min and 24 h + email); pre-MFA sessions end after 15 min |
 | T2.6 | Password reset, invites, members, firm settings | P2 | done | 2026-12-15 | D-30. Three PRs: reset; firm settings, members, invites; list/cancel invites with `auth_tokens.invited_by` (a removed member's invites are cancelled). Web (T2.7): `/reset` without a token must ask for an email (the MFA-failures email links there); `/reset` sends `Referrer-Policy: no-referrer` + `Cache-Control: no-store` and drops the token from the URL with `history.replaceState`; T8: Nginx logs `$uri`, not the query string |
-| T2.7 | Web auth pages, route guard, staff shell, settings | P2 | doing | | Owner 2026-12-15: two PRs (1: primitives, guard, auth pages; 2: shell, settings, E2E); proxy.ts cookie check + `/auth/me` in the shell; dev `/api` via Next rewrites |
+| T2.7 | Web auth pages, route guard, staff shell, settings | P2 | done | 2026-12-15 | Owner 2026-12-15: two PRs (1: primitives, guard, auth pages; 2: shell, settings, E2E); proxy.ts cookie check + `/auth/me` in the shell; dev `/api` via Next rewrites |
 | T3.1 | Migration 0002 (clients, templates, requests, items, notifications) | P3 | todo | | |
 | T3.2 | Seeds (doc types, system templates) + provision firm | P3 | todo | | |
 | T3.3 | Clients API | P3 | todo | | |

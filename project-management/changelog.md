@@ -5,6 +5,7 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 ## [Unreleased]
 
 ### Added
+- Staff workspace (web): a sidebar and header showing the practice, a user menu with sign-out, and a settings page where owners edit the practice's details, AI threshold and file retention, remove members, and invite or cancel invitations within their plan's seats.
 - Sign-in pages (web): sign up, verify email, sign in, two-factor setup with a QR code and one-time recovery codes, password reset and accepting an invitation; staff pages send signed-out visitors to sign in.
 - Firm settings, members and invitations (API): owners edit settings, invite staff within their plan's seats, and remove members; invited people create their account from the emailed link. Owners see pending invitations and can cancel one to free its seat; removing a member cancels the invitations they sent.
 - Password reset (API): a 30-minute emailed link sets a new password, signs the user out everywhere and, once a day, lifts a lockout. Two-factor authentication stays on.

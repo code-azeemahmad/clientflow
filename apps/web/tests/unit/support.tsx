@@ -38,7 +38,7 @@ export function problem(
 
 /** Stub fetch with `routes`; returns the calls made, as "METHOD /path" plus the JSON body. */
 export function stubApi(routes: Routes) {
-  const calls: { route: string; body: unknown }[] = [];
+  const calls: { route: string; body: unknown; csrf: string | null }[] = [];
   const queues = new Map(
     Object.entries(routes).map(([route, value]) => [
       route,
@@ -64,7 +64,11 @@ export function stubApi(routes: Routes) {
     vi.fn(async (request: Request) => {
       const route = `${request.method} ${new URL(request.url).pathname}`;
       const text = await request.text();
-      calls.push({ route, body: text ? JSON.parse(text) : undefined });
+      calls.push({
+        route,
+        body: text ? JSON.parse(text) : undefined,
+        csrf: request.headers.get("X-CSRF-Token"),
+      });
       const queue = queues.get(route);
       const next = queue && (queue.length > 1 ? queue.shift() : queue[0]);
       if (!next) throw new Error(`Unexpected API call: ${route}`);
@@ -95,4 +99,6 @@ export const router = { replace: vi.fn(), push: vi.fn(), refresh: vi.fn() };
 /** `vi.mock("next/navigation", async () => (await import("./support")).nextNavigationMock)` */
 export const nextNavigationMock = {
   useRouter: () => router,
+  // A snapshot of the URL; unlike Next's hook it does not re-render on history changes.
+  useSearchParams: () => new URLSearchParams(window.location.search),
 };
