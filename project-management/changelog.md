@@ -5,6 +5,7 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 ## [Unreleased]
 
 ### Added
+- Checklist templates (API): staff list, create, edit (the whole checklist is replaced in one step) and archive their practice's templates; each item asks for a document type from the catalogue.
 - Clients (API): staff add, search, page through, edit and archive clients, and open a client's workspace with each request's progress and whether it is overdue. Archiving a client with open requests needs explicit confirmation, which cancels them.
 - Starter checklists (API): every new practice starts with its own editable copies of *UK MTD quarterly*, *UK year-end* and *General onboarding*, and `GET /doc-types` lists the document types a checklist item can ask for.
 

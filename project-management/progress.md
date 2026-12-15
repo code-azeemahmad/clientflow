@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P3 — Core domain (P2 closed 2026-12-15; P0 only has the manual T0.7 left)
-- **Current task:** T3.4 Templates API
-- **Next task:** T3.5 Requests API (owner: T0.7 in parallel)
+- **Current task:** T3.5 Requests API + status machine + plan limits
+- **Next task:** T3.6 Items API (owner: T0.7 in parallel)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -47,6 +47,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-15 — T3.4 Templates API
+- **Done:** `GET/POST /templates`, `GET/PUT/DELETE /templates/{id}` (S). PUT replaces the template and all its items in one transaction (row lock `FOR NO KEY UPDATE`; items get new ids). Doc types checked against the seed catalogue (`422 unknown_doc_type` per item). `409 template_name_taken`, `template_archived`, `template_limit_reached` (200 per firm, firm-row lock). DELETE archives (`204`, idempotent). `multi_line` moved to `core/validation.py`; new `raw_cap()` checks the raw length before any cleaning validator (clients, templates, sign-up names). `StaffContext` imported for typing only in `templates/service.py` (import cycle via `firms.service`). `make openapi` regenerated the contract and RTK client.
+- **Decisions:** my defaults, listed in tasks.md (title rule, cap, uniqueness incl. archived).
+- **Reviews:** code: Must fix `updated_at` did not change when a PUT changed only the items (fixed, tested); lock weakened to `FOR NO KEY UPDATE`; a clearer message for titles like `P60.pdf` (the API shows `Invalid value.` for `value_error`, so api.md documents the rule). Security: no Critical/High. M1 cleaning ran before the length cap (10 MB field ≈ 1–2 s CPU): fixed with `raw_cap` on every cleaned field (tested < 0.1 s). **Open for the owner:** global body-size cap (413) / Nginx limit; L1 demo template cap + write rate limit; L2 `help_text` stays plain text and out of emails.
+- **Tests:** `test_templates_crud_api.py` (create, items in order, name uniqueness incl. archived and across firms, validation table, unknown doc type changes nothing, blank text → null, cap, list order/counts/archived, PUT replace, items-only PUT bumps `updated_at`, PUT conflicts leave rows untouched, archived 409, archive idempotent, cross-tenant 404 for GET/PUT/DELETE with rows untouched), `test_raw_cap.py`; authz matrix rows. `make check` green (1268 backend, 102 web).
+- **Next:** T3.5 Requests API.
 
 ### 2026-12-15 — T3.3 Clients API
 - **Done:** `GET/POST /clients`, `GET/PATCH /clients/{id}`, `POST /clients/{id}/archive` (S). Cursor pagination in `app/core/pagination.py` (opaque base64url JSON of `(display_name, id)`, keyset). Search by part of name or email (ILIKE, wildcards escaped). Workspace lists requests newest first with progress and overdue (firm time zone, `firms/service.py::firm_today`). `requests/service.py` holds the request rules shared with T3.5 (`OPEN_STATUSES`, `cancel_requests`, `stop_series`). `clean_name`/`one_line` moved to `core/validation.py`. `make openapi` regenerated the contract and RTK client.

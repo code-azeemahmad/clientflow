@@ -7,7 +7,7 @@ from zoneinfo import available_timezones
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 
-from app.core.validation import MAX_EMAIL_LENGTH, clean_name, is_single_address
+from app.core.validation import MAX_EMAIL_LENGTH, clean_name, is_single_address, raw_cap
 from app.modules.firms.models import MemberRole, PlanCode
 
 MAX_NAME_LENGTH = 120  # CHECKs on firms.name and users.full_name
@@ -62,7 +62,10 @@ def _timezone(value: str) -> str:
 
 
 Name = Annotated[
-    str, AfterValidator(clean_name), StringConstraints(min_length=1, max_length=MAX_NAME_LENGTH)
+    str,
+    raw_cap(MAX_NAME_LENGTH),
+    AfterValidator(clean_name),
+    StringConstraints(min_length=1, max_length=MAX_NAME_LENGTH),
 ]
 EmailAddress = Annotated[
     str, StringConstraints(max_length=MAX_EMAIL_LENGTH), AfterValidator(_email)

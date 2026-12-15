@@ -16,8 +16,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from app.core.pagination import DEFAULT_PAGE_SIZE, MAX_CURSOR_LENGTH, MAX_PAGE_SIZE
-from app.core.request_context import strip_control_characters
-from app.core.validation import clean_name, one_line
+from app.core.validation import clean_name, multi_line, one_line, raw_cap
 from app.modules.auth.schemas import EmailAddress
 from app.modules.clients.models import EmailStatus
 from app.modules.requests.schemas import RequestSummary
@@ -29,23 +28,22 @@ MAX_SEARCH = 100
 REQUIRED_FIELDS = frozenset({"display_name", "email", "secondary_names"})
 
 
-def _notes(value: str) -> str:
-    """Several lines allowed; other control and invisible characters are dropped."""
-    lines = (strip_control_characters(line).rstrip() for line in value.splitlines())
-    return "\n".join(lines).strip()
-
-
 # Client names go into emails sent from our domain: one line, nothing a mail client links.
 ClientName = Annotated[
-    str, AfterValidator(clean_name), StringConstraints(min_length=1, max_length=MAX_DISPLAY_NAME)
+    str,
+    raw_cap(MAX_DISPLAY_NAME),
+    AfterValidator(clean_name),
+    StringConstraints(min_length=1, max_length=MAX_DISPLAY_NAME),
 ]
 Phone = Annotated[
     str, StringConstraints(strip_whitespace=True, pattern=r"^\+?[0-9 ().-]{3,40}$", max_length=40)
 ]
 ExternalRef = Annotated[
-    str, AfterValidator(one_line), StringConstraints(min_length=1, max_length=100)
+    str, raw_cap(100), AfterValidator(one_line), StringConstraints(min_length=1, max_length=100)
 ]
-Notes = Annotated[str, AfterValidator(_notes), StringConstraints(max_length=MAX_NOTES)]
+Notes = Annotated[
+    str, raw_cap(MAX_NOTES), AfterValidator(multi_line), StringConstraints(max_length=MAX_NOTES)
+]
 SecondaryNames = Annotated[list[ClientName], Field(max_length=MAX_SECONDARY_NAMES)]
 
 
@@ -96,9 +94,15 @@ class ClientListQuery(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    q: Annotated[str, AfterValidator(one_line), StringConstraints(max_length=MAX_SEARCH)] | None = (
-        None
-    )
+    q: (
+        Annotated[
+            str,
+            raw_cap(MAX_SEARCH),
+            AfterValidator(one_line),
+            StringConstraints(max_length=MAX_SEARCH),
+        ]
+        | None
+    ) = None
     archived: bool = False
     limit: Annotated[int, Field(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE
     cursor: Annotated[str, StringConstraints(max_length=MAX_CURSOR_LENGTH)] | None = None

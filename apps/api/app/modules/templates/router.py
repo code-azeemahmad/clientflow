@@ -2,18 +2,32 @@
 
 from http import HTTPStatus
 from typing import Annotated, Any
+from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Response
 
 from app.core.deps import current_staff
 from app.core.errors import Problem
 from app.modules.auth.sessions import StaffContext
 from app.modules.templates import service
-from app.modules.templates.schemas import DocTypeList, DocTypeOut
+from app.modules.templates.schemas import (
+    DocTypeList,
+    DocTypeOut,
+    TemplateIn,
+    TemplateList,
+    TemplateListQuery,
+    TemplateOut,
+)
 
 _ERRORS: dict[int | str, dict[str, Any]] = {
     HTTPStatus.UNAUTHORIZED.value: {"model": Problem, "description": "Not signed in"},
-    HTTPStatus.FORBIDDEN.value: {"model": Problem, "description": "Not allowed"},
+    HTTPStatus.FORBIDDEN.value: {"model": Problem, "description": "Not allowed or CSRF failed"},
+}
+_NOT_FOUND: dict[int | str, dict[str, Any]] = {
+    HTTPStatus.NOT_FOUND.value: {"model": Problem, "description": "No such template"},
+}
+_CONFLICT: dict[int | str, dict[str, Any]] = {
+    HTTPStatus.CONFLICT.value: {"model": Problem, "description": "Conflicts with current state"},
 }
 
 templates_router = APIRouter(tags=["templates"], responses=_ERRORS)
@@ -27,3 +41,36 @@ def list_doc_types(_staff: Staff) -> DocTypeList:
     return DocTypeList(
         items=[DocTypeOut.model_validate(doc_type) for doc_type in service.list_doc_types()]
     )
+
+
+@templates_router.get("/templates")
+def list_templates(query: Annotated[TemplateListQuery, Query()], staff: Staff) -> TemplateList:
+    """Live templates (or archived ones) by name, with item counts."""
+    return service.list_templates(staff, archived=query.archived)
+
+
+@templates_router.post("/templates", status_code=HTTPStatus.CREATED, responses=_CONFLICT)
+def create_template(body: TemplateIn, staff: Staff) -> TemplateOut:
+    """Create a template with its items; `409 template_name_taken`/`template_limit_reached`."""
+    return service.create_template(staff, body)
+
+
+@templates_router.get("/templates/{template_id}", responses=_NOT_FOUND)
+def get_template(template_id: UUID, staff: Staff) -> TemplateOut:
+    """A template with its items in order."""
+    return service.get_template(staff, template_id)
+
+
+@templates_router.put("/templates/{template_id}", responses=_NOT_FOUND | _CONFLICT)
+def replace_template(template_id: UUID, body: TemplateIn, staff: Staff) -> TemplateOut:
+    """Replace the whole template, items included (new item ids); `409 template_archived`."""
+    return service.replace_template(staff, template_id, body)
+
+
+@templates_router.delete(
+    "/templates/{template_id}", status_code=HTTPStatus.NO_CONTENT, responses=_NOT_FOUND
+)
+def archive_template(template_id: UUID, staff: Staff) -> Response:
+    """Archive (templates are never deleted: series may still point at them)."""
+    service.archive_template(staff, template_id)
+    return Response(status_code=HTTPStatus.NO_CONTENT)

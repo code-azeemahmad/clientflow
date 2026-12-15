@@ -115,9 +115,13 @@ Every non-2xx response is `Content-Type: application/problem+json` with this sha
 | Method | Route | Auth | Purpose | Request → Response |
 |---|---|---|---|---|
 | GET | `/doc-types` | S | Allowed doc types (catalogue order, same for every firm) | → `{items:[{code, label, country}]}`; `country` is `GB` for UK-only types, `null` for any |
-| GET | `/templates` | S | List | → `{items:[…]}` |
-| POST | `/templates` | S | Create with items | `{name, description?, default_recurrence, items:[{title, help_text?, expected_doc_type, required, allow_multiple}]}` → `201` |
-| GET / PUT / DELETE | `/templates/{id}` | S | Read / replace incl. items / archive | PUT full body → `200`; DELETE → `204` |
+| GET | `/templates` | S | List by name | `?archived=false` → `{items:[{id, name, description, default_recurrence, item_count, is_archived, updated_at}]}` (not paged: at most 200 per firm); unknown query parameters → `422` |
+| POST | `/templates` | S | Create with items | `{name, description?, default_recurrence?, items:[{title, help_text?, expected_doc_type?, required?, allow_multiple?}]}` (1–50 items, kept in the order sent) → `201 {template}`; `expected_doc_type` (default `other`) must be a code from `/doc-types`, else `422` field `items.N.expected_doc_type` code `unknown_doc_type`; `409 template_name_taken` (names are unique per firm, archived templates included); `409 template_limit_reached` (200 per firm, archived included) |
+| GET | `/templates/{id}` | S | Read | → `{id, name, description, default_recurrence, is_archived, created_at, updated_at, items:[{id, title, help_text, expected_doc_type, required, allow_multiple, position}]}` |
+| PUT | `/templates/{id}` | S | Replace, items included | same body as `POST` (fields left out take their defaults) → `200 {template}`; items are replaced in one transaction and get new ids; requests already made from the template keep their own copies; `409 template_name_taken`, `409 template_archived` |
+| DELETE | `/templates/{id}` | S | Archive (never deleted; archiving again changes nothing) | → `204` |
+
+Template names and item titles reach clients (portal, emails): one line, no links (same rule as client names), so a title such as `P60.pdf` is refused (write `P60`). The list is ordered by name, then id; `?archived=true` lists only archived templates. Descriptions and help text may span lines; blank ones are stored as `null`. Another firm's template is `404`.
 
 ### Requests and items
 | Method | Route | Auth | Purpose | Request → Response |

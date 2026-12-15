@@ -3,6 +3,8 @@
 import re
 import unicodedata
 
+from pydantic import StringConstraints
+
 from app.core.request_context import strip_control_characters
 
 MAX_EMAIL_LENGTH = 254
@@ -53,3 +55,19 @@ def clean_name(value: str) -> str:
     if looks_like_link(line):
         raise ValueError("not a name")
     return line
+
+
+def multi_line(value: str) -> str:
+    """Several lines allowed; other control and invisible characters are dropped."""
+    lines = (strip_control_characters(line).rstrip() for line in value.splitlines())
+    return "\n".join(lines).strip()
+
+
+def raw_cap(limit: int) -> StringConstraints:
+    """A length check on the input as sent, placed before a cleaning validator.
+
+    Cleaning runs over the whole string before the real `max_length` sees the result, so
+    without this a 10 MB field costs about a second of CPU. Four times the limit leaves room
+    for whitespace and invisible characters that cleaning removes.
+    """
+    return StringConstraints(max_length=4 * limit)

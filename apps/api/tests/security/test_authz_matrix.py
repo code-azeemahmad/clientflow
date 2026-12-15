@@ -48,6 +48,11 @@ ACCESS = {
     ("GET", "/api/v1/clients/{client_id}"): STAFF,
     ("PATCH", "/api/v1/clients/{client_id}"): STAFF,
     ("POST", "/api/v1/clients/{client_id}/archive"): STAFF,
+    ("GET", "/api/v1/templates"): STAFF,
+    ("POST", "/api/v1/templates"): STAFF,
+    ("GET", "/api/v1/templates/{template_id}"): STAFF,
+    ("PUT", "/api/v1/templates/{template_id}"): STAFF,
+    ("DELETE", "/api/v1/templates/{template_id}"): STAFF,
 }
 
 

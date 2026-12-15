@@ -209,6 +209,55 @@ const injectedRtkApi = api
         query: () => ({ url: `/api/v1/healthz` }),
         providesTags: ["ops"],
       }),
+      listTemplates: build.query<ListTemplatesApiResponse, ListTemplatesApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/api/v1/templates`,
+            params: {
+              archived: queryArg.archived,
+            },
+          }),
+          providesTags: ["templates"],
+        },
+      ),
+      createTemplate: build.mutation<
+        CreateTemplateApiResponse,
+        CreateTemplateApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/templates`,
+          method: "POST",
+          body: queryArg.templateIn,
+        }),
+        invalidatesTags: ["templates"],
+      }),
+      archiveTemplate: build.mutation<
+        ArchiveTemplateApiResponse,
+        ArchiveTemplateApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/templates/${queryArg.templateId}`,
+          method: "DELETE",
+        }),
+        invalidatesTags: ["templates"],
+      }),
+      getTemplate: build.query<GetTemplateApiResponse, GetTemplateApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/templates/${queryArg.templateId}`,
+        }),
+        providesTags: ["templates"],
+      }),
+      replaceTemplate: build.mutation<
+        ReplaceTemplateApiResponse,
+        ReplaceTemplateApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/templates/${queryArg.templateId}`,
+          method: "PUT",
+          body: queryArg.templateIn,
+        }),
+        invalidatesTags: ["templates"],
+      }),
     }),
     overrideExisting: false,
   });
@@ -319,6 +368,31 @@ export type RemoveMemberApiArg = {
 export type HealthzApiResponse =
   /** status 200 Successful Response */ HealthResponse;
 export type HealthzApiArg = void;
+export type ListTemplatesApiResponse =
+  /** status 200 Successful Response */ TemplateList;
+export type ListTemplatesApiArg = {
+  archived?: boolean;
+};
+export type CreateTemplateApiResponse =
+  /** status 201 Successful Response */ TemplateOut;
+export type CreateTemplateApiArg = {
+  templateIn: TemplateIn;
+};
+export type ArchiveTemplateApiResponse = unknown;
+export type ArchiveTemplateApiArg = {
+  templateId: string;
+};
+export type GetTemplateApiResponse =
+  /** status 200 Successful Response */ TemplateOut;
+export type GetTemplateApiArg = {
+  templateId: string;
+};
+export type ReplaceTemplateApiResponse =
+  /** status 200 Successful Response */ TemplateOut;
+export type ReplaceTemplateApiArg = {
+  templateId: string;
+  templateIn: TemplateIn;
+};
 export type FieldError = {
   code: string;
   field: string;
@@ -539,6 +613,50 @@ export type MemberList = {
 export type HealthResponse = {
   status: "ok";
 };
+export type TemplateSummary = {
+  default_recurrence: "none" | "monthly" | "quarterly" | "annual";
+  description: string | null;
+  id: string;
+  is_archived: boolean;
+  item_count: number;
+  name: string;
+  updated_at: string;
+};
+export type TemplateList = {
+  items: TemplateSummary[];
+};
+export type TemplateItemOut = {
+  allow_multiple: boolean;
+  expected_doc_type: string;
+  help_text: string | null;
+  id: string;
+  position: number;
+  required: boolean;
+  title: string;
+};
+export type TemplateOut = {
+  created_at: string;
+  default_recurrence: "none" | "monthly" | "quarterly" | "annual";
+  description: string | null;
+  id: string;
+  is_archived: boolean;
+  items: TemplateItemOut[];
+  name: string;
+  updated_at: string;
+};
+export type TemplateItemIn = {
+  allow_multiple?: boolean;
+  expected_doc_type?: string;
+  help_text?: string | null;
+  required?: boolean;
+  title: string;
+};
+export type TemplateIn = {
+  default_recurrence?: "none" | "monthly" | "quarterly" | "annual";
+  description?: string | null;
+  items: TemplateItemIn[];
+  name: string;
+};
 export const {
   useCsrfQuery,
   useLazyCsrfQuery,
@@ -575,4 +693,11 @@ export const {
   useRemoveMemberMutation,
   useHealthzQuery,
   useLazyHealthzQuery,
+  useListTemplatesQuery,
+  useLazyListTemplatesQuery,
+  useCreateTemplateMutation,
+  useArchiveTemplateMutation,
+  useGetTemplateQuery,
+  useLazyGetTemplateQuery,
+  useReplaceTemplateMutation,
 } = injectedRtkApi;
