@@ -32,6 +32,20 @@ TRANSITIONS: dict[str, frozenset[str]] = {
 }
 
 
+# Review moves staff may make on an item (FR-REQ-03): target -> statuses it can come from.
+# `received` and `na_proposed` are set by the client's upload or proposal (P4), never here.
+STAFF_ITEM_MOVES: dict[str, frozenset[str]] = {
+    "accepted": frozenset({"received"}),
+    "rejected": frozenset({"received", "accepted"}),  # a note is required
+    "not_applicable": frozenset({"missing", "na_proposed", "rejected"}),
+    "missing": frozenset({"na_proposed", "not_applicable"}),  # undo a proposal or an N/A
+}
+
+
+def can_review(current: str, target: str) -> bool:
+    return current in STAFF_ITEM_MOVES.get(target, frozenset())
+
+
 class RequestClosedError(ConflictError):
     code = "request_closed"
     default_detail = "This request is complete or cancelled and can no longer change."

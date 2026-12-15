@@ -4,13 +4,21 @@ Request titles reach clients (portal, emails): one line, no links (`ItemTitle` r
 """
 
 from datetime import date, datetime
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 from pydantic_core import PydanticCustomError
 
 from app.core.pagination import DEFAULT_PAGE_SIZE, MAX_CURSOR_LENGTH, MAX_PAGE_SIZE
+from app.core.validation import clean_note, raw_cap
 from app.modules.requests.models import ItemStatus, RequestStatus
 from app.modules.templates.schemas import ItemTitle, TemplateItemIn
 from app.seed.catalog import MAX_ITEMS_PER_TEMPLATE
@@ -111,6 +119,41 @@ class RequestUpdate(BaseModel):
     @model_validator(mode="after")
     def _no_nulls(self) -> Self:
         _refuse_nulls(self, self.model_fields_set - {"assigned_user_id"})
+        return self
+
+
+ClientNote = Annotated[
+    str,
+    raw_cap(1000),
+    AfterValidator(clean_note),
+    StringConstraints(max_length=1000),
+    AfterValidator(lambda value: value or None),
+]
+ReviewStatus = Literal["accepted", "rejected", "not_applicable", "missing"]
+NOTED_STATUSES = ("rejected", "not_applicable")
+
+
+class ItemUpdate(BaseModel):
+    """A review action and/or a move. `status_note` goes with `rejected` (required) or
+    `not_applicable` (optional) and is shown to the client."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: ReviewStatus | None = None
+    status_note: ClientNote | None = None
+    position: Annotated[int, Field(ge=0, lt=MAX_ITEMS_PER_TEMPLATE)] | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        _refuse_nulls(self, self.model_fields_set & {"status", "position"})
+        if not self.model_fields_set:
+            raise PydanticCustomError("empty_update", "send status or position")
+        if self.status_note is not None and self.status not in NOTED_STATUSES:
+            raise PydanticCustomError(
+                "note_not_allowed", "status_note goes with rejected or not_applicable"
+            )
+        if self.status == "rejected" and self.status_note is None:
+            raise PydanticCustomError("note_required", "rejecting needs a note for the client")
         return self
 
 

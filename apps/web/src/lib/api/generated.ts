@@ -262,6 +262,29 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["requests"],
       }),
+      addItem: build.mutation<AddItemApiResponse, AddItemApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}/items`,
+          method: "POST",
+          body: queryArg.templateItemIn,
+        }),
+        invalidatesTags: ["requests"],
+      }),
+      deleteItem: build.mutation<DeleteItemApiResponse, DeleteItemApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}/items/${queryArg.itemId}`,
+          method: "DELETE",
+        }),
+        invalidatesTags: ["requests"],
+      }),
+      updateItem: build.mutation<UpdateItemApiResponse, UpdateItemApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}/items/${queryArg.itemId}`,
+          method: "PATCH",
+          body: queryArg.itemUpdate,
+        }),
+        invalidatesTags: ["requests"],
+      }),
       listTemplates: build.query<ListTemplatesApiResponse, ListTemplatesApiArg>(
         {
           query: (queryArg) => ({
@@ -451,6 +474,24 @@ export type CancelRequestApiResponse =
   /** status 200 Successful Response */ RequestDetail;
 export type CancelRequestApiArg = {
   requestId: string;
+};
+export type AddItemApiResponse =
+  /** status 201 Successful Response */ RequestDetail;
+export type AddItemApiArg = {
+  requestId: string;
+  templateItemIn: TemplateItemIn;
+};
+export type DeleteItemApiResponse = unknown;
+export type DeleteItemApiArg = {
+  requestId: string;
+  itemId: string;
+};
+export type UpdateItemApiResponse =
+  /** status 200 Successful Response */ RequestDetail;
+export type UpdateItemApiArg = {
+  requestId: string;
+  itemId: string;
+  itemUpdate: ItemUpdate;
 };
 export type ListTemplatesApiResponse =
   /** status 200 Successful Response */ TemplateList;
@@ -797,6 +838,11 @@ export type RequestUpdate = {
   reminders?: RemindersUpdate | null;
   title?: string | null;
 };
+export type ItemUpdate = {
+  position?: number | null;
+  status?: ("accepted" | "rejected" | "not_applicable" | "missing") | null;
+  status_note?: string | null;
+};
 export type TemplateSummary = {
   default_recurrence: "none" | "monthly" | "quarterly" | "annual";
   description: string | null;
@@ -877,6 +923,9 @@ export const {
   useLazyGetRequestQuery,
   useUpdateRequestMutation,
   useCancelRequestMutation,
+  useAddItemMutation,
+  useDeleteItemMutation,
+  useUpdateItemMutation,
   useListTemplatesQuery,
   useLazyListTemplatesQuery,
   useCreateTemplateMutation,

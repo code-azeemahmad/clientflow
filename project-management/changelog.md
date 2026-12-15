@@ -5,6 +5,7 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 ## [Unreleased]
 
 ### Added
+- Reviewing documents (API): staff accept a received document, reject it with a note for the client, mark an item not applicable or back to missing, reorder, add and remove checklist items; the request completes on its own when everything required is in.
 - Document requests (API): staff create a request for a client from a template or their own checklist, list and filter requests by status, client, due date and assignee, edit them and cancel them. Requests complete on their own once every required document is accepted or marked not applicable, and each plan limits how many clients can be chased at once.
 - Checklist templates (API): staff list, create, edit (the whole checklist is replaced in one step) and archive their practice's templates; each item asks for a document type from the catalogue.
 - Clients (API): staff add, search, page through, edit and archive clients, and open a client's workspace with each request's progress and whether it is overdue. Archiving a client with open requests needs explicit confirmation, which cancels them.

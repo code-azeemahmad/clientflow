@@ -79,3 +79,15 @@ def clean_title(value: str) -> str:
     if looks_like_link(line):
         raise ValueError("no web addresses or file names (write `P60`, not `P60.pdf`)")
     return line
+
+
+def clean_note(value: str) -> str:
+    """A note shown to a client (portal, emails): several lines, at most one blank line in a
+    row, and nothing a mail client would turn into a link."""
+    lines: list[str] = []
+    for line in multi_line(value).splitlines():
+        if line or (lines and lines[-1]):
+            lines.append(line)
+    if any(looks_like_link(line) for line in lines):
+        raise ValueError("no web addresses (the client may get this note by email)")
+    return "\n".join(lines).strip()

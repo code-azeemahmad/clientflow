@@ -222,7 +222,7 @@ def create_request(staff: StaffContext, data: RequestCreate) -> RequestDetail:
         # Lock order: firm -> memberships -> client -> request (member removal takes
         # memberships -> document_requests, archive client -> document_requests).
         _check_daily_limit(db, firm_id)
-        if not _lock_member(db, firm_id, staff.user_id):
+        if not lock_member(db, firm_id, staff.user_id):
             raise ForbiddenError  # removed since the session was checked
         if data.assigned_user_id is not None:
             _check_member(db, firm_id, data.assigned_user_id)
@@ -260,12 +260,12 @@ def create_request(staff: StaffContext, data: RequestCreate) -> RequestDetail:
                 for position, item in enumerate(items)
             ],
         )
-        return _detail(db, request)
+        return to_detail(db, request)
 
 
 def get_request(staff: StaffContext, request_id: UUID) -> RequestDetail:
     with tenant_session(staff.firm_id) as db:
-        return _detail(db, _get(db, staff.firm_id, request_id))
+        return to_detail(db, load_request(db, staff.firm_id, request_id))
 
 
 def update_request(staff: StaffContext, request_id: UUID, changes: RequestUpdate) -> RequestDetail:
@@ -275,11 +275,11 @@ def update_request(staff: StaffContext, request_id: UUID, changes: RequestUpdate
         # Memberships before the request: the order member removal uses (no deadlock).
         if changes.assigned_user_id is not None:
             _check_member(db, firm_id, changes.assigned_user_id)
-        request = _get(db, firm_id, request_id, lock=True)
+        request = load_request(db, firm_id, request_id, lock=True)
         if request.status in CLOSED_STATUSES:
             raise RequestClosedError
         if not changes.model_fields_set:
-            return _detail(db, request)
+            return to_detail(db, request)
         # The schema refuses `null` for everything but the assignee: None means "not sent".
         if changes.title is not None:
             request.title = changes.title
@@ -298,7 +298,7 @@ def update_request(staff: StaffContext, request_id: UUID, changes: RequestUpdate
         request.updated_at = func.now()
         db.flush()
         db.refresh(request)
-        return _detail(db, request)
+        return to_detail(db, request)
 
 
 def cancel_request(staff: StaffContext, request_id: UUID) -> RequestDetail:
@@ -306,13 +306,13 @@ def cancel_request(staff: StaffContext, request_id: UUID) -> RequestDetail:
     Cancelling a cancelled request changes nothing."""
     firm_id = staff.firm_id
     with tenant_session(firm_id) as db:
-        request = _get(db, firm_id, request_id, lock=True)
+        request = load_request(db, firm_id, request_id, lock=True)
         if request.status == "complete":
             raise RequestClosedError
         if request.status != "cancelled":
             cancel_requests(db, firm_id, [request.id])
             db.refresh(request)
-        return _detail(db, request)
+        return to_detail(db, request)
 
 
 def list_requests(staff: StaffContext, query: RequestListQuery) -> RequestPage:
@@ -414,7 +414,7 @@ def _check_due_date(db: Session, firm_id: UUID, due_date: date) -> None:
     raise ValidationFailedError([FieldError(field="due_date", code=code, message=message)])
 
 
-def _lock_member(db: Session, firm_id: UUID, user_id: UUID) -> bool:
+def lock_member(db: Session, firm_id: UUID, user_id: UUID) -> bool:
     """FOR KEY SHARE on a membership: a removal waits until this transaction ends, so the
     check holds when the row is written (and a removal in progress is waited for)."""
     found = db.execute(
@@ -442,7 +442,7 @@ def _check_daily_limit(db: Session, firm_id: UUID) -> None:
 
 
 def _check_member(db: Session, firm_id: UUID, user_id: UUID) -> None:
-    if not _lock_member(db, firm_id, user_id):
+    if not lock_member(db, firm_id, user_id):
         raise ValidationFailedError(
             [
                 FieldError(
@@ -458,7 +458,10 @@ def _reminder_columns(values: dict[str, Any]) -> dict[str, Any]:
     return {_REMINDER_COLUMNS[name]: value for name, value in values.items()}
 
 
-def _get(db: Session, firm_id: UUID, request_id: UUID, *, lock: bool = False) -> DocumentRequest:
+def load_request(
+    db: Session, firm_id: UUID, request_id: UUID, *, lock: bool = False
+) -> DocumentRequest:
+    """A request of the firm (`404` otherwise); `lock` takes it FOR NO KEY UPDATE."""
     query = select(DocumentRequest).where(
         DocumentRequest.firm_id == firm_id, DocumentRequest.id == request_id
     )
@@ -471,11 +474,12 @@ def _get(db: Session, firm_id: UUID, request_id: UUID, *, lock: bool = False) ->
     return request
 
 
-def _detail(db: Session, request: DocumentRequest) -> RequestDetail:
+def to_detail(db: Session, request: DocumentRequest) -> RequestDetail:
     items = db.scalars(
         select(RequestItem)
         .where(RequestItem.firm_id == request.firm_id, RequestItem.request_id == request.id)
         .order_by(RequestItem.position)
+        .execution_options(populate_existing=True)  # positions may have moved in bulk
     ).all()
     name = db.execute(
         select(Client.display_name).where(

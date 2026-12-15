@@ -134,3 +134,33 @@ def test_moving_to_the_current_status_changes_nothing() -> None:
     apply_status(request, "in_progress", NOW)
 
     assert (request.status, request.next_reminder_at) == ("in_progress", NOW)
+
+
+# --- staff review moves on items (FR-REQ-03) ----------------------------------------------------
+
+ITEM_STATUSES = ("missing", "received", "accepted", "rejected", "not_applicable", "na_proposed")
+ALLOWED = {
+    ("received", "accepted"),
+    ("received", "rejected"),
+    ("accepted", "rejected"),
+    ("missing", "not_applicable"),
+    ("na_proposed", "not_applicable"),
+    ("rejected", "not_applicable"),
+    ("na_proposed", "missing"),
+    ("not_applicable", "missing"),
+}
+
+
+@pytest.mark.parametrize("current", ITEM_STATUSES)
+@pytest.mark.parametrize("target", ["accepted", "rejected", "not_applicable", "missing"])
+def test_staff_review_moves(current: str, target: str) -> None:
+    from app.modules.requests.status import can_review  # noqa: PLC0415 - test-local
+
+    assert can_review(current, target) is ((current, target) in ALLOWED)
+
+
+@pytest.mark.parametrize("target", ["received", "na_proposed"])
+def test_staff_never_set_client_driven_statuses(target: str) -> None:
+    from app.modules.requests.status import can_review  # noqa: PLC0415 - test-local
+
+    assert not any(can_review(current, target) for current in ITEM_STATUSES)

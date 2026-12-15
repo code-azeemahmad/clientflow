@@ -137,9 +137,11 @@ Template names and item titles reach clients (portal, emails): one line, no link
 | POST | `/requests/{id}/portal-link` | S | Rotate link | → `200 {url, expires_at}` |
 | POST | `/requests/{id}/preview-portal` | S | "Open as client": creates staff-flagged portal session cookie | → `200 {redirect: "/p/preview"}` (audited) |
 | GET | `/requests/{id}/report` | S | Completion report | `?format=csv|html` |
-| POST | `/requests/{id}/items` | S | Add item | `{title, expected_doc_type, required, allow_multiple, help_text?}` → `201` |
-| PATCH | `/requests/{id}/items/{item_id}` | S | accept / reject (note required) / not_applicable / missing / reorder | `{status?, status_note?, position?}` → `200` |
-| DELETE | `/requests/{id}/items/{item_id}` | S | Remove (`409` if accepted uploads) | → `204` |
+| POST | `/requests/{id}/items` | S | Add item (appended, `missing`) | `{title, help_text?, expected_doc_type?, required?, allow_multiple?}` (as template items) → `201 {request, items}`; `422 unknown_doc_type` on `expected_doc_type`; `409 item_limit_reached` (50) |
+| PATCH | `/requests/{id}/items/{item_id}` | S | accept / reject (note required) / not_applicable / missing / reorder | `{status?, status_note?, position?}` → `200 {request, items}`; staff moves: `accepted` ← `received`; `rejected` ← `received`, `accepted` (`status_note` required, `422 note_required`; shown to the client and later in the `item_rejected` email (P5), so it is ≤ 1000 characters, at most one blank line in a row and no web addresses); `not_applicable` ← `missing`, `na_proposed`, `rejected` (note optional); `missing` ← `na_proposed`, `not_applicable`. Any other move → `409 invalid_item_transition`; the same status again only replaces the note. `status_note` with another status → `422 note_not_allowed`; `{}` → `422 empty_update`; `position` (0-based) moves the item and shifts the others (`422 position_out_of_range` past the end). `received` and `na_proposed` are set by the client (P4), never by staff (`422`). A review sets `reviewed_by`/`reviewed_at`; status and position in one call apply together or not at all. Accept and reject are audited; the request's status follows the items (§6): leaving `missing` moves a `sent` request to `in_progress`, and all done completes it |
+| DELETE | `/requests/{id}/items/{item_id}` | S | Remove (the others close the gap) | → `204` (no body: deleting can complete the request, so clients refetch it); `409 item_has_accepted_uploads` (until uploads exist: an accepted item), `409 last_item` |
+
+Item changes need an open request (`409 request_closed` once complete or cancelled); a draft's checklist can be edited freely and stays a draft. An item of another request or firm is `404`; a member removed mid-session gets `403`. The doc-type error field is `expected_doc_type` here (`items.N.expected_doc_type` on templates and request create).
 
 ### Uploads and review
 | Method | Route | Auth | Purpose | Request → Response |

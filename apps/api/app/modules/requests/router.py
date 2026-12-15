@@ -4,19 +4,21 @@ from http import HTTPStatus
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 
-from app.core.deps import current_staff
+from app.core.deps import current_staff, request_meta
 from app.core.errors import Problem
 from app.modules.auth.sessions import StaffContext
-from app.modules.requests import service
+from app.modules.requests import items, service
 from app.modules.requests.schemas import (
+    ItemUpdate,
     RequestCreate,
     RequestDetail,
     RequestListQuery,
     RequestPage,
     RequestUpdate,
 )
+from app.modules.templates.schemas import TemplateItemIn
 
 _ERRORS: dict[int | str, dict[str, Any]] = {
     HTTPStatus.UNAUTHORIZED.value: {"model": Problem, "description": "Not signed in"},
@@ -78,3 +80,32 @@ def update_request(request_id: UUID, body: RequestUpdate, staff: Staff) -> Reque
 def cancel_request(request_id: UUID, staff: Staff) -> RequestDetail:
     """Cancel (reminders stop); `409 request_closed` when complete."""
     return service.cancel_request(staff, request_id)
+
+
+@requests_router.post(
+    "/{request_id}/items", status_code=HTTPStatus.CREATED, responses=_NOT_FOUND | _CONFLICT
+)
+def add_item(request_id: UUID, body: TemplateItemIn, staff: Staff) -> RequestDetail:
+    """Append an item; `409 item_limit_reached` past 50, `request_closed` once closed."""
+    return items.add_item(staff, request_id, body)
+
+
+@requests_router.patch("/{request_id}/items/{item_id}", responses=_NOT_FOUND | _CONFLICT)
+def update_item(
+    request_id: UUID, item_id: UUID, body: ItemUpdate, request: Request, staff: Staff
+) -> RequestDetail:
+    """Review (accept / reject with a note / not applicable / missing) and/or move an item;
+    the request's status follows. `409 invalid_item_transition` for a move the review rules
+    don't allow."""
+    return items.update_item(staff, request_id, item_id, body, request_meta(request))
+
+
+@requests_router.delete(
+    "/{request_id}/items/{item_id}",
+    status_code=HTTPStatus.NO_CONTENT,
+    responses=_NOT_FOUND | _CONFLICT,
+)
+def delete_item(request_id: UUID, item_id: UUID, staff: Staff) -> Response:
+    """Remove an item; `409 item_has_accepted_uploads` or `last_item`."""
+    items.delete_item(staff, request_id, item_id)
+    return Response(status_code=HTTPStatus.NO_CONTENT)

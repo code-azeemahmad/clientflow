@@ -5,7 +5,7 @@ firm's template is `404`, the same as a missing one. A request copies a template
 replacing or archiving a template never changes a request already made from it.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
@@ -188,17 +188,27 @@ def archive_template(staff: StaffContext, template_id: UUID) -> None:
             db.flush()
 
 
+def check_doc_type(code: str, field: str) -> None:
+    """`422 unknown_doc_type` on `field` when `code` is not in the catalogue."""
+    check_doc_types_at([(field, code)])
+
+
 def check_doc_types(items: Sequence[TemplateItemIn], field: str = "items") -> None:
     """`422 unknown_doc_type` on `<field>.N.expected_doc_type` for codes not in the catalogue."""
+    check_doc_types_at(
+        (f"{field}.{index}.expected_doc_type", item.expected_doc_type)
+        for index, item in enumerate(items)
+    )
+
+
+def check_doc_types_at(fields: Iterable[tuple[str, str]]) -> None:
     known = {doc_type.code for doc_type in catalog.doc_types()}
     errors = [
         FieldError(
-            field=f"{field}.{index}.expected_doc_type",
-            code="unknown_doc_type",
-            message="Not a document type from GET /doc-types.",
+            field=field, code="unknown_doc_type", message="Not a document type from GET /doc-types."
         )
-        for index, item in enumerate(items)
-        if item.expected_doc_type not in known
+        for field, code in fields
+        if code not in known
     ]
     if errors:
         raise ValidationFailedError(errors)

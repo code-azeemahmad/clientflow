@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P3 — Core domain (P2 closed 2026-12-15; P0 only has the manual T0.7 left)
-- **Current task:** T3.6 Items API
-- **Next task:** T3.7 Dashboard (owner: T0.7 in parallel)
+- **Current task:** T3.7 Dashboard
+- **Next task:** T3.8 Web (staff pages) (owner: T0.7 in parallel)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -47,6 +47,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-15 — T3.6 Items API + review actions
+- **Done:** `POST /requests/{id}/items`, `PATCH`/`DELETE /requests/{id}/items/{item_id}` (S) in `requests/items.py`: add (appended, 50 max), review (accept / reject with a note / not applicable / back to missing), reorder (others shift; deferred unique), remove (refused for an accepted item, via `has_accepted_uploads`, or the last item). Every change locks the caller's membership → request → item, refuses a closed request and re-derives the request's status. Accept/reject audited. `service.load_request`/`to_detail`/`lock_member` made public; shared `check_doc_type(s)`; new `clean_note` (client-visible notes: no links, ≤ 1 blank line). `make openapi` regenerated the contract and RTK client.
+- **Decisions:** my defaults, in tasks.md (review moves, audit scope, 204 on delete).
+- **Reviews:** code: no Must fix; shared doc-type check, T4.7 pointer, docstring (lock order, audit scope, refetch after delete), tests for a refused review undoing a move, a move + review together, a removed member (403). Security: no Critical/High. Fixed M1 (rejection notes could carry a phishing link into P5's email → refused, blank lines collapsed), L2 (update also filters firm/request), L3 (FOR NO KEY UPDATE for edits, FOR UPDATE only to delete), L5 (another firm's item under your own request → 404, tested). Notes for T4.7/T5.2/T3.7 in tasks.md. **Open for the owner:** M2 audit of not-applicable, removal and note edits (beyond FR-AUD-01's list); L4 per-firm item-write limit.
+- **Tests:** `test_request_items_api.py` (add, doc type, cap, status recompute on add/review/delete, completion on last accept, reject note + audit, accept audit, allowed and refused moves, same-status note, validation table, reorder matrix, out-of-range, delete gap/completion/refusals, closed requests ×3 routes, drafts stay drafts, item of another request, cross-firm request and item 404, removed member, links in notes); review-move unit tests; authz matrix rows. `make check` green (1507 backend, 102 web).
+- **Next:** T3.7 Dashboard.
 
 ### 2026-12-15 — T3.5 Requests API, status machine, plan limits
 - **Done:** `GET/POST /requests`, `GET/PATCH /requests/{id}`, `POST /requests/{id}/cancel` (S, `no-store`). Create makes a draft from a template (items copied) or ad hoc items; list by due date (keyset) with status/client/due-before/assignee filters, progress and overdue. Status machine in `requests/status.py` (`TRANSITIONS`, pure `next_status`, `apply_status`, `recompute_status`). `ACTIVE_CLIENT_LIMITS` in `plans.py`; `/auth/me` now reports `usage.active_clients`. Client errors moved to `clients/errors.py`; `clean_title` to `core/validation.py`. `make openapi` regenerated the contract and RTK client.
