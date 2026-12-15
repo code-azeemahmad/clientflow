@@ -39,6 +39,8 @@ ACCESS = {
     ("PATCH", "/api/v1/firm"): OWNER,
     ("GET", "/api/v1/firm/members"): STAFF,
     ("POST", "/api/v1/firm/invites"): OWNER,
+    ("GET", "/api/v1/firm/invites"): OWNER,
+    ("DELETE", "/api/v1/firm/invites/{invite_id}"): OWNER,
     ("DELETE", "/api/v1/firm/members/{user_id}"): OWNER,
 }
 

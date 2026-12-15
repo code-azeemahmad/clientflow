@@ -94,7 +94,9 @@ Every non-2xx response is `Content-Type: application/problem+json` with this sha
 | PATCH | `/firm` | O | Update name, timezone, ai_enabled, ai_confidence_threshold (0.50–0.99, 2 decimals), retention_months (3–24); `reminder_defaults` comes with P5 (D-30) | partial; fields left out or `null` are kept → `200` with the settings |
 | GET | `/firm/members` | S | Members, oldest first | → `{items:[{user_id, full_name, email, role}]}` |
 | POST | `/firm/invites` | O | Invite staff (seat limit; pending invites take a seat; a new invite to the same address replaces the old one) | `{email, role}` → `201 {email, role, expires_at}`; `409` already a member; `402 plan_limit_exceeded` + `limit`; `403` demo firm |
-| DELETE | `/firm/members/{user_id}` | O | Remove; revoke their sessions in this firm | → `204`; `404` not a member of this firm; `409` last owner |
+| GET | `/firm/invites` | O | Pending invitations (not used, not expired), oldest first; `no-store` | → `{items:[{id, email, role, invited_by_name, created_at, expires_at}]}`; `invited_by_name` is `null` when the sender is unknown or deleted |
+| DELETE | `/firm/invites/{invite_id}` | O | Cancel a pending invitation: the link stops working and the seat is freed | → `204`; `404` not a pending invitation of this firm |
+| DELETE | `/firm/members/{user_id}` | O | Remove; revoke their sessions in this firm; cancel the pending invitations they sent | → `204`; `404` not a member of this firm; `409` last owner |
 
 ### Clients
 | Method | Route | Auth | Purpose | Request → Response |

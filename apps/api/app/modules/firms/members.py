@@ -8,6 +8,9 @@ removed from their only firm: their account stays, so they cannot be invited bac
 
 `accept_invite` is served by the auth router (`/auth/invites/accept`, a public route), but the
 rules live here with the rest of the membership code.
+
+Cancelling an invitation (or removing the member who sent it) frees its seat at once; the
+link stops working because the token is used up.
 """
 
 from datetime import UTC, datetime
@@ -38,7 +41,14 @@ from app.modules.auth.emails import EMAIL_LIFETIMES, AuthEmailKind, app_url
 from app.modules.auth.models import INVITE, AuthToken, User
 from app.modules.auth.sessions import StaffContext
 from app.modules.firms.models import Firm, Membership
-from app.modules.firms.schemas import InviteRequest, InviteResponse, Member, MemberList
+from app.modules.firms.schemas import (
+    Invite,
+    InviteList,
+    InviteRequest,
+    InviteResponse,
+    Member,
+    MemberList,
+)
 from app.modules.firms.service import confirm_owner, member_role
 from app.workers.tasks import emails as email_tasks
 
@@ -65,9 +75,13 @@ def list_members(staff: StaffContext) -> MemberList:
 def remove_member(staff: StaffContext, user_id: UUID, request_meta: RequestMeta) -> None:
     """Owner only. Ends the user's sessions in this firm with it.
 
-    Lock order users -> memberships -> sessions (docs/database.md §4). The target's row and
-    every owner row are locked in id order, so two owners removing each other at once cannot
-    leave the firm without one, and an owner removed meanwhile cannot finish a removal.
+    Lock order users -> memberships -> sessions -> auth_tokens (docs/database.md §4). The
+    target's row and every owner row are locked in id order, so two owners removing each other
+    at once cannot leave the firm without one, and an owner removed meanwhile cannot finish a
+    removal. The user row is locked FOR NO KEY UPDATE: an invite the target is sending holds
+    their membership FOR SHARE and takes KEY SHARE on their user row (the invited_by key), so
+    FOR UPDATE here would deadlock with it. Takes no firm lock; touching auth_tokens last keeps
+    it out of a cycle with invite, cancel and accept, which lock the firm first.
     """
     _require_owner(staff)
     with tenant_session(staff.firm_id) as db:
@@ -75,7 +89,7 @@ def remove_member(staff: StaffContext, user_id: UUID, request_meta: RequestMeta)
         if member_role(db, staff.firm_id, user_id) is None:
             raise NotFoundError
         email = db.execute(
-            select(User.email).where(User.id == user_id).with_for_update()
+            select(User.email).where(User.id == user_id).with_for_update(key_share=True)
         ).scalar_one()
         rows = db.execute(
             select(Membership.user_id, Membership.role)
@@ -100,13 +114,21 @@ def remove_member(staff: StaffContext, user_id: UUID, request_meta: RequestMeta)
             )
         )
         sessions.revoke_for_user_in_firm(db, user_id, staff.firm_id)
+        # Their pending invitations go with them: nobody joins on a removed member's word.
+        now = datetime.now(UTC)
+        cancelled = db.execute(
+            update(AuthToken)
+            .where(*_live_invites(staff.firm_id, now), AuthToken.invited_by == user_id)
+            .values(used_at=now)
+            .returning(AuthToken.id)
+        ).all()
         record(
             db,
             staff.firm_id,
             Actor.user(staff.user_id),
             AuditAction.MEMBER_REMOVED,
             Entity("user", user_id),
-            metadata={"email": email, "role": role},
+            metadata={"email": email, "role": role, "invites_cancelled": len(cancelled)},
             request_meta=request_meta,
         )
 
@@ -139,6 +161,7 @@ def invite(staff: StaffContext, data: InviteRequest, request_meta: RequestMeta) 
                 firm_id=staff.firm_id,
                 email=data.email,
                 role=data.role,
+                invited_by=staff.user_id,
                 token_hash=token_hash,
                 expires_at=expires_at,
             )
@@ -162,6 +185,67 @@ def invite(staff: StaffContext, data: InviteRequest, request_meta: RequestMeta) 
         {"link": app_url(f"/invite/{raw}"), "firm_name": firm_name, "inviter_name": inviter},
     )
     return InviteResponse(email=data.email, role=data.role, expires_at=expires_at)
+
+
+def list_invites(staff: StaffContext) -> InviteList:
+    """Owner only. Pending invitations, oldest first."""
+    _require_owner(staff)
+    with tenant_session(staff.firm_id) as db:
+        confirm_owner(db, staff.firm_id, staff.user_id)  # removed since the session check?
+        rows = db.execute(
+            select(
+                AuthToken.id,
+                AuthToken.email,
+                AuthToken.role,
+                User.full_name,
+                AuthToken.created_at,
+                AuthToken.expires_at,
+            )
+            .outerjoin(User, User.id == AuthToken.invited_by)
+            .where(*_live_invites(staff.firm_id, datetime.now(UTC)))
+            .order_by(AuthToken.created_at, AuthToken.id)
+        ).all()
+    return InviteList(
+        items=[
+            Invite(
+                id=row.id,
+                email=row.email,
+                role=row.role,
+                invited_by_name=row.full_name,
+                created_at=row.created_at,
+                expires_at=row.expires_at,
+            )
+            for row in rows
+        ]
+    )
+
+
+def cancel_invite(staff: StaffContext, invite_id: UUID, request_meta: RequestMeta) -> None:
+    """Owner only. Uses the token up, which frees its seat. Unknown, used, expired or another
+    firm's invitation: 404."""
+    _require_owner(staff)
+    with tenant_session(staff.firm_id) as db:
+        if _locked_firm(db, staff.firm_id) is None:
+            raise NotFoundError
+        confirm_owner(db, staff.firm_id, staff.user_id)  # lock order firms -> memberships
+        now = datetime.now(UTC)
+        cancelled = db.execute(
+            update(AuthToken)
+            .where(*_live_invites(staff.firm_id, now), AuthToken.id == invite_id)
+            .values(used_at=now)
+            .returning(AuthToken.id, AuthToken.email, AuthToken.role)
+        ).one_or_none()
+        if cancelled is None:
+            raise NotFoundError
+        record(
+            db,
+            staff.firm_id,
+            Actor.user(staff.user_id),
+            AuditAction.MEMBER_INVITE_CANCELLED,
+            Entity("invite", cancelled.id),
+            metadata={"email": cancelled.email, "role": cancelled.role},
+            request_meta=request_meta,
+        )
 
 
 def accept_invite(raw_token: str, full_name: str, password: str, request_meta: RequestMeta) -> None:

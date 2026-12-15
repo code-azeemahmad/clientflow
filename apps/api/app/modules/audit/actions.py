@@ -24,6 +24,7 @@ class AuditAction(StrEnum):
     FIRM_CREATED = "firm.created"
     FIRM_SETTINGS_UPDATED = "firm.settings_updated"
     MEMBER_INVITED = "member.invited"
+    MEMBER_INVITE_CANCELLED = "member.invite_cancelled"
     MEMBER_JOINED = "member.joined"
     MEMBER_REMOVED = "member.removed"
     # portal, uploads, review (P3-P4)

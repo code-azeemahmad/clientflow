@@ -70,6 +70,25 @@ class InviteResponse(BaseModel):
     expires_at: datetime
 
 
+class Invite(BaseModel):
+    """A pending invitation. `invited_by_name` is None when the sender is unknown or deleted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    email: str
+    role: MemberRole
+    invited_by_name: str | None
+    created_at: datetime
+    expires_at: datetime
+
+
+class InviteList(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[Invite]
+
+
 class AcceptInviteRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
