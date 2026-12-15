@@ -86,7 +86,7 @@ Legend: 📁 files · ✅ done when.
 
 ## P3 — Core domain
 
-**T3.1 Migration 0002** — `clients, checklist_templates, template_items, request_series, document_requests, request_items, notifications` + RLS + indexes; functions `due_recurrences`. ✅ migration tests + RLS schema test still green.
+**T3.1 Migration 0005** — `clients, checklist_templates, template_items, request_series, document_requests, request_items, notifications` + RLS + indexes + composite tenant FKs (D-31); functions `due_recurrences`. ✅ migration tests + RLS schema test still green.
 
 **T3.2 Seeds** — `seed/doc_types.yaml`, `seed/system_templates.yaml`; `firms/service.py::provision_firm()` copies templates (called from signup); `GET /doc-types`. ✅ new firm has 3 templates.
 

@@ -8,9 +8,10 @@ PostgreSQL 18. Migrations with Alembic (`apps/api/alembic/`). **Every schema cha
 - Timestamps: `timestamptz` in UTC; firm timezone applied only in reminders, digests and UI.
 - Enumerations: `text` + `CHECK (... IN (...))`, not Postgres enum types (easier to change).
 - Tenant tables: `firm_id uuid NOT NULL REFERENCES firms(id) ON DELETE CASCADE`, **RLS enabled + forced**, composite indexes start with `firm_id`.
+- Links between tenant rows are **composite tenant FKs** (D-31): a referenced parent has `UNIQUE (firm_id, id)` and the child has `FOREIGN KEY (firm_id, <x>_id) REFERENCES <parent>(firm_id, id)`, so the database rejects a link to another firm's row (FK checks ignore RLS). Optional links use `ON DELETE SET NULL (<x>_id)` (PG 15+ column list), never plain `SET NULL`, which would also null `firm_id`. A user a tenant row must name as a **current member** references `memberships(firm_id, user_id)` (assignee, notification recipient); history columns (`created_by`, `reviewed_by`) reference `users` and the service checks membership on write.
 - Secrets: tokens stored as SHA-256 (`bytea`); TOTP secrets encrypted with `FIELD_ENCRYPTION_KEY` (Fernet) before storage; never raw.
 - Plan limits live in code (`app/core/plans.py`), not in tables.
-- Extensions: `citext` (emails, migration 0001), `pg_trgm` (client search, with `clients`), `pgcrypto` not needed (`gen_random_uuid()` is core). Both are trusted extensions created by `clientflow_owner` (`helpers/extensions.py`, plain `CREATE EXTENSION`), dropped by the downgrade of the migration that created them.
+- Extensions: `citext` (emails, migration 0001), `pg_trgm` (client search, migration 0005), `pgcrypto` not needed (`gen_random_uuid()` is core). Both are trusted extensions created by `clientflow_owner` (`helpers/extensions.py`, plain `CREATE EXTENSION`), dropped by the downgrade of the migration that created them.
 - Naming: tables plural snake_case; FKs `<entity>_id`; indexes `ix_<table>_<cols>`; constraints `ck_/uq_/fk_` prefixes (set via SQLAlchemy `naming_convention` in `app/core/db.py`). Pass `name=` explicitly for every `CheckConstraint` (`ck_<table>_<name>`), for partial unique indexes (e.g. `uq_clients_firm_email … WHERE archived_at IS NULL`) and for expression/GIN indexes (e.g. the `gin_trgm_ops` index), which have no usable column name. Names over 63 characters are truncated with a hash.
 
 ## 2. Entity relationships
@@ -23,7 +24,7 @@ firms 1─* checklist_templates 1─* template_items
 request_series 1─* document_requests
 document_requests 1─* portal_links 1─* portal_sessions
 document_requests 1─* email_messages
-firms 1─1 subscriptions   firms 1─* notifications   firms 1─* audit_events
+firms 1─1 subscriptions   memberships 1─* notifications   firms 1─* audit_events
 webhook_events (global, idempotency)
 ```
 
@@ -111,72 +112,92 @@ memberships(
 ### 3.3 Tenant data (RLS on every table)
 
 ```sql
-clients(
+clients(                                                -- migration 0005
   id uuid PK, firm_id uuid NOT NULL,
   display_name text NOT NULL CHECK (length(display_name) BETWEEN 1 AND 200),
-  email citext NOT NULL, secondary_names text[] NOT NULL DEFAULT '{}',
-  phone text, external_ref text, notes text CHECK (length(notes) <= 2000),
+  email citext NOT NULL CHECK (length(email) <= 320),
+  secondary_names text[] NOT NULL DEFAULT '{}' CHECK (cardinality(secondary_names) <= 10),  -- element length: Pydantic
+  phone text CHECK (length(phone) <= 40), external_ref text CHECK (length(external_ref) <= 100),
+  notes text CHECK (length(notes) <= 2000),
   email_status text NOT NULL DEFAULT 'ok' CHECK (email_status IN ('ok','bounced','unsubscribed')),
-  archived_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())
+  archived_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (firm_id, id))                                 -- composite FK target (D-31)
   UNIQUE INDEX uq_clients_firm_email (firm_id, email) WHERE archived_at IS NULL
-  INDEX (firm_id, display_name); GIN INDEX (display_name gin_trgm_ops)
+  INDEX (firm_id, display_name); GIN INDEX ix_clients_display_name_trgm (display_name gin_trgm_ops)
+  -- the trigram index spans all firms; RLS filters rows after the index scan
 
 checklist_templates(
-  id uuid PK, firm_id uuid NOT NULL, name text NOT NULL, description text,
+  id uuid PK, firm_id uuid NOT NULL,
+  name text NOT NULL CHECK (length(name) BETWEEN 1 AND 120), description text CHECK (length(description) <= 1000),
   default_recurrence text NOT NULL DEFAULT 'none' CHECK (default_recurrence IN ('none','monthly','quarterly','annual')),
   is_archived bool NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (firm_id, name))
+  UNIQUE (firm_id, name), UNIQUE (firm_id, id))
 
 template_items(
-  id uuid PK, firm_id uuid NOT NULL, template_id uuid NOT NULL → checklist_templates ON DELETE CASCADE,
-  title text NOT NULL CHECK (length(title) <= 200), help_text text CHECK (length(help_text) <= 1000),
-  expected_doc_type text NOT NULL DEFAULT 'other',       -- validated against seed/doc_types.yaml
-  required bool NOT NULL DEFAULT true, allow_multiple bool NOT NULL DEFAULT true, position smallint NOT NULL,
+  id uuid PK, firm_id uuid NOT NULL,
+  template_id uuid NOT NULL, FK (firm_id, template_id) → checklist_templates(firm_id, id) ON DELETE CASCADE,
+  title text NOT NULL CHECK (length(title) BETWEEN 1 AND 200), help_text text CHECK (length(help_text) <= 1000),
+  expected_doc_type text NOT NULL DEFAULT 'other' CHECK (length(expected_doc_type) <= 64),  -- code: seed/doc_types.yaml (service)
+  required bool NOT NULL DEFAULT true, allow_multiple bool NOT NULL DEFAULT true,
+  position smallint NOT NULL CHECK (position >= 0),
   UNIQUE (template_id, position) DEFERRABLE INITIALLY DEFERRED)
 
 request_series(
-  id uuid PK, firm_id uuid NOT NULL, client_id uuid NOT NULL → clients,
-  template_id uuid → checklist_templates ON DELETE SET NULL,
+  id uuid PK, firm_id uuid NOT NULL,
+  client_id uuid NOT NULL, FK (firm_id, client_id) → clients(firm_id, id),
+  template_id uuid, FK (firm_id, template_id) → checklist_templates(firm_id, id) ON DELETE SET NULL (template_id),
   recurrence text NOT NULL CHECK (recurrence IN ('monthly','quarterly','annual')),
   anchor_date date NOT NULL, due_offset_days smallint NOT NULL DEFAULT 14 CHECK (due_offset_days BETWEEN 1 AND 90),
-  lead_days smallint NOT NULL DEFAULT 3 CHECK (lead_days BETWEEN 0 AND 30),
+  lead_days smallint NOT NULL DEFAULT 3 CHECK (lead_days BETWEEN 0 AND 30),   -- 30 = MAX_LEAD_DAYS, used by due_recurrences()
   next_period_start date NOT NULL, active bool NOT NULL DEFAULT true,
-  created_at timestamptz NOT NULL DEFAULT now())
+  created_at timestamptz NOT NULL DEFAULT now(), UNIQUE (firm_id, id))
   INDEX (next_period_start) WHERE active
+  INDEX (firm_id, client_id); INDEX (firm_id, template_id) WHERE template_id IS NOT NULL   -- FK lookups
 
 document_requests(
-  id uuid PK, firm_id uuid NOT NULL, client_id uuid NOT NULL → clients,
-  series_id uuid → request_series ON DELETE SET NULL,
-  title text NOT NULL CHECK (length(title) <= 200),
+  id uuid PK, firm_id uuid NOT NULL,
+  client_id uuid NOT NULL, FK (firm_id, client_id) → clients(firm_id, id),          -- clients are archived, not deleted
+  series_id uuid, FK (firm_id, series_id) → request_series(firm_id, id) ON DELETE SET NULL (series_id),
+  title text NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
   period_start date, period_end date, due_date date NOT NULL,
   status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','sent','in_progress','complete','cancelled')),
-  assigned_user_id uuid → users, created_by uuid NOT NULL → users,
+  assigned_user_id uuid, FK (firm_id, assigned_user_id) → memberships(firm_id, user_id)
+    ON DELETE SET NULL (assigned_user_id),              -- only a current member; removal unassigns
+  created_by uuid NOT NULL → users,                     -- history: outlives membership (service checks it on write)
   reminders_enabled bool NOT NULL DEFAULT true,
   reminder_interval_days smallint NOT NULL DEFAULT 3 CHECK (reminder_interval_days BETWEEN 1 AND 30),
   overdue_interval_days smallint NOT NULL DEFAULT 2 CHECK (overdue_interval_days BETWEEN 1 AND 30),
   send_on_due_date bool NOT NULL DEFAULT true,
   max_reminders smallint NOT NULL DEFAULT 6 CHECK (max_reminders BETWEEN 0 AND 20),
-  reminder_count smallint NOT NULL DEFAULT 0, next_reminder_at timestamptz, last_reminder_at timestamptz,
-  last_manual_nudge_at timestamptz,
+  reminder_count smallint NOT NULL DEFAULT 0 CHECK (reminder_count >= 0),
+  next_reminder_at timestamptz, last_reminder_at timestamptz, last_manual_nudge_at timestamptz,
   sent_at timestamptz, completed_at timestamptz, cancelled_at timestamptz, purge_after timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
-  CHECK (period_end IS NULL OR period_start <= period_end),
-  UNIQUE (series_id, period_start))
+  CHECK (period_end IS NULL OR (period_start IS NOT NULL AND period_start <= period_end)),
+  CHECK (series_id IS NULL OR period_start IS NOT NULL),   -- NULLs would dodge the key below
+  UNIQUE (firm_id, series_id, period_start),            -- recurrence idempotency; firm_id first, so a foreign
+                                                        -- series id fails the FK, not this key (no existence probe)
+  UNIQUE (firm_id, id))
   INDEX (firm_id, status, due_date); INDEX (firm_id, client_id, created_at DESC)
   INDEX (next_reminder_at) WHERE status IN ('sent','in_progress') AND reminders_enabled
   INDEX (purge_after) WHERE purge_after IS NOT NULL
+  INDEX (firm_id, assigned_user_id) WHERE assigned_user_id IS NOT NULL; INDEX (created_by)
 
 request_items(
-  id uuid PK, firm_id uuid NOT NULL, request_id uuid NOT NULL → document_requests ON DELETE CASCADE,
-  title text NOT NULL, help_text text, expected_doc_type text NOT NULL DEFAULT 'other',
-  required bool NOT NULL DEFAULT true, allow_multiple bool NOT NULL DEFAULT true, position smallint NOT NULL,
+  id uuid PK, firm_id uuid NOT NULL,
+  request_id uuid NOT NULL, FK (firm_id, request_id) → document_requests(firm_id, id) ON DELETE CASCADE,
+  title text NOT NULL CHECK (length(title) BETWEEN 1 AND 200), help_text text CHECK (length(help_text) <= 1000),
+  expected_doc_type text NOT NULL DEFAULT 'other' CHECK (length(expected_doc_type) <= 64),
+  required bool NOT NULL DEFAULT true, allow_multiple bool NOT NULL DEFAULT true,
+  position smallint NOT NULL CHECK (position >= 0),
   status text NOT NULL DEFAULT 'missing'
     CHECK (status IN ('missing','received','accepted','rejected','not_applicable','na_proposed')),
   status_note text CHECK (length(status_note) <= 1000),
   reviewed_by uuid → users, reviewed_at timestamptz, updated_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (request_id, position) DEFERRABLE INITIALLY DEFERRED)
-  INDEX (firm_id, request_id, status)
+  UNIQUE (request_id, position) DEFERRABLE INITIALLY DEFERRED,
+  UNIQUE (firm_id, id))                                 -- target for uploads.item_id (P4)
+  INDEX (firm_id, request_id, status); INDEX (reviewed_by) WHERE reviewed_by IS NOT NULL
 
 uploads(
   id uuid PK, firm_id uuid NOT NULL, request_id uuid NOT NULL → document_requests ON DELETE CASCADE,
@@ -230,11 +251,17 @@ email_messages(
   error text, created_at timestamptz NOT NULL DEFAULT now(), sent_at timestamptz)
   INDEX (firm_id, request_id, created_at); INDEX (firm_id, created_at DESC)
 
-notifications(
-  id uuid PK, firm_id uuid NOT NULL, user_id uuid → users ON DELETE CASCADE,   -- NULL = all firm staff
-  kind text NOT NULL, title text NOT NULL CHECK (length(title) <= 200), link_path text,
-  payload jsonb NOT NULL DEFAULT '{}', read_at timestamptz, created_at timestamptz NOT NULL DEFAULT now())
-  INDEX (firm_id, user_id, read_at, created_at DESC)
+notifications(                                          -- one row per recipient (a firm-wide event is fanned out)
+  id uuid PK, firm_id uuid NOT NULL,
+  user_id uuid NOT NULL, FK (firm_id, user_id) → memberships(firm_id, user_id) ON DELETE CASCADE,
+  kind text NOT NULL CHECK (length(kind) BETWEEN 1 AND 64),
+  title text NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+  link_path text CHECK (length(link_path) <= 500)
+    CHECK (link_path ~ '^(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)+/?(\?[A-Za-z0-9._~=&-]*)?$'),  -- in-app path only
+  payload jsonb NOT NULL DEFAULT '{}' CHECK (octet_length(payload::text) <= 4096),        -- ids/labels, no PII
+  read_at timestamptz, created_at timestamptz NOT NULL DEFAULT now())
+  INDEX (firm_id, user_id, read_at, created_at DESC)    -- also serves the memberships FK
+  -- RLS isolates firms, not members: the service must filter by the signed-in user
 
 subscriptions(
   id uuid PK, firm_id uuid NOT NULL UNIQUE, provider text NOT NULL DEFAULT 'paddle',
@@ -295,9 +322,9 @@ CREATE POLICY tenant_isolation ON <t>
 
 `app.current_firm` is set by a session event in `app.core.db` at the start of every transaction: the firm for `tenant_session(firm_id)`, `''` for `system_session()` (for calling the functions below, and for the global tables without RLS: sign-up and login read `users`, and email links read `auth_tokens` by token hash, before any tenant is known). It is `set_config(..., true)`: transaction-local, gone at COMMIT/ROLLBACK, and it overrides any session-level value left on a pooled connection. Inside the block the transaction belongs to the context manager: after a stray `db.commit()` every statement raises. Limit of GUC-keyed RLS: SQL injected as `clientflow_app` could call `set_config` itself, so injection is still prevented at the source (bound parameters only).
 
-Lock order: a flow that changes a user's auth state locks the `users` row first and only then touches `sessions` (login, MFA; password reset and member removal must do the same). Member removal locks the user row `FOR NO KEY UPDATE`, not `FOR UPDATE`: an invite holds the sender's membership `FOR SHARE` and its `auth_tokens.invited_by` FK takes `KEY SHARE` on the sender's user row, so `FOR UPDATE` there deadlocks with an owner being removed while inviting (regression test in `test_firm_api.py`). Removal then takes memberships → sessions → `auth_tokens` (cancelling the removed member's invites) and no firm row; invite, cancel and accept take firms → memberships → `auth_tokens`.
+Lock order: a flow that changes a user's auth state locks the `users` row first and only then touches `sessions` (login, MFA; password reset and member removal must do the same). Member removal locks the user row `FOR NO KEY UPDATE`, not `FOR UPDATE`: an invite holds the sender's membership `FOR SHARE` and its `auth_tokens.invited_by` FK takes `KEY SHARE` on the sender's user row, so `FOR UPDATE` there deadlocks with an owner being removed while inviting (regression test in `test_firm_api.py`). Removal then takes memberships → sessions → `auth_tokens` (cancelling the removed member's invites) and no firm row; since 0005 the membership delete also cascades to the member's `notifications` and unassigns their `document_requests` (FK actions inside the same statement); invite, cancel and accept take firms → memberships → `auth_tokens`.
 
-Pre-tenant functions (`SECURITY DEFINER`, owner **`clientflow_definer`** (D-27), created with `alembic/helpers/functions.py` (`DefinerFunction`, `grant_definer_select` for the tables each reads, `create_definer_function`), `SET search_path = pg_catalog, public, pg_temp` (pg_temp last so temp tables can't shadow real ones), `EXECUTE` granted to `clientflow_app` only, **return ids only**; arguments are plain IN parameters without defaults, because the helpers reuse the argument list in GRANT/DROP). The definer can SELECT only the tables its functions read (after T1.4: `sessions`, `memberships`, `firms`). The migration grants the definer CREATE on `public` just for the `CREATE FUNCTION` (under `SET LOCAL ROLE clientflow_definer`) and revokes it in the same transaction, so code running as the definer can never create objects:
+Pre-tenant functions (`SECURITY DEFINER`, owner **`clientflow_definer`** (D-27), created with `alembic/helpers/functions.py` (`DefinerFunction`, `grant_definer_select` for the tables each reads, `create_definer_function`), `SET search_path = pg_catalog, public, pg_temp` (pg_temp last so temp tables can't shadow real ones), `EXECUTE` granted to `clientflow_app` only, **return ids only**; arguments are plain IN parameters without defaults, because the helpers reuse the argument list in GRANT/DROP). The definer can SELECT only the tables its functions read (`sessions`, `memberships`, `firms`; `request_series` from 0005). The migration grants the definer CREATE on `public` just for the `CREATE FUNCTION` (under `SET LOCAL ROLE clientflow_definer`) and revokes it in the same transaction, so code running as the definer can never create objects:
 
 | Function | Returns | Used by |
 |---|---|---|
@@ -306,7 +333,7 @@ Pre-tenant functions (`SECURITY DEFINER`, owner **`clientflow_definer`** (D-27),
 | `resolve_portal_session(p_hash bytea)` | `portal_session_id, firm_id, request_id` | portal dependency |
 | `memberships_for_user(p_user uuid)` | `firm_id, role` — firms without `deleted_at`, oldest membership first | login (pick firm) |
 | `due_reminder_requests(p_now timestamptz, p_limit int)` | `firm_id, request_id` | `reminders.scan_due` |
-| `due_recurrences(p_today date)` | `firm_id, series_id` | `recurrence.generate_due` |
+| `due_recurrences(p_today date, p_limit int)` | `firm_id, series_id` — at most `p_limit` active series with `next_period_start - lead_days <= p_today` (bounded by `next_period_start <= p_today + 30`, the max `lead_days`, so the partial index prunes), in live firms (same firm filter as `resolve_session`), oldest period first (migration 0005) | `recurrence.generate_due` |
 | `purgeable_requests(p_now timestamptz)` | `firm_id, request_id` | `retention.purge` |
 | `expired_demo_firms(p_now timestamptz, p_limit int)` | `firm_id` | `demo.cleanup_expired` |
 | `resolve_subscription(p_provider_sub text)` | `firm_id` | Paddle webhook |

@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P3 — Core domain (P2 closed 2026-12-15; P0 only has the manual T0.7 left)
-- **Current task:** T3.1 Migration (clients, templates, requests, items, notifications)
-- **Next task:** T3.2 Seeds + provision firm (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27 before T3.1's `make migrate`)
+- **Current task:** T3.2 Seeds (doc types, system templates) + provision firm
+- **Next task:** T3.3 Clients API (owner: T0.7 in parallel)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -47,6 +47,15 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-15 — T3.1 core-domain migration (0005)
+- **Done:** migration 0005 (`20261215_1621_core_domain.py`): `clients`, `checklist_templates`, `template_items`, `request_series`, `document_requests`, `request_items`, `notifications`, all RLS enabled + forced; `pg_trgm` + GIN trigram index for client search; definer `due_recurrences(p_today, p_limit)` (definer now reads `request_series`). Models in new `clients`, `templates`, `requests`, `notifications` modules (models only). Factories for every new table.
+- **Decisions (owner 2026-12-15, D-31):** composite tenant FKs `(firm_id, x_id)` onto `UNIQUE (firm_id, id)` (`SET NULL (col)` keeps `firm_id`); assignee and notification recipient are FKs onto `memberships(firm_id, user_id)` (removal unassigns / deletes notifications); notifications are one row per recipient (no `user_id NULL`). Plan label "0002" corrected to 0005.
+- **From reviews (no Must fix/Critical/High):** strict allow-list for `notifications.link_path` (tab/newline/`\`/`%`/dot-segment bypasses); `UNIQUE (firm_id, series_id, period_start)` + series requests must have a period; `period_order` rejects an end without a start; `p_limit` on `due_recurrences`; length caps (client email/phone/ref, `secondary_names` ≤ 10, `kind`, `expected_doc_type`, payload ≤ 4 KB); `request_items` `UNIQUE (firm_id, id)` for P4 uploads; indexes for user FKs.
+- **Tests:** `test_core_domain_schema.py` (per-table RLS, cross-tenant FK matrix incl. non-member assignee/recipient, member removal, CHECK limits both sides, link_path bypasses, deferred positions, series idempotency, ON DELETE, `due_recurrences` live firms + limit); firm hard-delete covers every new table. `make check` green (1076 backend, 102 web); `make openapi` no drift.
+- **Open for later:** `due_recurrences` returns series of archived clients/templates (T5.4 decides); per-user notification filtering is service-only (T3.9 matrix); `secondary_names` element length is Pydantic-only.
+- **Dev DB:** volume recreated (D-27) and migrated to 0005 on 2026-12-15 (owner approved). Runs on the default ports; another local project (`semantic-gateway`) also binds 5432/6379, so stop it before `make dev` (owner stopped it 2026-12-15).
+- **Next:** T3.2.
 
 ### 2026-12-15 — P2 phase review (closed)
 - **Tasks:** T2.1–T2.7 all done.

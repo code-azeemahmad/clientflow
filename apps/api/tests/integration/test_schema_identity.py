@@ -1,10 +1,11 @@
-"""Migration 0001: identity, firms and audit tables as clientflow_app (docs/database.md §3-4).
+"""Schema shape of every migration, and the 0001 identity/firm/audit tables as clientflow_app
+(docs/database.md §3-4). The 0005 core-domain tables: test_core_domain_schema.py.
 
 Behaviour tests use the `db` fixture (rolled back); schema-wide RLS/definer checks live in
 tests/security/test_rls_enforced.py."""
 
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from uuid import uuid4
 
@@ -19,16 +20,47 @@ import app.models  # noqa: F401  # registers every model
 from app.core.db import Base, system_session, tenant_session
 from tests.factories import (
     make_audit_event,
+    make_client,
     make_firm,
     make_membership,
+    make_notification,
+    make_request,
+    make_request_item,
+    make_series,
     make_staff_session,
+    make_template,
+    make_template_item,
     make_user,
 )
 from tests.support import PostgresUrls
 
-RLS_TABLES = {"firms", "memberships", "audit_events"}
+RLS_TABLES = {
+    "firms",
+    "memberships",
+    "audit_events",
+    "clients",
+    "checklist_templates",
+    "template_items",
+    "request_series",
+    "document_requests",
+    "request_items",
+    "notifications",
+}
 GLOBAL_TABLES = {"users", "sessions", "auth_tokens", "mfa_recovery_codes", "webhook_events"}
-DEFINER_FUNCTIONS = {"resolve_session", "memberships_for_user"}
+# Rows a firm hard delete must remove (test_hard_deleting_a_firm_removes_its_rows).
+CASCADED_TABLES = (
+    "memberships",
+    "audit_events",
+    "sessions",
+    "clients",
+    "checklist_templates",
+    "template_items",
+    "request_series",
+    "document_requests",
+    "request_items",
+    "notifications",
+)
+DEFINER_FUNCTIONS = {"resolve_session", "memberships_for_user", "due_recurrences"}
 
 
 @pytest.fixture
@@ -93,7 +125,7 @@ def test_definer_reads_only_the_tables_its_functions_need(owner_db: Engine) -> N
             ).scalar_one()
         }
 
-    assert readable == {"sessions", "memberships", "firms"}
+    assert readable == {"sessions", "memberships", "firms", "request_series"}
 
 
 # --- firms and memberships (RLS) --------------------------------------------------------------
@@ -280,6 +312,15 @@ def test_hard_deleting_a_firm_removes_its_rows(migrated_app: PostgresUrls) -> No
     make_membership(firm, user)
     make_audit_event(firm, "firm.created")
     make_staff_session(firm, user)
+    client = make_client(firm)
+    template = make_template(firm)
+    make_template_item(firm, template)
+    series = make_series(firm, client, template_id=template)
+    request = make_request(
+        firm, client, created_by=user, series_id=series, period_start=date(2026, 4, 1)
+    )
+    make_request_item(firm, request)
+    make_notification(firm, user)
 
     # FK cascades run as the table owner, so they remove audit rows although the app has no
     # DELETE on audit_events (docs/security.md §2, D-28).
@@ -293,12 +334,15 @@ def test_hard_deleting_a_firm_removes_its_rows(migrated_app: PostgresUrls) -> No
                     text(f"SELECT count(*) FROM {table} WHERE firm_id = :f"),  # noqa: S608
                     {"f": firm},
                 ).scalar_one()
-                for table in ("memberships", "audit_events", "sessions")
+                for table in CASCADED_TABLES
             }
     finally:
         superuser.dispose()
 
-    assert left == {"memberships": 0, "audit_events": 0, "sessions": 0}
+    # Composite FKs without ON DELETE (request -> client) are checked at the end of the
+    # statement, after the firm cascade has removed both sides; SET NULL (template_id) on a
+    # series being deleted in the same cascade is harmless.
+    assert left == dict.fromkeys(CASCADED_TABLES, 0)
 
 
 # --- review hardening: checks the drift test cannot see, extra revokes ------------------------
