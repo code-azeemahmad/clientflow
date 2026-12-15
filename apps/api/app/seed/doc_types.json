@@ -1,0 +1,21 @@
+{
+  "doc_types": [
+    {"code": "bank_statement", "label": "Bank statement", "country": null},
+    {"code": "sales_invoice", "label": "Sales invoice", "country": null},
+    {"code": "purchase_receipt", "label": "Purchase receipt", "country": null},
+    {"code": "expense_receipt", "label": "Expense receipt", "country": null},
+    {"code": "rental_statement", "label": "Rental statement", "country": null},
+    {"code": "mortgage_statement", "label": "Mortgage statement", "country": null},
+    {"code": "p60", "label": "P60 (end of year certificate)", "country": "GB"},
+    {"code": "p11d", "label": "P11D (expenses and benefits)", "country": "GB"},
+    {"code": "payslip", "label": "Payslip", "country": null},
+    {"code": "pension_statement", "label": "Pension statement", "country": null},
+    {"code": "dividend_voucher", "label": "Dividend voucher", "country": null},
+    {"code": "interest_certificate", "label": "Interest certificate", "country": null},
+    {"code": "vat_return", "label": "VAT return", "country": "GB"},
+    {"code": "id_document", "label": "Photo ID (passport or driving licence)", "country": null},
+    {"code": "proof_of_address", "label": "Proof of address", "country": null},
+    {"code": "contract", "label": "Contract or signed agreement", "country": null},
+    {"code": "other", "label": "Other document", "country": null}
+  ]
+}

@@ -1,5 +1,5 @@
 import { baseApi as api } from "./baseApi";
-export const addTagTypes = ["auth", "firm", "ops"] as const;
+export const addTagTypes = ["auth", "templates", "firm", "ops"] as const;
 const injectedRtkApi = api
   .enhanceEndpoints({
     addTagTypes,
@@ -93,6 +93,10 @@ const injectedRtkApi = api
           body: queryArg.verifyEmailRequest,
         }),
         invalidatesTags: ["auth"],
+      }),
+      listDocTypes: build.query<ListDocTypesApiResponse, ListDocTypesApiArg>({
+        query: () => ({ url: `/api/v1/doc-types` }),
+        providesTags: ["templates"],
       }),
       getFirmSettings: build.query<
         GetFirmSettingsApiResponse,
@@ -199,6 +203,9 @@ export type VerifyEmailApiResponse = unknown;
 export type VerifyEmailApiArg = {
   verifyEmailRequest: VerifyEmailRequestWrite;
 };
+export type ListDocTypesApiResponse =
+  /** status 200 Successful Response */ DocTypeList;
+export type ListDocTypesApiArg = void;
 export type GetFirmSettingsApiResponse =
   /** status 200 Successful Response */ FirmSettings;
 export type GetFirmSettingsApiArg = void;
@@ -330,6 +337,14 @@ export type VerifyEmailRequestWrite = {
   password: string;
   token: string;
 };
+export type DocTypeOut = {
+  code: string;
+  country: string | null;
+  label: string;
+};
+export type DocTypeList = {
+  items: DocTypeOut[];
+};
 export type FirmSettings = {
   ai_confidence_threshold: string;
   ai_enabled: boolean;
@@ -397,6 +412,8 @@ export const {
   useResetPasswordMutation,
   useSignupMutation,
   useVerifyEmailMutation,
+  useListDocTypesQuery,
+  useLazyListDocTypesQuery,
   useGetFirmSettingsQuery,
   useLazyGetFirmSettingsQuery,
   useUpdateFirmSettingsMutation,

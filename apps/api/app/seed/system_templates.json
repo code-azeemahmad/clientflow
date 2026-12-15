@@ -1,0 +1,38 @@
+{
+  "templates": [
+    {
+      "name": "UK MTD quarterly",
+      "description": "Records for a Making Tax Digital quarterly update.",
+      "default_recurrence": "quarterly",
+      "items": [
+        {"title": "Bank statements for the quarter", "help_text": "Every business account, covering the whole quarter. PDF downloads from online banking are ideal.", "expected_doc_type": "bank_statement", "required": true, "allow_multiple": true},
+        {"title": "Sales invoices", "help_text": "All invoices you issued in the quarter.", "expected_doc_type": "sales_invoice", "required": true, "allow_multiple": true},
+        {"title": "Expense receipts", "help_text": "Receipts for business costs. A clear phone photo is fine.", "expected_doc_type": "expense_receipt", "required": true, "allow_multiple": true},
+        {"title": "Rental statements", "help_text": "Letting agent statements, if you rent out property.", "expected_doc_type": "rental_statement", "required": false, "allow_multiple": true}
+      ]
+    },
+    {
+      "name": "UK year-end",
+      "description": "Documents for a personal tax return at the end of the tax year.",
+      "default_recurrence": "annual",
+      "items": [
+        {"title": "P60", "help_text": "From each employer you worked for at the end of the tax year.", "expected_doc_type": "p60", "required": true, "allow_multiple": true},
+        {"title": "P11D", "help_text": "Only if your employer gave you expenses or benefits.", "expected_doc_type": "p11d", "required": false, "allow_multiple": true},
+        {"title": "Pension statements", "help_text": "Annual statements for any pension you pay into or draw.", "expected_doc_type": "pension_statement", "required": false, "allow_multiple": true},
+        {"title": "Interest certificates", "help_text": "From banks and building societies for interest received.", "expected_doc_type": "interest_certificate", "required": false, "allow_multiple": true},
+        {"title": "Dividend vouchers", "help_text": "For dividends received in the tax year.", "expected_doc_type": "dividend_voucher", "required": false, "allow_multiple": true},
+        {"title": "Mortgage statement", "help_text": "Annual statement for any buy-to-let mortgage.", "expected_doc_type": "mortgage_statement", "required": false, "allow_multiple": true}
+      ]
+    },
+    {
+      "name": "General onboarding",
+      "description": "Identity checks and engagement for a new client.",
+      "default_recurrence": "none",
+      "items": [
+        {"title": "Photo ID", "help_text": "A passport or photocard driving licence that is in date.", "expected_doc_type": "id_document", "required": true, "allow_multiple": false},
+        {"title": "Proof of address", "help_text": "A utility bill or bank statement from the last 3 months.", "expected_doc_type": "proof_of_address", "required": true, "allow_multiple": false},
+        {"title": "Signed engagement letter", "help_text": "Sign the letter we sent you and upload it here.", "expected_doc_type": "contract", "required": true, "allow_multiple": false}
+      ]
+    }
+  ]
+}

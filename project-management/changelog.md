@@ -4,6 +4,9 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Added
+- Starter checklists (API): every new practice starts with its own editable copies of *UK MTD quarterly*, *UK year-end* and *General onboarding*, and `GET /doc-types` lists the document types a checklist item can ask for.
+
 ## [0.2.0] - 2026-12-15  (P2 Auth & firm)
 
 ### Added

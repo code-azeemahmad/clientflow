@@ -42,6 +42,7 @@ ACCESS = {
     ("GET", "/api/v1/firm/invites"): OWNER,
     ("DELETE", "/api/v1/firm/invites/{invite_id}"): OWNER,
     ("DELETE", "/api/v1/firm/members/{user_id}"): OWNER,
+    ("GET", "/api/v1/doc-types"): STAFF,
 }
 
 

@@ -46,7 +46,7 @@ clientflow/
 │   │   │   │   ├── celery_app.py              # queues default/emails/ai, beat_schedule
 │   │   │   │   └── tasks/ emails.py reminders.py recurrence.py uploads.py classification.py
 │   │   │   │              retention.py demo.py metrics.py billing.py
-│   │   │   └── seed/ doc_types.yaml system_templates.yaml demo_dataset.yaml
+│   │   │   └── seed/ doc_types.json system_templates.json demo_dataset.json
 │   │   ├── seed_assets/demo/                  # synthetic, watermarked sample files
 │   │   ├── alembic.ini  alembic/ env.py script.py.mako versions/ helpers/{rls,functions,extensions,identifiers}.py
 │   │   ├── evals/ dataset/ labels.jsonl run_eval.py reports/

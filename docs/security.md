@@ -77,7 +77,7 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
   - With the broker unreachable, `enqueue_auth_email` returns False instead of raising, so the response does not differ for addresses that would get an email.
   - The queued context is validated again before sending: one recipient, known fields, names on one line, and a link whose scheme and host are those of `APP_BASE_URL`.
 - Sign-up (`modules/auth/service.py`) does not reveal whether an address is registered:
-  - same `202` and no body; the password is hashed before the lookup, so both paths cost about the same (not identical: a new account writes a few more rows);
+  - same `202` and no body; the password is hashed before the lookup, so both paths cost about the same (not identical: a new account also writes its firm, membership, token and the copied system templates, about 20 rows; argon2 dominates);
   - an existing account is never modified, so nobody can change another person's password or names by signing up with their address. Unverified: a new verification link (older links stay valid until one is used). Verified: a "you already have an account" email. Demo: nothing;
   - 3 sign-ups per hour per address, on top of 5 per IP;
   - the verification email carries no firm or person name, because anyone can sign up with someone else's address;

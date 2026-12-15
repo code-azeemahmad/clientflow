@@ -15,6 +15,8 @@ from app.core.middleware import RequestContextMiddleware
 from app.core.ops import ops_router
 from app.modules.auth.router import auth_router
 from app.modules.firms.router import firm_router
+from app.modules.templates.router import templates_router
+from app.seed import catalog
 
 API_PREFIX = "/api/v1"
 
@@ -28,6 +30,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """Build the app. Without `settings`, reads the environment and fails fast if invalid."""
     settings = settings or get_settings()
     configure_logging()
+    # Read and validate the seed catalogue now: a broken seed file fails the deploy, not the
+    # first sign-up (which would make sign-up answer 500 only for unregistered addresses).
+    catalog.doc_types()
+    catalog.system_templates()
     # Interactive docs and the live schema are for local/test only (docs/api.md §1); the
     # public contract is the committed contracts/openapi.json (`app.openapi()` still works).
     is_production = settings.app_env == "production"
@@ -47,6 +53,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(ops_router, prefix=API_PREFIX)
     app.include_router(auth_router, prefix=API_PREFIX)
     app.include_router(firm_router, prefix=API_PREFIX)
+    app.include_router(templates_router, prefix=API_PREFIX)
     return app
 
 

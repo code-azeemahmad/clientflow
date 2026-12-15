@@ -40,7 +40,8 @@ dev-key: ## Print a new FIELD_ENCRYPTION_KEY for apps/api/.env (local dev; never
 migrate: $(COMPOSE_ENV) ## Apply Alembic migrations (owner role, via MIGRATIONS_DATABASE_URL)
 	$(COMPOSE) exec api alembic upgrade head
 
-# TODO(T3.2): confirm the seed entry point once app/seed exists.
+# TODO(T7.5): app.seed.dev does not exist yet; build it on the demo dataset (seed/demo_dataset.json).
+# New firms already get the system templates at sign-up (T3.2).
 seed-dev: $(COMPOSE_ENV) ## Seed a dev firm with sample data
 	$(COMPOSE) exec api python -m app.seed.dev
 

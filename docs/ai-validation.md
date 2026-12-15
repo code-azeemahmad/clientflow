@@ -42,7 +42,7 @@ classification.validate(upload_id)                      # Celery, queue "ai", ac
 ```python
 class ValidatorOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    doc_type: DocTypeCode            # Literal[...] generated from seed/doc_types.yaml
+    doc_type: DocTypeCode            # Literal[...] generated from seed/doc_types.json
     period_start: date | None
     period_end: date | None
     document_year: int | None = Field(ge=2000, le=2100)

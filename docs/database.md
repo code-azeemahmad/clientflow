@@ -138,7 +138,7 @@ template_items(
   id uuid PK, firm_id uuid NOT NULL,
   template_id uuid NOT NULL, FK (firm_id, template_id) → checklist_templates(firm_id, id) ON DELETE CASCADE,
   title text NOT NULL CHECK (length(title) BETWEEN 1 AND 200), help_text text CHECK (length(help_text) <= 1000),
-  expected_doc_type text NOT NULL DEFAULT 'other' CHECK (length(expected_doc_type) <= 64),  -- code: seed/doc_types.yaml (service)
+  expected_doc_type text NOT NULL DEFAULT 'other' CHECK (length(expected_doc_type) <= 64),  -- code: seed/doc_types.json (service)
   required bool NOT NULL DEFAULT true, allow_multiple bool NOT NULL DEFAULT true,
   position smallint NOT NULL CHECK (position >= 0),
   UNIQUE (template_id, position) DEFERRABLE INITIALLY DEFERRED)
@@ -349,14 +349,16 @@ Pre-tenant functions (`SECURITY DEFINER`, owner **`clientflow_definer`** (D-27),
 4. Expand → migrate → contract for breaking changes (add nullable → backfill task → add constraint next release → drop old later).
 5. CI runs `upgrade head → downgrade -1 → upgrade head` on a fresh Postgres 18.
 6. Schema test (`tests/security/test_rls_enforced.py`) asserts: every table with `firm_id` (except the allow-list `sessions`, `auth_tokens`) and `firms` has RLS enabled **and** forced with exactly the `tenant_isolation` policy; only the definer bypasses RLS; every definer function is locked down. New tables are covered automatically.
-7. Seed data (system templates, doc types) lives in `app/seed/*.yaml` and is copied into a firm by `firms/service.py::provision_firm` at sign-up (from T3.2) — never in migrations.
+7. Seed data (system templates, doc types) lives in `app/seed/*.json` and is copied into a firm by `firms/service.py::provision_firm` at sign-up (from T3.2) — never in migrations.
 8. `CREATE INDEX CONCURRENTLY` in an autocommit block once a table passes ~100k rows.
 
 ## 6. Seed / reference data
 
-`app/seed/doc_types.yaml` — allowed `expected_doc_type` codes (labels, country):
+Read and validated once by `app/seed/catalog.py` (Pydantic, same limits as the column CHECKs; template items must use known doc types). JSON, not YAML: no runtime dependency (D-32).
+
+`app/seed/doc_types.json` — allowed `expected_doc_type` codes with labels; `country` is `GB` for UK-only types (`p60`, `p11d`, `vat_return`), otherwise `null` (any country):
 `bank_statement, sales_invoice, purchase_receipt, expense_receipt, rental_statement, mortgage_statement, p60, p11d, payslip, pension_statement, dividend_voucher, interest_certificate, vat_return, id_document, proof_of_address, contract, other`.
 
-`app/seed/system_templates.yaml` — *UK MTD quarterly* (bank statements, sales invoices, expense receipts, rental statements), *UK year-end* (P60, P11D, pension, interest, dividends, mortgage), *General onboarding* (ID, proof of address, signed engagement letter).
+`app/seed/system_templates.json` — *UK MTD quarterly* (bank statements, sales invoices, expense receipts, rental statements), *UK year-end* (P60, P11D, pension, interest, dividends, mortgage), *General onboarding* (ID, proof of address, signed engagement letter). Every new firm gets its own editable copy of all three (`templates/service.py::copy_system_templates`, called by `provision_firm` in the sign-up transaction).
 
 `apps/api/seed_assets/demo/` — synthetic PDFs/PNGs for demo firms (generated, fictitious names, clearly watermarked "SAMPLE").

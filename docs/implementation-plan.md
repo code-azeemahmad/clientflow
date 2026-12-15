@@ -88,7 +88,7 @@ Legend: 📁 files · ✅ done when.
 
 **T3.1 Migration 0005** — `clients, checklist_templates, template_items, request_series, document_requests, request_items, notifications` + RLS + indexes + composite tenant FKs (D-31); functions `due_recurrences`. ✅ migration tests + RLS schema test still green.
 
-**T3.2 Seeds** — `seed/doc_types.yaml`, `seed/system_templates.yaml`; `firms/service.py::provision_firm()` copies templates (called from signup); `GET /doc-types`. ✅ new firm has 3 templates.
+**T3.2 Seeds** — `seed/doc_types.json`, `seed/system_templates.json`; `firms/service.py::provision_firm()` copies templates (called from signup); `GET /doc-types`. ✅ new firm has 3 templates.
 
 **T3.3 Clients** — service + router per `api.md` (search uses `ILIKE` + trigram index, cursor on `(display_name, id)`); archive with optional cancel. ✅ CRUD, uniqueness, pagination tests.
 
@@ -170,7 +170,7 @@ Legend: 📁 files · ✅ done when.
 
 **T7.4 Retention** — set `purge_after` on complete/cancel (`retention_months`); `retention.purge` daily: delete objects (`delete`), mark uploads `deleted`, audit `document.purged`. ✅ freezegun test.
 
-**T7.5 Demo mode** — `seed/demo_dataset.yaml` (8 clients, 4 requests: draft, sent with missing items, in progress with a mismatch, complete) + `seed_assets/demo/*` (synthetic); `demo/service.py::start_demo(ip)` (caps via Valkey + DB count; create firm `is_demo`, user `is_demo`, session with `mfa_verified=true`; copy seed assets into the firm prefix as `clean` uploads with stored classifications); `POST /demo/start`; demo restrictions (no email send → suppressed, no invites, no password/email change, 5 MB uploads, 20 uploads, 10 AI); `demo.cleanup_expired` (every 30 min: `delete_prefix`, delete firm cascade); banners (demo, synthetic data, preview). ✅ tests + Playwright *demo*.
+**T7.5 Demo mode** — `seed/demo_dataset.json` (8 clients, 4 requests: draft, sent with missing items, in progress with a mismatch, complete) + `seed_assets/demo/*` (synthetic); `demo/service.py::start_demo(ip)` (caps via Valkey + DB count; create firm `is_demo`, user `is_demo`, session with `mfa_verified=true`; copy seed assets into the firm prefix as `clean` uploads with stored classifications); `POST /demo/start`; demo restrictions (no email send → suppressed, no invites, no password/email change, 5 MB uploads, 20 uploads, 10 AI); `demo.cleanup_expired` (every 30 min: `delete_prefix`, delete firm cascade); banners (demo, synthetic data, preview). ✅ tests + Playwright *demo*.
 
 **T7.6 Landing + security page** — `(marketing)/page.tsx` (hero, "Try the demo", how it works, architecture image, tech badges, eval numbers, GitHub link), `/security` (controls summary from `security.md`). ✅ Lighthouse ≥ 90 performance/accessibility on landing.
 

@@ -110,7 +110,7 @@ Every non-2xx response is `Content-Type: application/problem+json` with this sha
 ### Templates and doc types
 | Method | Route | Auth | Purpose | Request → Response |
 |---|---|---|---|---|
-| GET | `/doc-types` | S | Allowed doc types | → `{items:[{code, label, country}]}` |
+| GET | `/doc-types` | S | Allowed doc types (catalogue order, same for every firm) | → `{items:[{code, label, country}]}`; `country` is `GB` for UK-only types, `null` for any |
 | GET | `/templates` | S | List | → `{items:[…]}` |
 | POST | `/templates` | S | Create with items | `{name, description?, default_recurrence, items:[{title, help_text?, expected_doc_type, required, allow_multiple}]}` → `201` |
 | GET / PUT / DELETE | `/templates/{id}` | S | Read / replace incl. items / archive | PUT full body → `200`; DELETE → `204` |

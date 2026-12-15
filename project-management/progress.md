@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P3 — Core domain (P2 closed 2026-12-15; P0 only has the manual T0.7 left)
-- **Current task:** T3.2 Seeds (doc types, system templates) + provision firm
-- **Next task:** T3.3 Clients API (owner: T0.7 in parallel)
+- **Current task:** T3.3 Clients API
+- **Next task:** T3.4 Templates API (owner: T0.7 in parallel)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -47,6 +47,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-15 — T3.2 seeds + provision firm
+- **Done:** `app/seed/doc_types.json` (17 codes; `p60`, `p11d`, `vat_return` marked `GB`) and `system_templates.json` (*UK MTD quarterly*, *UK year-end*, *General onboarding*), validated by `app/seed/catalog.py` (Pydantic, same limits as the column CHECKs, item doc types must exist, cached) and loaded in `create_app()`. `templates/service.py::copy_system_templates` runs in `provision_firm`, inside the sign-up transaction. `GET /api/v1/doc-types` (S). `make openapi` regenerated the contract and RTK client.
+- **Decisions:** owner 2026-12-15, D-32: seeds as JSON, not YAML (PyYAML is only a dev dependency via moto). My default, not yet confirmed by the owner: `/doc-types` returns the whole catalogue, not filtered by the firm's country.
+- **Reviews:** code: no Must fix; seed-validation tests isolated per rule, item-count limits tested. Security: no Critical/High/Medium; L1 a broken seed file would have made sign-up return 500 only for unregistered addresses, fixed by loading the catalogue at startup (test: the app refuses to start); L2 security.md §2 now says a new account writes about 20 more rows.
+- **Tests:** seed catalogue unit tests; new firm gets exactly the three templates with items in order, separate rows per firm; sign-up creates them; `/doc-types` in the authz matrix. `make check` green (1096 backend, 102 web).
+- **Next:** T3.3 Clients API.
 
 ### 2026-12-15 — T3.1 core-domain migration (0005)
 - **Done:** migration 0005 (`20261215_1621_core_domain.py`): `clients`, `checklist_templates`, `template_items`, `request_series`, `document_requests`, `request_items`, `notifications`, all RLS enabled + forced; `pg_trgm` + GIN trigram index for client search; definer `due_recurrences(p_today, p_limit)` (definer now reads `request_series`). Models in new `clients`, `templates`, `requests`, `notifications` modules (models only). Factories for every new table.
