@@ -27,7 +27,9 @@ class AuditAction(StrEnum):
     MEMBER_INVITE_CANCELLED = "member.invite_cancelled"
     MEMBER_JOINED = "member.joined"
     MEMBER_REMOVED = "member.removed"
-    # portal, uploads, review (P3-P4)
+    # sending, portal, uploads, review (P3-P4)
+    REQUEST_SENT = "request.sent"
+    PORTAL_LINK_ROTATED = "portal.link_rotated"
     PORTAL_SESSION_STARTED = "portal.session_started"
     PORTAL_PREVIEW_OPENED = "portal.preview_opened"
     UPLOAD_COMPLETED = "upload.completed"

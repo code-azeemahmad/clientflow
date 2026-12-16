@@ -290,6 +290,33 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["requests"],
       }),
+      rotatePortalLink: build.mutation<
+        RotatePortalLinkApiResponse,
+        RotatePortalLinkApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}/portal-link`,
+          method: "POST",
+        }),
+        invalidatesTags: ["requests"],
+      }),
+      previewPortal: build.mutation<
+        PreviewPortalApiResponse,
+        PreviewPortalApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}/preview-portal`,
+          method: "POST",
+        }),
+        invalidatesTags: ["requests"],
+      }),
+      sendRequest: build.mutation<SendRequestApiResponse, SendRequestApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}/send`,
+          method: "POST",
+        }),
+        invalidatesTags: ["requests"],
+      }),
       listTemplates: build.query<ListTemplatesApiResponse, ListTemplatesApiArg>(
         {
           query: (queryArg) => ({
@@ -500,6 +527,21 @@ export type UpdateItemApiArg = {
   requestId: string;
   itemId: string;
   itemUpdate: ItemUpdate;
+};
+export type RotatePortalLinkApiResponse =
+  /** status 200 Successful Response */ PortalLinkOut;
+export type RotatePortalLinkApiArg = {
+  requestId: string;
+};
+export type PreviewPortalApiResponse =
+  /** status 200 Successful Response */ PreviewOut;
+export type PreviewPortalApiArg = {
+  requestId: string;
+};
+export type SendRequestApiResponse =
+  /** status 200 Successful Response */ SendResult;
+export type SendRequestApiArg = {
+  requestId: string;
 };
 export type ListTemplatesApiResponse =
   /** status 200 Successful Response */ TemplateList;
@@ -863,6 +905,18 @@ export type ItemUpdate = {
   status?: ("accepted" | "rejected" | "not_applicable" | "missing") | null;
   status_note?: string | null;
 };
+export type PortalLinkOut = {
+  expires_at: string;
+  url: string;
+};
+export type PreviewOut = {
+  redirect: "/p/preview";
+};
+export type SendResult = {
+  expires_at: string;
+  sent_at: string;
+  url: string;
+};
 export type TemplateSummary = {
   default_recurrence: "none" | "monthly" | "quarterly" | "annual";
   description: string | null;
@@ -948,6 +1002,9 @@ export const {
   useAddItemMutation,
   useDeleteItemMutation,
   useUpdateItemMutation,
+  useRotatePortalLinkMutation,
+  usePreviewPortalMutation,
+  useSendRequestMutation,
   useListTemplatesQuery,
   useLazyListTemplatesQuery,
   useCreateTemplateMutation,

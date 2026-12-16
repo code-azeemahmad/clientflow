@@ -92,7 +92,8 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
 
 - Token: `secrets.token_urlsafe(32)`; stored as SHA-256 in `portal_links.token_hash`; URL `/p/{token}`.
 - Landing page sets `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, contains no request data until the button POST succeeds.
-- Link validity: until due date + 14 days; reusable within window (mail scanners prefetch) but a GET never creates a session.
+- Link validity: until the end of the day 14 days after the due date (after today, for a link issued once the due date has passed), in the firm's time zone; a due-date change moves the live link's expiry. Reusable within window (mail scanners prefetch) but a GET never creates a session.
+- The raw token exists only in the URL: until P5 emails it, `send` and rotate return it once (`no-store`) for staff to copy; it is never stored or logged.
 - Portal session: separate cookie `cf_portal`, 2 h sliding within an absolute cap (12 h; database CHECK), scoped to one request; can only list that request, presign/complete/delete own uploads (`uploads.link_id` = the session's link), mark N/A.
 - Staff "Open as client" creates a portal session with `created_by_staff` set and an audit event; the portal shows a "Preview" banner. Previews are read-only (no upload, delete or N/A), last at most 2 h without sliding, and end when the member is removed; staff logout and password reset also delete that user's previews.
 - Portal access ends when the link is revoked or expires, the request is cancelled, or the client is archived (checked in `resolve_portal_token` / `resolve_portal_session`). Rotating, cancelling and changing the client's email revoke every live link of the request (email change: all of the client's requests).

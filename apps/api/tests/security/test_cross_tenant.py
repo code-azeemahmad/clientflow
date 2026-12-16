@@ -31,11 +31,13 @@ from app.modules.audit.models import AuditEvent
 from app.modules.auth.models import AuthToken
 from app.modules.clients.models import Client
 from app.modules.firms.models import Membership
+from app.modules.portal.models import PortalLink, PortalSession
 from app.modules.requests.models import DocumentRequest, RequestItem
 from app.modules.templates.models import ChecklistTemplate, TemplateItem
 from tests.factories import (
     make_client,
     make_firm,
+    make_portal_link,
     make_request,
     make_request_item,
     make_staff,
@@ -81,6 +83,7 @@ def _seed_firm() -> Firm:
     )  # past due: the dashboard test counts it overdue
     item_id = make_request_item(firm_id, request_id, 0)
     make_request_item(firm_id, request_id, 1)  # deleting the last item has its own 409
+    make_portal_link(firm_id, request_id)  # a rotate or cancel would revoke it
     invite_id = uuid4()
     with system_session() as db:
         db.add(
@@ -121,6 +124,18 @@ ID_ROUTES: dict[tuple[str, str], tuple[Params, dict[str, Any] | None]] = {
         {"title": "Changed by another practice"},
     ),
     ("POST", "/api/v1/requests/{request_id}/cancel"): (
+        lambda f: {"request_id": f.request_id},
+        None,
+    ),
+    ("POST", "/api/v1/requests/{request_id}/send"): (
+        lambda f: {"request_id": f.request_id},
+        None,
+    ),
+    ("POST", "/api/v1/requests/{request_id}/portal-link"): (
+        lambda f: {"request_id": f.request_id},
+        None,
+    ),
+    ("POST", "/api/v1/requests/{request_id}/preview-portal"): (
         lambda f: {"request_id": f.request_id},
         None,
     ),
@@ -193,7 +208,16 @@ def _call(
     return response.status_code, answer
 
 
-TENANT_MODELS = (Client, ChecklistTemplate, TemplateItem, DocumentRequest, RequestItem, Membership)
+TENANT_MODELS = (
+    Client,
+    ChecklistTemplate,
+    TemplateItem,
+    DocumentRequest,
+    RequestItem,
+    Membership,
+    PortalLink,
+    PortalSession,
+)
 
 
 def _snapshot(firm: Firm) -> tuple[object, ...]:

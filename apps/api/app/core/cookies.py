@@ -11,6 +11,7 @@ from app.core.config import get_settings
 
 SESSION = "cf_session"
 CSRF = "cf_csrf"
+PORTAL = "cf_portal"  # client portal session or staff preview (FR-PORT-02)
 _HOST_PREFIX = "__Host-"
 
 

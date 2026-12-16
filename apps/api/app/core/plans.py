@@ -40,3 +40,5 @@ DEMO_MAX_TEMPLATES = 20
 TEMPLATE_WRITE_RATE = "60/m"
 CLIENT_WRITE_RATE = "60/m"
 ITEM_WRITE_RATE = "120/m"
+# Send, rotate and preview each create a token row; cleanup is hourly, so cap the churn.
+LINK_WRITE_RATE = "30/m"

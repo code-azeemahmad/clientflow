@@ -35,6 +35,7 @@ from app.modules.clients.models import Client
 from app.modules.dashboard.cache import invalidates_summary
 from app.modules.firms.models import Firm, Membership
 from app.modules.firms.service import firm_today
+from app.modules.portal import links
 from app.modules.requests.models import (
     DocumentRequest,
     RequestItem,
@@ -141,20 +142,27 @@ def cancel_requests(db: Session, firm_id: UUID, request_ids: Sequence[UUID]) -> 
 
     The single cancel path: every caller (client archive, `POST /requests/{id}/cancel`) uses
     it, so duties added later reach all of them: revoke portal links and sessions (FR-REQ-08,
-    T4.x) and set `purge_after` (T7.4).
+    T4.3) and set `purge_after` (T7.4). Call with the requests locked.
     """
     if not request_ids:
         return
     now = datetime.now(UTC)
-    db.execute(
-        update(DocumentRequest)
-        .where(
-            DocumentRequest.firm_id == firm_id,
-            DocumentRequest.id.in_(request_ids),
-            DocumentRequest.status.in_(OPEN_STATUSES),
+    cancelled = (
+        db.execute(
+            update(DocumentRequest)
+            .where(
+                DocumentRequest.firm_id == firm_id,
+                DocumentRequest.id.in_(request_ids),
+                DocumentRequest.status.in_(OPEN_STATUSES),
+            )
+            .values(status="cancelled", cancelled_at=now, next_reminder_at=None, updated_at=now)
+            .returning(DocumentRequest.id)
         )
-        .values(status="cancelled", cancelled_at=now, next_reminder_at=None, updated_at=now)
+        .scalars()
+        .all()
     )
+    # Ends the client's access at once: their sessions need a live link (FR-REQ-08).
+    links.revoke_links(db, firm_id, cancelled, now)
 
 
 def stop_series(db: Session, firm_id: UUID, client_id: UUID) -> None:
@@ -228,14 +236,14 @@ def create_request(staff: StaffContext, data: RequestCreate) -> RequestDetail:
             raise ForbiddenError  # removed since the session was checked
         if data.assigned_user_id is not None:
             _check_member(db, firm_id, data.assigned_user_id)
-        _lock_live_client(db, firm_id, data.client_id)
+        lock_live_client(db, firm_id, data.client_id)
         # The schema allows exactly one of the two.
         items = (
             templates_service.items_for_request(db, firm_id, data.template_id)
             if data.template_id is not None
             else data.items or []
         )
-        _check_due_date(db, firm_id, data.due_date)
+        check_due_date(db, firm_id, data.due_date)
         check_active_client_limit(db, firm_id, data.client_id)
         request = DocumentRequest(
             firm_id=firm_id,
@@ -287,8 +295,9 @@ def update_request(staff: StaffContext, request_id: UUID, changes: RequestUpdate
         if changes.title is not None:
             request.title = changes.title
         if changes.due_date is not None and changes.due_date != request.due_date:
-            _check_due_date(db, firm_id, changes.due_date)
+            check_due_date(db, firm_id, changes.due_date)
             request.due_date = changes.due_date
+            links.move_link_expiry(db, request)  # the link lives until the due date + 14 days
         if "assigned_user_id" in changes.model_fields_set:
             request.assigned_user_id = changes.assigned_user_id
         if changes.reminders is not None:
@@ -392,7 +401,7 @@ def _cursor_key(cursor: str) -> tuple[date, UUID]:
         ) from None
 
 
-def _lock_live_client(db: Session, firm_id: UUID, client_id: UUID) -> None:
+def lock_live_client(db: Session, firm_id: UUID, client_id: UUID) -> None:
     """FOR NO KEY UPDATE on the client: waits for an archive in progress (which locks FOR
     UPDATE), so a request is never added to a client being archived."""
     archived_at = db.execute(
@@ -406,7 +415,7 @@ def _lock_live_client(db: Session, firm_id: UUID, client_id: UUID) -> None:
         raise ClientArchivedError("Archived clients cannot get new requests.")
 
 
-def _check_due_date(db: Session, firm_id: UUID, due_date: date) -> None:
+def check_due_date(db: Session, firm_id: UUID, due_date: date) -> None:
     """Today or later in the firm's time zone, and at most `MAX_DUE_YEARS` ahead."""
     today = firm_today(db, firm_id)
     if due_date < today:

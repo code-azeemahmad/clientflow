@@ -37,6 +37,7 @@ from app.modules.clients.schemas import (
 from app.modules.dashboard.cache import invalidates_summary
 from app.modules.firms.models import Firm
 from app.modules.firms.service import firm_today
+from app.modules.portal.links import revoke_client_links
 from app.modules.requests import service as requests_service
 
 _UNIQUE_EMAIL = "uq_clients_firm_email"
@@ -173,6 +174,8 @@ def update_client(
             setattr(client, name, value)
         _save(db, client)
         if client.email.casefold() != old_email.casefold():
+            # Links went to the old address: revoke them all (staff send new ones).
+            revoke_client_links(db, staff.firm_id, client.id, datetime.now(UTC))
             record(
                 db,
                 staff.firm_id,

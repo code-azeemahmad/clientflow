@@ -261,3 +261,26 @@ class RequestPage(BaseModel):
 
     items: list[RequestListItem]
     next_cursor: str | None
+
+
+# --- sending and portal links (P4) ------------------------------------------------------------
+
+
+class PortalLinkOut(BaseModel):
+    """A new portal link. `url` carries the raw token: shown once, never stored or logged
+    (until P5 emails it, staff copy it to the client)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    url: str
+    expires_at: datetime
+
+
+class SendResult(PortalLinkOut):
+    sent_at: datetime
+
+
+class PreviewOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    redirect: Literal["/p/preview"]

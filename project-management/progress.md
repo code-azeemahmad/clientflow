@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P4 — Portal & uploads (P3 closed 2026-12-16; P0 only has the manual T0.7 left)
-- **Current task:** T4.3 (send/rotate/preview portal links)
-- **Next task:** T4.4 (owner: run `scripts/r2_content_length_check.py` against `clientflow-dev`; T0.7 in parallel)
+- **Current task:** T4.4 (portal session + portal request API)
+- **Next task:** T4.5 (owner: run `scripts/r2_content_length_check.py` against `clientflow-dev`; T0.7 in parallel)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -49,6 +49,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-16 — T4.3 Send, rotate and preview portal links
+- **Done:** `POST /requests/{id}/send` (draft → sent via `apply_status`, firm row lock + active-client re-check, due date re-checked, new link), `POST /requests/{id}/portal-link` (rotate), `POST /requests/{id}/preview-portal` (read-only staff `portal_sessions` row, 2 h, `cf_portal` cookie). `app/modules/portal/links.py` (issue/revoke/expiry/preview), `app/modules/requests/sending.py`. `cancel_requests` revokes the cancelled requests' links; a client email change revokes all the client's links; a due-date PATCH moves the live link's expiry. Audit `request.sent`, `portal.link_rotated`, `portal.preview_opened`; per-firm `links.write` 30/m. Backend only (web buttons in T4.9).
+- **Decisions (owner):** the URL is returned once (`no-store`), never stored or logged, until P5's email task creates the link (note on T5.1); `send_now` moved to P5. Mine: link expiry = end of day (max(due, today) + 14 days) in the firm's time zone, so a link re-issued for an overdue request gets the full grace; rotate allowed on sent/in-progress/complete; previews allowed on drafts and complete requests, not cancelled or archived-client ones.
+- **Tests:** `test_request_sending_api.py` (29: hash-only storage, old link and its sessions revoked, 409/402/422 paths, expiry in firm tz, revocation on cancel/archive/email change, token absent from audit, rate limit, link conflict → 409); new routes in the cross-tenant matrix (snapshot now includes links and sessions) and authz matrix. `make check` green (1850 backend, 162 web).
+- **Reviews:** code-reviewer (doc/tracking Must-fixes done; tests added for earlier due date, audit and rate limit); security-reviewer: no Critical/High/Medium; L1 (archived client's preview → 409) fixed, L3 lock orders in database.md, L2 recorded on T4.4.
+- **Next:** T4.4.
 
 ### 2026-12-16 — T4.2 Storage adapter (R2) + CORS
 - **Done:** `app/integrations/storage/` — `StorageClient` contract (`presign_put`, `head`, `copy`, `presign_get`, `delete`, `stream`, `delete_prefix`), `s3compat.py` (boto3; path-style so URLs stay on the CSP's account host; `request_checksum_calculation="when_required"`; 5 s/30 s timeouts), in-memory `fake.py` with the same guards, `get_storage()` (cached; s3compat without its variables raises instead of falling back to the fake). `infra/r2/cors.json` and `cors.dev.json` (PUT only). Manual experiment `apps/api/scripts/r2_content_length_check.py`.

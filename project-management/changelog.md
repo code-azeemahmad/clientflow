@@ -4,6 +4,9 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Added
+- Sending requests (API): staff send a draft request and get its client portal link to pass on (shown once, never stored), replace the link when it may have leaked, and open the portal as the client would see it. Cancelling a request, archiving the client or changing the client's email address switches old links off at once.
+
 ## [0.3.0] - 2026-12-16  (P3 Core domain)
 
 ### Security
