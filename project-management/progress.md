@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P4 — Portal & uploads (P3 closed 2026-12-16; P0 only has the manual T0.7 left)
-- **Current task:** T4.2 (storage adapter; the R2 experiment needs the owner's R2 credentials)
-- **Next task:** T4.3 (owner: T0.7 in parallel)
+- **Current task:** T4.3 (send/rotate/preview portal links)
+- **Next task:** T4.4 (owner: run `scripts/r2_content_length_check.py` against `clientflow-dev`; T0.7 in parallel)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -49,6 +49,14 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-16 — T4.2 Storage adapter (R2) + CORS
+- **Done:** `app/integrations/storage/` — `StorageClient` contract (`presign_put`, `head`, `copy`, `presign_get`, `delete`, `stream`, `delete_prefix`), `s3compat.py` (boto3; path-style so URLs stay on the CSP's account host; `request_checksum_calculation="when_required"`; 5 s/30 s timeouts), in-memory `fake.py` with the same guards, `get_storage()` (cached; s3compat without its variables raises instead of falling back to the fake). `infra/r2/cors.json` and `cors.dev.json` (PUT only). Manual experiment `apps/api/scripts/r2_content_length_check.py`.
+- **Decisions:** D-36 (owner): presigned PUTs only to `{object_key}.incoming`; `/complete` copies the checked version to the final key with `CopySourceIfMatch` and verifies the copy result's ETag, so a reused PUT URL cannot swap a scanned file. Downloads force the verified type's extension, response type and `no-store`. mypy: boto3/botocore join the existing celery `ignore_missing_imports` override (stubs would be a new dependency).
+- **Verified:** botocore signs `content-length;content-type;host` into the presigned PUT (local probe). Not yet: whether R2 enforces them, honours `CopySourceIfMatch`, and the GET overrides — needs the owner's dev-bucket credentials (`decisions.md` "Items to verify"). moto 5.2.7 ignores `CopySourceIfMatch` (hence the second ETag check); moto server mode is not installed, so presigned URLs are tested by their signed parameters.
+- **Reviews:** code-reviewer (Must fix: the script could not import `app`; fixed with stream closing, error-path tests, fake parity, script hardening). security-reviewer: H1 (PUT reuse) → D-36; M1, L1–L7 fixed; re-review confirms all closed; new N2/N3 fixed; N1 (stray staging objects after a late re-PUT) recorded as a T4.6 rule.
+- **Tests:** `tests/unit/test_storage.py` (117: one contract run on the fake and on moto, signing, download names, every error path, stream closing). `make check` green (1791 backend, 162 web before the N2/N3 tests).
+- **Next:** T4.3.
 
 ### 2026-12-16 — T4.1 Migration: portal links, portal sessions, uploads
 - **Done:** migration 0006 `20261216_1016_portal_and_uploads.py` (revision 7b5374171604): `portal_links`, `portal_sessions`, `uploads` with forced RLS; `UNIQUE (firm_id, request_id, id)` on `request_items` and `portal_links`; definer functions `resolve_portal_token`, `resolve_portal_session`, `stale_pending_uploads(p_before, p_limit)`. Models in `app/modules/portal/models.py`, `app/modules/uploads/models.py`.

@@ -112,11 +112,13 @@ CSRF: SameSite=Lax + X-CSRF-Token header must equal cf_csrf cookie on every non-
 1 Portal  POST /portal/uploads {item_id, filename, content_type, size_bytes}
           API checks: session scope, item open, type allowed, size ≤ limit, plan storage, demo quota
           INSERT uploads(status='pending_upload', key='firms/{fid}/req/{rid}/{uuid}')
-          ◄ presigned PUT (expires 5 min; Content-Type signed; Content-Length signed where supported)
+          ◄ presigned PUT to the staging key {key}.incoming (expires 5 min; Content-Type and
+            Content-Length signed) — never to the final key (D-36)
 2 Browser PUT file directly to R2 (XHR progress bar)
-3 Portal  POST /portal/uploads/{id}/complete
-          API: HeadObject → size/type must match declared; else DeleteObject + status='rejected_type'
-          status='scanning'; enqueue uploads.scan(id)
+3 Portal  POST /portal/uploads/{id}/complete (once: only from pending_upload)
+          API: HeadObject(staging) → size/type must match declared; else delete + status='rejected_type'
+          copy staging → final key pinned to the checked ETag (a re-PUT since the HEAD → refused),
+          delete staging; status='scanning'; enqueue uploads.scan(id)
 4 worker  uploads.scan: stream object → clamd INSTREAM
             OK    → magic-byte check + pypdf (encrypted? page count) → status='clean'
                     item.status='received'; notification; enqueue classification.validate (queue ai) if firm.ai_enabled

@@ -2,8 +2,11 @@
 
 The object key is server-generated and a CHECK ties it to the row's own ids
 (`firms/{firm_id}/req/{request_id}/{id}`), so a row can never point at another firm's or
-another request's object. The item is a `(firm_id, request_id, item_id)` FK: it always belongs
-to the upload's own request; deleting the item keeps the upload with `item_id` NULL.
+another request's object. The browser PUTs to `{object_key}.incoming`; `/complete` copies the
+checked version to `object_key` (D-36), so no presigned URL ever writes the final key.
+
+The item is a `(firm_id, request_id, item_id)` FK: it always belongs to the upload's own
+request; deleting the item keeps the upload with `item_id` NULL.
 A client upload records the portal link it came through (same 3-column pattern), so a session
 can only act on its own link's uploads; staff and seed uploads have no link.
 Only `clean` uploads are downloadable (T4.7); `pending_upload` rows older than 1 h are found

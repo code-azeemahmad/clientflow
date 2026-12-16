@@ -115,12 +115,13 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
 ## 6. File handling
 
 - Allowed types: PDF, JPEG, PNG. Declared type must be in allow-list; magic bytes (`filetype`) must match after upload; mismatch → delete, `rejected_type`.
-- Size: ≤ 25 MB (demo 5 MB). Presign signs Content-Type (and Content-Length if R2 honours it — **verify in Phase 4**); HeadObject after upload is the authoritative check; oversize → delete.
+- Size: ≤ 25 MB (demo 5 MB). Presign signs Content-Type and Content-Length (whether R2 enforces the length: `scripts/r2_content_length_check.py`, see decisions.md); HeadObject after upload is the authoritative check; oversize → delete. Presigned URLs are path-style on the account host (the CSP `connect-src`), live at most 1 h (adapter guard) and are never logged.
 - Object keys are server-generated (`firms/{firm_id}/req/{request_id}/{upload_id}`); original filenames are stored as metadata only and never used in paths.
 - Malware: every upload scanned by clamd (`INSTREAM`, `StreamMaxLength 30M`); `infected` → delete; EICAR test in CI.
 - Encrypted PDFs → `unreadable`, client asked for an unprotected copy.
-- Downloads: 60 s presigned GET with `response-content-disposition=attachment`; status must be `clean`; audited.
-- Bucket: private, no public access, CORS allows `PUT` from the app origin only, lifecycle rule deletes incomplete multipart uploads after 1 day.
+- Uploads go to a staging key (`{object_key}.incoming`); `/complete` copies the checked version (ETag-pinned, re-checked on the copy result) to the final key, which no presigned URL ever targets, so a reused PUT URL cannot swap a file after its checks or scan (D-36). Storage keys must match the server format exactly (adapter guard); bulk deletes only take a firm's or a request's folder.
+- Downloads: 60 s presigned GET of the final key with `response-content-disposition=attachment` (the client's name with the extension of the verified type: `statement.html` that is a PDF downloads as `statement.pdf`), `response-content-type` = verified type, `response-cache-control: private, no-store`; status must be `clean`; audited.
+- Bucket: private, no public access, CORS allows `PUT` (header `Content-Type`) from the app origin only (`infra/r2/cors.json`; downloads are navigations and need none), lifecycle rule deletes incomplete multipart uploads after 1 day.
 
 ## 7. AI safety
 
