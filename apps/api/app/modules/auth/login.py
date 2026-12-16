@@ -8,7 +8,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
+import structlog
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.db import system_session, tenant_session
@@ -25,6 +26,8 @@ from app.modules.auth.sessions import StaffContext
 from app.modules.firms import service as firms_service
 
 _PER_CLIENT_AND_EMAIL_LIMIT = parse_rate("10/15m")
+
+log = structlog.get_logger()
 
 
 @dataclass(frozen=True)
@@ -52,7 +55,7 @@ def log_in(
     if found is None or firm_id is None:
         raise _bad_credentials()
 
-    logged_in = None
+    logged_in, current_hash = None, None
     with tenant_session(firm_id) as db:
         # Locked and re-read, so parallel guesses are judged one after another.
         user = db.execute(select(User).where(User.id == found.id).with_for_update()).scalar_one()
@@ -63,21 +66,37 @@ def log_in(
         if refusal is None:
             if previous_token:
                 sessions.revoke_token(db, previous_token)
-            logged_in = _open_session(db, firm_id, user, password, request_meta)
+            logged_in = _open_session(db, firm_id, user, request_meta)
+            current_hash = user.password_hash
         else:
             _record_refusal(db, firm_id, user, refusal, request_meta)
     # Raised outside the block: raising inside would roll back the count and the audit event.
     if logged_in is None:
         raise _bad_credentials()
+    _upgrade_hash(firm_id, found.id, current_hash, password)
     return logged_in
 
 
-def _open_session(
-    db: Session, firm_id: UUID, user: User, password: str, request_meta: RequestMeta
-) -> LoggedIn:
-    # Upgraded only once the login is accepted, so a refused one never does extra work.
-    if user.password_hash and password_needs_rehash(user.password_hash):
-        user.password_hash = hash_password(password)
+def _upgrade_hash(firm_id: UUID, user_id: UUID, old_hash: str | None, password: str) -> None:
+    """Rehash an outdated password after the login has committed, without holding the user row
+    while argon2 runs. Only replaces the hash it read: a reset or another login in between wins.
+    """
+    if not old_hash or not password_needs_rehash(old_hash):
+        return
+    try:
+        new_hash = hash_password(password)
+        with tenant_session(firm_id) as db:
+            db.execute(
+                update(User)
+                .where(User.id == user_id, User.password_hash == old_hash)
+                .values(password_hash=new_hash)
+            )
+    except Exception as error:
+        # The session exists: failing now would leave it without a cookie. The next login retries.
+        log.warning("auth.rehash_failed", user_id=str(user_id), error_type=type(error).__name__)
+
+
+def _open_session(db: Session, firm_id: UUID, user: User, request_meta: RequestMeta) -> LoggedIn:
     lockout.clear(user)
     user.last_login_at = datetime.now(UTC)
     token = sessions.start(db, user.id, firm_id, request_meta)

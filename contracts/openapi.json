@@ -2350,7 +2350,7 @@
   "paths": {
     "/api/v1/auth/csrf": {
       "get": {
-        "description": "Set the `cf_csrf` cookie that every state-changing request must echo.",
+        "description": "Set the CSRF cookie that every state-changing request must echo.",
         "operationId": "csrf",
         "responses": {
           "204": {
@@ -2602,7 +2602,7 @@
     },
     "/api/v1/auth/logout": {
       "post": {
-        "description": "Revoke this session. Works before MFA too, so nobody is stuck on that step.",
+        "description": "Revoke this session. Works before MFA too, so nobody is stuck on that step. The CSRF\ntoken is replaced too, so the next person on this browser does not inherit it.",
         "operationId": "logout",
         "responses": {
           "204": {

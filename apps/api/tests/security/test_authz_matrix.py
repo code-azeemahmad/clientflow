@@ -4,6 +4,7 @@ Every route of the app must be listed here: an unlisted one fails the suite, so 
 cannot ship without someone deciding who may call it.
 """
 
+import re
 from uuid import UUID, uuid4
 
 import pytest
@@ -101,7 +102,9 @@ def _staff_session(firm_id: UUID, role: str) -> str:
 
 
 def _concrete(path: str) -> str:
-    return path.replace("{user_id}", str(uuid4()))
+    """Every `{…}` path parameter filled with a fresh UUID (all path ids are UUIDs), so a call
+    reaches the route's checks instead of stopping at a path validation error."""
+    return re.sub(r"\{[a-z_]+\}", lambda _: str(uuid4()), path)
 
 
 def _call(app: FastAPI, route: tuple[str, str], *, token: str | None = None) -> tuple[int, str]:
@@ -116,6 +119,10 @@ def _call(app: FastAPI, route: tuple[str, str], *, token: str | None = None) -> 
 
 def test_every_route_has_a_declared_access_level() -> None:
     assert api_routes(create_app()) == sorted(ACCESS)
+
+
+def test_every_path_parameter_is_filled() -> None:
+    assert not [path for _, path in ACCESS if "{" in _concrete(path)]
 
 
 def test_nothing_is_served_outside_the_api_routes() -> None:

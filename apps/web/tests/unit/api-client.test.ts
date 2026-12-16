@@ -4,6 +4,7 @@ import {
   CSRF_HEADER,
   SERVER_RENDER_ERROR,
   browserOnly,
+  csrfCookieName,
   readCookie,
   withCsrfHeader,
 } from "@/lib/api/baseApi";
@@ -21,6 +22,19 @@ function clearCookies(): void {
 afterEach(() => {
   clearCookies();
   vi.unstubAllGlobals();
+});
+
+describe("csrfCookieName", () => {
+  it("uses the __Host- name on https and the plain one on http, as the API does", () => {
+    expect(csrfCookieName("https:")).toBe("__Host-cf_csrf");
+    expect(csrfCookieName("http:")).toBe("cf_csrf");
+  });
+
+  it("never falls back to the other name", () => {
+    // On https a plain cf_csrf could have been planted by a neighbouring subdomain.
+    const name = csrfCookieName("https:");
+    expect(readCookie(name, "cf_csrf=planted")).toBeUndefined();
+  });
 });
 
 describe("readCookie", () => {

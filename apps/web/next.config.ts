@@ -23,6 +23,23 @@ const tokenPageHeaders = [
 ];
 export const TOKEN_PAGES = ["/verify-email", "/reset", "/invite/:token*"];
 
+// Staff pages show a firm's data: never cached, so Back after signing out cannot bring one
+// back from the browser cache. The same list as the matcher in src/proxy.ts (a unit test keeps
+// them equal); the (staff) layout is `force-dynamic` so Next keeps this Cache-Control.
+const staffPageHeaders = [{ key: "Cache-Control", value: "no-store" }];
+export const STAFF_PAGES = [
+  "/dashboard/:path*",
+  "/clients/:path*",
+  "/requests/:path*",
+  "/review/:path*",
+  "/templates/:path*",
+  "/notifications/:path*",
+  "/outbox/:path*",
+  "/settings/:path*",
+  "/billing/:path*",
+  "/audit/:path*",
+];
+
 // Dev only: the browser calls `/api/v1/...` on the web origin (D-29) and Nginx forwards it in
 // production. Locally `next dev` does it when API_INTERNAL_URL is set (compose.dev.yml), so the
 // API's cookies stay host-only on the web origin. Never in a build: rewrites are baked into the
@@ -51,6 +68,7 @@ const nextConfig: NextConfig = {
     return Promise.resolve([
       { source: "/:path*", headers: securityHeaders },
       ...TOKEN_PAGES.map((source) => ({ source, headers: tokenPageHeaders })),
+      ...STAFF_PAGES.map((source) => ({ source, headers: staffPageHeaders })),
     ]);
   },
   rewrites() {

@@ -1,7 +1,7 @@
 /**
  * The empty RTK Query API that `generated.ts` (make openapi) injects its endpoints into.
  * Same-origin calls with the session cookie; every request carries the double-submit CSRF
- * header read from the `cf_csrf` cookie (docs/security.md §5).
+ * header read from the CSRF cookie (docs/security.md §5).
  *
  * The contract's paths already start with `/api/v1` (FastAPI mounts the routers there), so the
  * base URL adds nothing: a `/api/v1` base would produce `/api/v1/api/v1/...` (D-29).
@@ -10,7 +10,7 @@
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
 
 export const API_BASE_URL = "";
-export const CSRF_COOKIE = "cf_csrf";
+export const CSRF_COOKIE_BASE = "cf_csrf";
 export const CSRF_HEADER = "X-CSRF-Token";
 
 /** The value of cookie `name` from a `document.cookie` string, or undefined. */
@@ -32,11 +32,27 @@ export function readCookie(
   return undefined;
 }
 
+/**
+ * The CSRF cookie's name, as the API sets it: `__Host-` prefixed on an https page, plain on
+ * http (local `next dev`). Only that name is read, so a cookie planted under the other name by
+ * a neighbouring subdomain is ignored.
+ */
+export function csrfCookieName(protocol: string): string {
+  return protocol === "https:"
+    ? `__Host-${CSRF_COOKIE_BASE}`
+    : CSRF_COOKIE_BASE;
+}
+
+/** The CSRF token this browser holds, or undefined. */
+export function csrfToken(): string | undefined {
+  if (typeof document === "undefined") return undefined; // server render: no browser cookies
+  return readCookie(csrfCookieName(window.location.protocol), document.cookie);
+}
+
 // Sent on every request, GETs included (harmless; the server checks it on non-GET only),
 // so mutations generated later can never forget it.
 export function withCsrfHeader(headers: Headers): Headers {
-  if (typeof document === "undefined") return headers; // server render: no browser cookies
-  const token = readCookie(CSRF_COOKIE, document.cookie);
+  const token = csrfToken();
   if (token) headers.set(CSRF_HEADER, token);
   return headers;
 }

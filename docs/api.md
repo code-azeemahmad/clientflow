@@ -8,7 +8,7 @@ The **generated** OpenAPI document (`contracts/openapi.json`) is the machine con
 - OpenAPI `operationId` = the route function name (e.g. `healthz`), so generated RTK Query hooks get clean names; keep route function names unique and descriptive.
 - `snake_case` fields. UUID ids. ISO 8601 UTC timestamps; dates `YYYY-MM-DD`.
 - Lists: cursor pagination `?limit=50&cursor=…` (max 100) → `{ "items": [...], "next_cursor": "…" | null }`.
-- Mutations require header `X-CSRF-Token` equal to cookie `cf_csrf` (set on login / portal session / first GET of `/auth/csrf`).
+- Mutations require header `X-CSRF-Token` equal to cookie `cf_csrf` (set on login / portal session / first GET of `/auth/csrf`). Cookie names: when the site is served over https (always in production) the session and CSRF cookies are `__Host-cf_session` and `__Host-cf_csrf`, and only those names are accepted; on local http they are `cf_session` and `cf_csrf` (D-34). This page writes the plain names.
 - Request bodies ≤ 256 KB (`BodySizeLimitMiddleware`, owner 2026-12-15; Nginx gets the same limit in T8) → `413 body_too_large`, checked on `Content-Length` and on chunked bodies. Files never go through the API (presigned PUT straight to storage).
 - Rate limits (Valkey sliding window): see §5. Over limit → `429` + `Retry-After`.
 - Idempotent creates accept optional `Idempotency-Key` header (V1; not required in MVP).
@@ -66,7 +66,7 @@ Every non-2xx response is `Content-Type: application/problem+json` with this sha
 | POST | `/auth/mfa/enroll` | PM | Start TOTP enrolment (new secret each call) | → `200 {otpauth_uri, qr_svg}` (`qr_svg` is a `data:` URI for an `<img src>`), `no-store`; `409` once MFA is enabled |
 | POST | `/auth/mfa/verify` | PM | Verify TOTP; first time returns recovery codes | `{code}` → `200 {recovery_codes: string[10] \| null}`, `no-store`, new `cf_session` and `cf_csrf` |
 | POST | `/auth/mfa/recover` | PM | Use recovery code (single use) | `{code}` → `204`, new `cf_session` and `cf_csrf` |
-| POST | `/auth/logout` | PM | Revoke session (also before MFA) | → `204` |
+| POST | `/auth/logout` | PM | Revoke session (also before MFA) | → `204`; clears the session cookie and sets a new `cf_csrf` |
 | GET | `/auth/me` | S | Current user, firm, role, plan, usage, `is_demo` | → `{user:{id, email, full_name}, firm:{id, name, slug, country, timezone}, role, plan, usage:{active_clients, staff_users, storage_bytes}, is_demo}`, `Cache-Control: no-store`; `active_clients` counts clients with a request `sent` or `in_progress` (§6) |
 | POST | `/auth/password/forgot` | P | Send reset link (30 min) | `{email}` → `202` with no body for any address |
 | POST | `/auth/password/reset` | P | Reset, verify the email, revoke all sessions and links, lift the lockout; MFA stays | `{token, new_password}` → `204`; unknown, used or expired link → `422` on `token` (`invalid_or_expired`; a token that is not 43 URL-safe characters gets the generic validation error instead); password problems → `422` on `new_password`, link stays usable |

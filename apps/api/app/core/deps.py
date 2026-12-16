@@ -10,6 +10,7 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
+from app.core.cookies import SESSION, cookie_name
 from app.core.errors import ForbiddenError, MfaRequiredError, UnauthenticatedError
 from app.core.ratelimit import enforce, identity, parse_rate, validate_scope
 from app.core.request_context import RequestMeta
@@ -85,7 +86,7 @@ def rate_limit(
 
 def current_session(request: Request) -> StaffContext:
     """Any live session, MFA passed or not. Fails open if only the rate limiter is down."""
-    token = request.cookies.get(sessions.SESSION_COOKIE)
+    token = request.cookies.get(cookie_name(SESSION))
     staff = sessions.resolve(token) if token else None
     if staff is None:
         raise UnauthenticatedError

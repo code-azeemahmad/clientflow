@@ -507,3 +507,41 @@ def test_require_owner(api: TestClient, firm_id: UUID, role: str, status: int) -
     _signed_in(api)
 
     assert api.get(OWNER_ONLY).status_code == status
+
+
+def test_the_hash_upgrade_never_overwrites_a_password_changed_meanwhile(
+    api: TestClient, firm_id: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old_hash = _old_hash()
+    user_id = _staff(firm_id, password_hash=old_hash)
+    replaced = hash_password("a brand new reset password")
+    real_hash_password = login_service.hash_password
+
+    def reset_meanwhile(password: str) -> str:
+        # A password reset commits while the upgrade is hashing, outside the login transaction.
+        with tenant_session(firm_id) as db:
+            db.execute(update(User).where(User.id == user_id).values(password_hash=replaced))
+        return real_hash_password(password)
+
+    monkeypatch.setattr(login_service, "hash_password", reset_meanwhile)
+
+    assert _login(api).status_code == 200
+    assert _user(user_id).password_hash == replaced
+
+
+def test_a_failed_hash_upgrade_does_not_fail_the_login(
+    api: TestClient, firm_id: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old_hash = _old_hash()
+    user_id = _staff(firm_id, password_hash=old_hash)
+
+    def broken(_: str) -> str:
+        raise RuntimeError
+
+    monkeypatch.setattr(login_service, "hash_password", broken)
+
+    response = _login(api)
+
+    assert response.status_code == 200
+    assert "cf_session" in api.cookies  # signed in, with a cookie for the session it opened
+    assert _user(user_id).password_hash == old_hash  # upgraded at a later login instead

@@ -7,10 +7,13 @@
  */
 import { NextResponse, type NextRequest } from "next/server";
 
-const SESSION_COOKIE = "cf_session";
+// `__Host-cf_session` when the site is served over https, `cf_session` on local http (see
+// apps/api/app/core/cookies.py). Either will do here: this check is only a hint.
+const SESSION_COOKIES = ["__Host-cf_session", "cf_session"];
 
 export function proxy(request: NextRequest) {
-  if (request.cookies.has(SESSION_COOKIE)) return NextResponse.next();
+  if (SESSION_COOKIES.some((name) => request.cookies.has(name)))
+    return NextResponse.next();
   const login = request.nextUrl.clone();
   login.pathname = "/login";
   login.search = "";

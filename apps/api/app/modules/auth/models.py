@@ -49,7 +49,10 @@ class User(Base):
 
 
 class StaffSession(Base):
-    """A signed-in staff session (`cf_session`). Resolved via `resolve_session(hash)`."""
+    """A signed-in staff session (the session cookie, `app.core.cookies`).
+
+    Resolved via `resolve_session(hash)`.
+    """
 
     __tablename__ = "sessions"
     __table_args__ = (

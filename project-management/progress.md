@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P3 — Core domain (P2 closed 2026-12-15; P0 only has the manual T0.7 left)
-- **Current task:** P3 phase review
-- **Next task:** P4 (after the phase review) (owner: T0.7 in parallel; add FIELD_ENCRYPTION_KEY to apps/api/.env for local sign-in)
+- **Current task:** close P3 (re-run `/phase-review P3`)
+- **Next task:** P4 (owner: T0.7 in parallel; add FIELD_ENCRYPTION_KEY to apps/api/.env for local sign-in)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -47,6 +47,20 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-16 — T3.10 P2 security follow-ups + T3.11 flow test
+- **Done:** T3.11 `test_staff_flow.py` proves the P3 exit criterion through the real app (sign-up, verification link from the fake email, TOTP, client, request from a system template, dashboard and workspace). T3.10: L2 (D-34, owner approved): `__Host-cf_session`/`__Host-cf_csrf` when `APP_BASE_URL` is https, only those names read; plain names on local http; logout sets a new CSRF cookie; web reads the CSRF name from `location.protocol`, the route guard accepts either. L3: the login rehash runs after commit as `UPDATE … WHERE password_hash = :old`, best effort (a failure is logged, the login stands). L4: per-flow lock order in database.md §4. L5: the authz matrix fills every path id. L6: staff pages `Cache-Control: no-store` (STAFF_PAGES = proxy matcher, staff layout `force-dynamic`; checked against a `next build`: staff pages `no-store`, `/signup` still cached).
+- **Verified:** whether Chrome accepts `__Host-` on `http://localhost` could not be tested (no browser runs here) and sources disagree, hence plain names on http.
+- **Reviews:** code-reviewer (no Must fix) and security-reviewer (no Critical/High): rehash failure no longer turns a login into a 500; tests pin `APP_BASE_URL`; D-34 notes that https environments need an https `APP_BASE_URL`. Open Low: logout of an expired session does not replace the CSRF token.
+- **Tests:** `test_cookie_names.py` (7), rehash race and failure tests, staff-page header tests (web 160). `make openapi` (descriptions only).
+- **Next:** re-run `/phase-review P3`.
+
+### 2026-12-16 — `/phase-review P3`: not closed
+- **Tasks:** T3.1–T3.9 done; **T3.10 todo** (P2 security Lows; L2 changes the auth design, ask the owner first); **T3.11 added**.
+- **Exit criteria:** status-machine table tests ✅ (`tests/unit/test_request_status.py`, item moves in `test_items_api.py`); cross-tenant matrix ✅ (`tests/security/test_cross_tenant.py`); "staff can create client → request from template → see it on dashboard" ❌ as one proof: each step is tested on its own (clients API, `test_create_copies_the_templates_items_in_order`, dashboard API, wizard unit test) but no test walks the whole path and no manual walkthrough was possible (no `FIELD_ENCRYPTION_KEY` in `apps/api/.env`) → T3.11.
+- **Checks:** `make check` green (1576 backend, 146 web).
+- **Docs in sync:** every contract endpoint is in `docs/api.md` (the 29 documented-only ones are P4+: send, remind, portal link, preview, report, portal, uploads, demo, outbox, billing, webhooks); every table in the models is in `docs/database.md`; schema identity test green. No P3 "verify" items. Security review not required for P3.
+- **Next:** T3.10, T3.11, then re-run `/phase-review P3`.
 
 ### 2026-12-16 — T3.9 Cross-tenant test matrix
 - **Done:** `tests/security/test_cross_tenant.py` (test-only, no app change). Two seeded firms (client, template, request with two items assigned to a member, invite). Firm B's owner calls each of the 14 routes with a path id on firm A's ids, with a body that would succeed there: the answer must be 404 `not_found`, identical to an id that exists nowhere, and every column of firm A's rows (and its audit count, invites) unchanged. Mixed ids (own request + foreign item and the reverse) → 404 like missing. Ids in bodies/queries: foreign `client_id`/`template_id` on create → 404 like missing; foreign assignee on create and edit → the same 422 as an unknown user; `?client_id=`/`?assigned_to=` with foreign ids → empty. Lists never contain a foreign id; the dashboard shows exact own numbers after the victim's cache entry is warm.

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import nextConfig, { TOKEN_PAGES } from "../../next.config";
+import nextConfig, { STAFF_PAGES, TOKEN_PAGES } from "../../next.config";
+import { config as proxyConfig } from "../../src/proxy";
 
 describe("next.config security baseline", () => {
   it("builds standalone output and hides the X-Powered-By header", () => {
@@ -54,6 +55,19 @@ describe("email-link pages", () => {
 
   it("covers the three link pages", () => {
     expect(TOKEN_PAGES).toEqual(["/verify-email", "/reset", "/invite/:token*"]);
+  });
+});
+
+describe("staff pages", () => {
+  it.each(STAFF_PAGES)("%s is never cached", async (source) => {
+    expect(await headersFor(source)).toMatchObject({
+      "cache-control": "no-store",
+      "x-frame-options": "DENY",
+    });
+  });
+
+  it("are exactly the pages the sign-in guard protects", () => {
+    expect(STAFF_PAGES).toEqual(proxyConfig.matcher);
   });
 });
 
