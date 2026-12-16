@@ -4,9 +4,9 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 ## Current state
 
-- **Phase:** P3 — Core domain (P2 closed 2026-12-15; P0 only has the manual T0.7 left)
-- **Current task:** close P3 (re-run `/phase-review P3`)
-- **Next task:** P4 (owner: T0.7 in parallel; add FIELD_ENCRYPTION_KEY to apps/api/.env for local sign-in)
+- **Phase:** P4 — Portal & uploads (P3 closed 2026-12-16; P0 only has the manual T0.7 left)
+- **Current task:** T4.1 (first P4 task)
+- **Next task:** see `tasks.md` P4 (owner: T0.7 in parallel; add FIELD_ENCRYPTION_KEY to apps/api/.env for local sign-in)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -17,7 +17,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | P0 Setup | doing | |
 | P1 Foundation | done | 2026-12-14 (`/phase-review P1`; tag `v0.1.0`) |
 | P2 Auth & firm | done | 2026-12-15 (`/phase-review P2`; tag `v0.2.0`) |
-| P3 Core domain | todo | |
+| P3 Core domain | done | 2026-12-16 (`/phase-review P3`; tag `v0.3.0`) |
 | P4 Portal & uploads | todo | |
 | P5 Email & jobs | todo | |
 | P6 AI validation | todo | |
@@ -47,6 +47,14 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-16 — `/phase-review P3`: closed
+- **Tasks:** T3.1–T3.11 all done.
+- **Exit criteria:** staff create a client → request from a template → see it on the dashboard ✅ (`tests/integration/test_staff_flow.py`, from a real sign-up through MFA); status-machine table tests ✅ (`tests/unit/test_request_status.py`, item moves in `test_request_items_api.py`); cross-tenant matrix ✅ (`tests/security/test_cross_tenant.py`).
+- **Checks:** `make check` green on the final tree (1587 backend, 160 web); `next build` passes.
+- **Docs in sync:** every contract endpoint is in `docs/api.md` (documented-only ones are P4+); every model table is in `docs/database.md`; schema identity test green. Security review not required for P3; the auth changes of T3.10 were reviewed by security-reviewer (no Critical/High).
+- **Carried forward:** browser walkthrough of the staff pages (the dev key is now in `apps/api/.env`); logout of an expired session does not replace the CSRF token (Low); P4 portal cookie must use `cookie_name()`.
+- **Next:** P4 Portal & uploads.
 
 ### 2026-12-16 — T3.10 P2 security follow-ups + T3.11 flow test
 - **Done:** T3.11 `test_staff_flow.py` proves the P3 exit criterion through the real app (sign-up, verification link from the fake email, TOTP, client, request from a system template, dashboard and workspace). T3.10: L2 (D-34, owner approved): `__Host-cf_session`/`__Host-cf_csrf` when `APP_BASE_URL` is https, only those names read; plain names on local http; logout sets a new CSRF cookie; web reads the CSRF name from `location.protocol`, the route guard accepts either. L3: the login rehash runs after commit as `UPDATE … WHERE password_hash = :old`, best effort (a failure is logged, the login stands). L4: per-flow lock order in database.md §4. L5: the authz matrix fills every path id. L6: staff pages `Cache-Control: no-store` (STAFF_PAGES = proxy matcher, staff layout `force-dynamic`; checked against a `next build`: staff pages `no-store`, `/signup` still cached).

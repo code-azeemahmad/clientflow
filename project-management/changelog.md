@@ -4,6 +4,8 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16  (P3 Core domain)
+
 ### Security
 - Over https the session and CSRF cookies use the `__Host-` prefix, so no other subdomain can set or replace them; signing out also replaces the CSRF token.
 - Staff pages are never cached: after signing out, Back no longer shows a firm's data.
