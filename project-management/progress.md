@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P4 — Portal & uploads (P3 closed 2026-12-16; P0 only has the manual T0.7 left)
-- **Current task:** T4.1 (first P4 task)
-- **Next task:** see `tasks.md` P4 (owner: T0.7 in parallel; add FIELD_ENCRYPTION_KEY to apps/api/.env for local sign-in)
+- **Current task:** T4.2 (storage adapter; the R2 experiment needs the owner's R2 credentials)
+- **Next task:** T4.3 (owner: T0.7 in parallel)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -49,6 +49,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-16 — T4.1 Migration: portal links, portal sessions, uploads
+- **Done:** migration 0006 `20261216_1016_portal_and_uploads.py` (revision 7b5374171604): `portal_links`, `portal_sessions`, `uploads` with forced RLS; `UNIQUE (firm_id, request_id, id)` on `request_items` and `portal_links`; definer functions `resolve_portal_token`, `resolve_portal_session`, `stale_pending_uploads(p_before, p_limit)`. Models in `app/modules/portal/models.py`, `app/modules/uploads/models.py`.
+- **Decisions (owner, D-35):** 3-column FKs (an upload's item and link, a session's link, stay in the row's request); `portal_links.client_id` dropped (the token function returns the request's client); `object_key` CHECK instead of UNIQUE; one unrevoked link per request. After the security review: archived client → no portal; session lifetime CHECK (12 h client, 2 h preview); `uploads.link_id` for the own-uploads rule; previews read-only.
+- **Reviews:** code-reviewer, database-specialist: no Must fix (applied: missing test directions, `p_limit` guard, client sessions never open drafts, comments). security-reviewer: no Critical/High; M1, M3, M4 applied with the owner; M2 (email change revokes links), L2 (session cleanup), L4 (revoke expired links too) recorded as T4.3/T4.4/T4.5 notes in `tasks.md`.
+- **Tests:** `tests/integration/test_portal_uploads_schema.py` (90: RLS, cross-firm/cross-request FKs, CHECKs at their limits, cascades, all three functions); schema identity lists extended (RLS tables, cascade on firm delete, definer functions and tables). `make check` green (1677 backend, 162 web). Dev DB: upgrade, downgrade, upgrade clean.
+- **Next:** T4.2.
 
 ### 2026-12-16 — `/phase-review P3`: closed
 - **Tasks:** T3.1–T3.11 all done.

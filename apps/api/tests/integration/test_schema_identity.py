@@ -24,12 +24,15 @@ from tests.factories import (
     make_firm,
     make_membership,
     make_notification,
+    make_portal_link,
+    make_portal_session,
     make_request,
     make_request_item,
     make_series,
     make_staff_session,
     make_template,
     make_template_item,
+    make_upload,
     make_user,
 )
 from tests.support import PostgresUrls
@@ -45,6 +48,9 @@ RLS_TABLES = {
     "document_requests",
     "request_items",
     "notifications",
+    "portal_links",
+    "portal_sessions",
+    "uploads",
 }
 GLOBAL_TABLES = {"users", "sessions", "auth_tokens", "mfa_recovery_codes", "webhook_events"}
 # Rows a firm hard delete must remove (test_hard_deleting_a_firm_removes_its_rows).
@@ -59,8 +65,18 @@ CASCADED_TABLES = (
     "document_requests",
     "request_items",
     "notifications",
+    "portal_links",
+    "portal_sessions",
+    "uploads",
 )
-DEFINER_FUNCTIONS = {"resolve_session", "memberships_for_user", "due_recurrences"}
+DEFINER_FUNCTIONS = {
+    "resolve_session",
+    "memberships_for_user",
+    "due_recurrences",
+    "resolve_portal_token",
+    "resolve_portal_session",
+    "stale_pending_uploads",
+}
 
 
 @pytest.fixture
@@ -125,7 +141,17 @@ def test_definer_reads_only_the_tables_its_functions_need(owner_db: Engine) -> N
             ).scalar_one()
         }
 
-    assert readable == {"sessions", "memberships", "firms", "request_series"}
+    assert readable == {
+        "sessions",
+        "memberships",
+        "firms",
+        "request_series",
+        "document_requests",
+        "portal_links",
+        "portal_sessions",
+        "uploads",
+        "clients",
+    }
 
 
 # --- firms and memberships (RLS) --------------------------------------------------------------
@@ -319,8 +345,12 @@ def test_hard_deleting_a_firm_removes_its_rows(migrated_app: PostgresUrls) -> No
     request = make_request(
         firm, client, created_by=user, series_id=series, period_start=date(2026, 4, 1)
     )
-    make_request_item(firm, request)
+    item = make_request_item(firm, request)
     make_notification(firm, user)
+    link = make_portal_link(firm, request)
+    make_portal_session(firm, request, link_id=link)
+    make_portal_session(firm, request, created_by_staff=user)
+    make_upload(firm, request, item)
 
     # FK cascades run as the table owner, so they remove audit rows although the app has no
     # DELETE on audit_events (docs/security.md §2, D-28).

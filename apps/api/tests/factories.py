@@ -17,10 +17,15 @@ from app.modules.auth.models import StaffSession, User
 from app.modules.clients.models import Client
 from app.modules.firms.models import Firm, Membership
 from app.modules.notifications.models import Notification
+from app.modules.portal.models import PortalLink, PortalSession
 from app.modules.requests.models import DocumentRequest, RequestItem, RequestSeries
 from app.modules.templates.models import ChecklistTemplate, TemplateItem
+from app.modules.uploads.models import Upload, object_key
 
 SESSION_LIFETIME = timedelta(days=7)
+PORTAL_LINK_LIFETIME = timedelta(days=30)  # arbitrary, just live (the rule is due date + 14 days)
+# Under the 2 h preview cap even though `created_at` (now()) is the test transaction start.
+PORTAL_SESSION_LIFETIME = timedelta(hours=1)
 
 
 def new_token_hash() -> bytes:
@@ -176,3 +181,68 @@ def make_notification(firm_id: UUID, user_id: UUID, **overrides: Any) -> UUID:
             )
         )
     return notification_id
+
+
+def make_portal_link(firm_id: UUID, request_id: UUID, **overrides: Any) -> UUID:
+    """A live portal link for the request."""
+    link_id: UUID = overrides.pop("id", None) or uuid4()
+    values: dict[str, Any] = {
+        "token_hash": new_token_hash(),
+        "expires_at": datetime.now(UTC) + PORTAL_LINK_LIFETIME,
+    }
+    with tenant_session(firm_id) as db:
+        db.add(
+            PortalLink(id=link_id, firm_id=firm_id, request_id=request_id, **(values | overrides))
+        )
+    return link_id
+
+
+def make_portal_session(
+    firm_id: UUID,
+    request_id: UUID,
+    *,
+    link_id: UUID | None = None,
+    created_by_staff: UUID | None = None,
+    **overrides: Any,
+) -> bytes:
+    """A portal session; returns its token hash. Pass `link_id` for a client session or
+    `created_by_staff` (a member of the firm) for a staff preview."""
+    token_hash: bytes = overrides.pop("token_hash", None) or new_token_hash()
+    values: dict[str, Any] = {"expires_at": datetime.now(UTC) + PORTAL_SESSION_LIFETIME}
+    with tenant_session(firm_id) as db:
+        db.add(
+            PortalSession(
+                firm_id=firm_id,
+                request_id=request_id,
+                link_id=link_id,
+                created_by_staff=created_by_staff,
+                token_hash=token_hash,
+                **(values | overrides),
+            )
+        )
+    return token_hash
+
+
+def make_upload(
+    firm_id: UUID, request_id: UUID, item_id: UUID | None = None, **overrides: Any
+) -> UUID:
+    """A client upload waiting for its PUT, with the only object key the row accepts."""
+    upload_id: UUID = overrides.pop("id", None) or uuid4()
+    values: dict[str, Any] = {
+        "uploaded_by_kind": "client",
+        "object_key": object_key(firm_id, request_id, upload_id),
+        "original_filename": "statement.pdf",
+        "declared_content_type": "application/pdf",
+        "size_bytes": 1024,
+    }
+    with tenant_session(firm_id) as db:
+        db.add(
+            Upload(
+                id=upload_id,
+                firm_id=firm_id,
+                request_id=request_id,
+                item_id=item_id,
+                **(values | overrides),
+            )
+        )
+    return upload_id

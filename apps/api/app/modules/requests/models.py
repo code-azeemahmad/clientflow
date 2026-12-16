@@ -192,7 +192,9 @@ class RequestItem(Base):
             ["document_requests.firm_id", "document_requests.id"],
             ondelete="CASCADE",
         ),
-        UniqueConstraint("firm_id", "id"),  # target of composite tenant FKs (uploads, D-31)
+        UniqueConstraint("firm_id", "id"),  # target of composite tenant FKs (D-31)
+        # uploads.item_id: an upload's item always belongs to the upload's own request.
+        UniqueConstraint("firm_id", "request_id", "id"),
         # Deferred: reordering swaps positions inside one transaction.
         UniqueConstraint("request_id", "position", deferrable=True, initially="DEFERRED"),
         Index("ix_request_items_firm_id_request_id_status", "firm_id", "request_id", "status"),
