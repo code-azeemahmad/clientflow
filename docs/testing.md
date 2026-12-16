@@ -57,7 +57,7 @@ Coverage target: ≥ 80 % lines on `app/modules/*/service.py` and `app/core/`; d
 | Feature | Accepted when |
 |---|---|
 | Auth | E2E 1 passes; all P2 tests green; MFA cannot be bypassed on any S route (authz matrix) |
-| Tenant isolation | Cross-tenant matrix covers every `S` route with a foreign id → 404; RLS schema test green |
+| Tenant isolation | Cross-tenant matrix covers every `S`/`O` route with a foreign id in the path → 404 like a missing id, and every id in a body or query (listed from OpenAPI); RLS schema test green |
 | Request loop | E2E 2 and 3 pass; request status derived correctly in all table-driven cases |
 | Uploads | Only clean files downloadable; oversize and wrong-type files deleted; EICAR blocked (real clamd job) |
 | Reminders | Simulated 30-day timeline (freezegun) sends exactly the expected reminders, none in quiet hours, none after completion |

@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P3 — Core domain (P2 closed 2026-12-15; P0 only has the manual T0.7 left)
-- **Current task:** T3.9 Cross-tenant test matrix
-- **Next task:** P3 phase review (owner: T0.7 in parallel; add FIELD_ENCRYPTION_KEY to apps/api/.env for local sign-in)
+- **Current task:** P3 phase review
+- **Next task:** P4 (after the phase review) (owner: T0.7 in parallel; add FIELD_ENCRYPTION_KEY to apps/api/.env for local sign-in)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -47,6 +47,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-16 — T3.9 Cross-tenant test matrix
+- **Done:** `tests/security/test_cross_tenant.py` (test-only, no app change). Two seeded firms (client, template, request with two items assigned to a member, invite). Firm B's owner calls each of the 14 routes with a path id on firm A's ids, with a body that would succeed there: the answer must be 404 `not_found`, identical to an id that exists nowhere, and every column of firm A's rows (and its audit count, invites) unchanged. Mixed ids (own request + foreign item and the reverse) → 404 like missing. Ids in bodies/queries: foreign `client_id`/`template_id` on create → 404 like missing; foreign assignee on create and edit → the same 422 as an unknown user; `?client_id=`/`?assigned_to=` with foreign ids → empty. Lists never contain a foreign id; the dashboard shows exact own numbers after the victim's cache entry is warm.
+- **Completeness:** route ids are compared with the app's STAFF/OWNER routes (from the authz matrix); body/query ids are walked from the OpenAPI schema (`format: uuid`) and compared with `BODY_AND_QUERY_IDS`. New routes fail the suite until listed.
+- **Review fixes:** code-reviewer (no Must fix): whole-row snapshots, attacker snapshot on the template test, completeness limited to firm-scoped routes, readability nits. security-reviewer (no Critical/High; no app gap found): body/query id inventory (M1), warm victim cache in the dashboard test (M2), compare create/mixed cases with missing ids, assignee on create and `?assigned_to=` covered. RLS on its own stays covered by `test_rls_enforced.py`.
+- **Tests:** 32 new; `make check` green (backend 1573 before the review additions, web 146); security suite, lint and typecheck green after.
+- **Next:** P3 phase review.
 
 ### 2026-12-16 — T3.8 Web: staff pages
 - **Done:** `/dashboard` (stat cards, "Needs attention": sent + in-progress requests due within 7 days, two list calls merged), `/clients` (debounced search, archived toggle, cursor "Load more", add form), `/clients/[clientId]` (details, edit, requests, archive with the 409 → "cancel open requests" step), `/templates`, `/templates/new`, `/templates/[templateId]` (full-replace editor, up/down reorder, archived = read-only, archive), `/requests/new` (stepper client → checklist → dates and reminders → review; creates a draft; `?client=` preselects), `/requests/[requestId]` (summary, edit title/due/assignee, cancel, items with review actions from `lib/status.ts`, note required to reject, reorder, add, remove; uploads placeholder). `lib/status.ts` is the single status mapping (docs/design.md §5). RTK Query: request/item writes invalidate `requests`, `clients`, `dashboard` (cancel and client archive also `auth`); firm settings also `dashboard`. `zodResolver` handles nested fields (`items.2.title`), so API errors land on the item.
