@@ -14,20 +14,43 @@ import type { z } from "zod";
 
 import type { Problem } from "@/lib/api/generated";
 
-/** For flat forms only: each issue goes on its top-level field. */
+/**
+ * zod validation for react-hook-form. Each issue goes on its field, nested paths included
+ * (`items.2.title` lands on `errors.items[2].title`); the first issue per field wins.
+ */
 export function zodResolver<T extends FieldValues>(
   schema: z.ZodType<T>,
 ): Resolver<T> {
   return (values) => {
     const result = schema.safeParse(values);
     if (result.success) return { values: result.data, errors: {} };
-    const errors: Record<string, { type: string; message: string }> = {};
+    const errors: Record<string, unknown> = {};
     for (const issue of result.error.issues) {
-      const field = String(issue.path[0] ?? "root");
-      errors[field] ??= { type: issue.code, message: issue.message };
+      const path = issue.path.length ? issue.path.map(String) : ["root"];
+      setOnce(errors, path, { type: issue.code, message: issue.message });
     }
     return { values: {}, errors: errors as FieldErrors<T> };
   };
+}
+
+function setOnce(
+  target: Record<string, unknown>,
+  path: string[],
+  value: unknown,
+): void {
+  let node = target;
+  for (const [index, key] of path.entries()) {
+    if (index === path.length - 1) {
+      node[key] ??= value;
+      return;
+    }
+    const next = node[key];
+    if (typeof next !== "object" || next === null || "message" in next) {
+      if (next !== undefined) return; // an error is already on the parent field
+      node[key] = /^\d+$/.test(path[index + 1] ?? "") ? [] : {};
+    }
+    node = node[key] as Record<string, unknown>;
+  }
 }
 
 /** The RFC 9457 body of a failed API call, if the API answered with one. */

@@ -1,0 +1,108 @@
+/**
+ * The one place that turns API statuses into labels, tones and icons (docs/design.md §5), and
+ * the review actions staff may take on an item. `ITEM_MOVES` mirrors the API's
+ * `STAFF_ITEM_MOVES` (apps/api/app/modules/requests/status.py): the API still decides, this
+ * only hides buttons that would be refused.
+ */
+import {
+  Ban,
+  Check,
+  CircleAlert,
+  CircleCheck,
+  Clock,
+  FilePen,
+  Inbox,
+  Minus,
+  Send,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+
+import type { RequestItemOut, RequestOut } from "@/lib/api/generated";
+
+export type ItemStatus = RequestItemOut["status"];
+export type RequestStatus = RequestOut["status"];
+export type Tone =
+  "muted" | "info" | "success" | "danger" | "warning" | "brand";
+
+export type StatusView = { label: string; tone: Tone; icon: LucideIcon };
+
+export const ITEM_STATUS: Record<ItemStatus, StatusView> = {
+  missing: { label: "Waiting", tone: "muted", icon: Clock },
+  received: { label: "To review", tone: "info", icon: Inbox },
+  accepted: { label: "Accepted", tone: "success", icon: Check },
+  rejected: { label: "Needs replacing", tone: "danger", icon: X },
+  na_proposed: {
+    label: "Client doesn't have it",
+    tone: "warning",
+    icon: Minus,
+  },
+  not_applicable: { label: "Not needed", tone: "warning", icon: Minus },
+};
+
+export const REQUEST_STATUS: Record<RequestStatus, StatusView> = {
+  draft: { label: "Draft", tone: "muted", icon: FilePen },
+  sent: { label: "Sent", tone: "brand", icon: Send },
+  in_progress: { label: "In progress", tone: "info", icon: Clock },
+  complete: { label: "Complete", tone: "success", icon: CircleCheck },
+  cancelled: { label: "Cancelled", tone: "muted", icon: Ban },
+};
+
+const OVERDUE: StatusView = {
+  label: "Overdue",
+  tone: "danger",
+  icon: CircleAlert,
+};
+
+/** Overdue (derived by the API) wins over the stored status. */
+export function requestStatusView(
+  status: RequestStatus,
+  overdue: boolean,
+): StatusView {
+  return overdue ? OVERDUE : REQUEST_STATUS[status];
+}
+
+const CLOSED: readonly RequestStatus[] = ["complete", "cancelled"];
+
+/** Complete and cancelled requests can no longer change. */
+export function isClosed(status: RequestStatus): boolean {
+  return CLOSED.includes(status);
+}
+
+export type ReviewTarget =
+  "accepted" | "rejected" | "not_applicable" | "missing";
+export type NoteRule = "required" | "optional" | "none";
+
+const ITEM_MOVES: Record<ReviewTarget, readonly ItemStatus[]> = {
+  accepted: ["received"],
+  rejected: ["received", "accepted"],
+  not_applicable: ["missing", "na_proposed", "rejected"],
+  missing: ["na_proposed", "not_applicable"],
+};
+
+export type ItemAction = {
+  target: ReviewTarget;
+  label: string;
+  note: NoteRule;
+};
+
+const ACTIONS: readonly ItemAction[] = [
+  { target: "accepted", label: "Accept", note: "none" },
+  { target: "rejected", label: "Reject", note: "required" },
+  { target: "not_applicable", label: "Mark not needed", note: "optional" },
+  { target: "missing", label: "Ask again", note: "none" },
+];
+
+/** The review actions the API allows from `status`, in button order. */
+export function itemActions(status: ItemStatus): ItemAction[] {
+  return ACTIONS.filter((action) => ITEM_MOVES[action.target].includes(status));
+}
+
+/** "3 of 7" plus a whole percent (rounded down, as the dashboard). */
+export function progressText(done: number, total: number): string {
+  return `${done} of ${total}`;
+}
+
+export function progressPercent(done: number, total: number): number {
+  return total === 0 ? 0 : Math.floor((done * 100) / total);
+}

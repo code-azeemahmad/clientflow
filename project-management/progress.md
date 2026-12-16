@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P3 — Core domain (P2 closed 2026-12-15; P0 only has the manual T0.7 left)
-- **Current task:** T3.8 Web (staff pages)
-- **Next task:** T3.9 Cross-tenant test matrix (owner: T0.7 in parallel)
+- **Current task:** T3.9 Cross-tenant test matrix
+- **Next task:** P3 phase review (owner: T0.7 in parallel; add FIELD_ENCRYPTION_KEY to apps/api/.env for local sign-in)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -47,6 +47,14 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-16 — T3.8 Web: staff pages
+- **Done:** `/dashboard` (stat cards, "Needs attention": sent + in-progress requests due within 7 days, two list calls merged), `/clients` (debounced search, archived toggle, cursor "Load more", add form), `/clients/[clientId]` (details, edit, requests, archive with the 409 → "cancel open requests" step), `/templates`, `/templates/new`, `/templates/[templateId]` (full-replace editor, up/down reorder, archived = read-only, archive), `/requests/new` (stepper client → checklist → dates and reminders → review; creates a draft; `?client=` preselects), `/requests/[requestId]` (summary, edit title/due/assignee, cancel, items with review actions from `lib/status.ts`, note required to reject, reorder, add, remove; uploads placeholder). `lib/status.ts` is the single status mapping (docs/design.md §5). RTK Query: request/item writes invalidate `requests`, `clients`, `dashboard` (cancel and client archive also `auth`); firm settings also `dashboard`. `zodResolver` handles nested fields (`items.2.title`), so API errors land on the item.
+- **Decisions (my defaults):** no `/requests` list page (not in the plan; the dashboard, client workspace and links cover it for now); sending, recurrence, reminders-now and uploads are notes in the UI until P4/P5; ids in URLs are checked as UUIDs before calling the API.
+- **Tests:** `status.test.ts` (labels, item actions table, a contract test that parses `STAFF_ITEM_MOVES` from the API source, dates in the firm's zone), `request-wizard-lib.test.ts` (one of template/items, refinements, error → step, nested resolver), `staff-core.test.tsx` (dashboard, reject needs a note, archive 409 flow, template create and item error, wizard happy path). Found and fixed: the wizard validated the hidden own-checklist items when a template was chosen.
+- **Review fixes (code-reviewer, no Must fix):** reminder interval checked only while reminders are on (a hidden field could block the wizard); a failed final submit opens the step with the error; a link to an archived or missing client is dropped with a notice; note errors from the API sit on the note field; reorders wait for each other (`useItemWritePending`), are announced (`aria-live`) and keep focus on the moved item; focus moves to the confirm button, the note field and each new wizard step; firm settings also refresh request lists, and creating a request refreshes `/auth/me`; components split one per file (`ConfirmAction`, `ChecklistItemsEditor`, `ClientRows`, `WizardForm`, …). `make check` green (1544 backend, 146 web); `next build` passes.
+- **Manual walkthrough: not done.** The dev API has no `FIELD_ENCRYPTION_KEY` (`apps/api/.env`, owner: `make dev-key`), so MFA enrolment returns 500 and no one can sign in on the local stack. `next build` passes.
+- **Next:** T3.9 Cross-tenant test matrix.
 
 ### 2026-12-15 — T3.7 Dashboard summary + cache
 - **Done:** `app/modules/dashboard` (`GET /dashboard/summary`): one statement (requests and items aggregates joined `ON true`), firm "today" from `firm_today`; cached 30 s per firm with `core/cache.get_or_set` (firm id from the session only); `invalidates_summary` decorator drops the entry after the commit of `create_request`, `update_request`, `cancel_request`, `add_item`, `update_item`, `delete_item` and `archive_client`. `slow` pytest marker registered.
