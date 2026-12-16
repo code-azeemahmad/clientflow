@@ -41,7 +41,7 @@ Versions were checked against npm/PyPI and official sites on **2026-12-13**. Pin
 | **Oracle Cloud Always Free** — Ampere A1 VM | **2 OCPU / 12 GB RAM** total since 2026-08-18 (previously 4/24); 200 GB block storage | Runs every container | Instances above the limit are terminated; Arm capacity often unavailable in popular regions (try another home region); card needed for verification; idle-reclaim policy unverified — keep light constant load (monitoring) |
 | PostgreSQL 18 (container) | — | System of record | PG 19 released 2026-11-19; stay on 18 for stability |
 | Valkey 9 (container) | — | Broker, rate limits, cache | Upstash free (500K commands/month) is **not** suitable for Celery polling |
-| ClamAV (`clamav/clamav` container) | — | Malware scanning | Needs ~1.5–3 GB RAM; **verify an arm64 image tag** (fallback: `clamav/clamav-debian`) |
+| ClamAV (`clamav/clamav-debian:1.5` container) | 1.5 | Malware scanning | Needs ~1.5–3 GB RAM; `clamav/clamav` is amd64-only, the `-debian` image has arm64 (verified 2026-12-16) |
 | Cloudflare R2 | 10 GB storage free, zero egress; standard storage price rises to $0.0185/GB-month from 2027 (irrelevant within free tier) | Documents bucket + backups bucket | No presigned POST → size verified after upload (see `decisions.md` D-04) |
 | Cloudflare Free | DNS, proxy, universal SSL, WAF | Edge | Needs your domain on Cloudflare |
 | Resend Free | 3,000 emails/month, **100/day** | Transactional + reminder email | Requires verified sending domain; demo firms never send |

@@ -84,7 +84,7 @@ services:
   migrate:    { image: ghcr.io/<you>/clientflow-api:${TAG}, command: alembic upgrade head, profiles: ["migrate"] }
   postgres:   { image: postgres:18, volumes: [pgdata:/var/lib/postgresql/data] }
   valkey:     { image: valkey/valkey:9, command: valkey-server --appendonly yes }
-  clamav:     { image: clamav/clamav:<arm64-tag>, volumes: [clamdb:/var/lib/clamav] }
+  clamav:     { image: clamav/clamav-debian:1.5, volumes: [clamdb:/var/lib/clamav] }  # arm64 (clamav/clamav is amd64-only)
   prometheus: { image: prom/prometheus, volumes: [../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro] }
   grafana:    { image: grafana/grafana, environment: [GF_SERVER_ROOT_URL=https://app.clientflow.example/grafana/, GF_SERVER_SERVE_FROM_SUB_PATH=true] }
   node-exporter: { image: prom/node-exporter }

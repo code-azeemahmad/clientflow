@@ -30,8 +30,10 @@ Keep this short and current. Claude Code reads it at the start of each session (
 |---|---|---|
 | Next 16 route guard file name | `proxy.ts` with named export `proxy` (`middleware.ts` deprecated) | 2026-12-13 |
 | FORCE RLS applies to the table owner (database.md §4) | Yes (PG 18 docs); superusers/BYPASSRLS always bypass → definer role D-27 | 2026-12-14 |
-| R2 signed Content-Length enforced? | | |
-| clamav arm64 image tag | | |
+| R2 signed Content-Length enforced? | Not settled by docs: Cloudflare documents signed `Content-Type` (mismatch → 403) but not `Content-Length`; needs the live experiment in T4.2 (real bucket). HeadObject after upload stays the authoritative size check | 2026-12-16 (docs) |
+| clamav arm64 image tag | `clamav/clamav` is amd64-only; `clamav/clamav-debian:1.5` (and `1.4`, `stable`) has arm64 (`docker manifest inspect`) | 2026-12-16 |
+| `__Host-` cookies on `http://localhost` (D-34) | Chromium 159 (Playwright image) stores them, sends them back and lets JS read the non-HttpOnly one; Firefox and WebKit not tested here | 2026-12-16 |
+| Local stack after the new `FIELD_ENCRYPTION_KEY` | API flow green on the dev stack: sign-up → Mailpit verification email (real worker) → login → MFA enrol/verify → client → request from *UK MTD quarterly* (4 items) → dashboard open 0→1 → logout → 401 | 2026-12-16 |
 | Gemini model id + free-tier limits | | |
 | Paddle signature header / custom_data | | |
 | GitHub arm64 runners for public repos | | |
