@@ -24,6 +24,7 @@ from app.modules.auth.models import User
 from app.modules.auth.schemas import LoginRequest
 from app.modules.auth.sessions import StaffContext
 from app.modules.firms import service as firms_service
+from app.modules.portal import sessions as portal_sessions
 
 _PER_CLIENT_AND_EMAIL_LIMIT = parse_rate("10/15m")
 
@@ -128,6 +129,8 @@ def _record_refusal(
 def log_out(staff: StaffContext, request_meta: RequestMeta) -> None:
     with tenant_session(staff.firm_id) as db:
         sessions.revoke(db, staff.session_id)
+        # "Open as client" previews end with the staff member's sign-out (security.md §3).
+        portal_sessions.end_staff_previews(db, staff.firm_id, staff.user_id)
         _audit(db, staff.firm_id, AuditAction.LOGGED_OUT, staff.user_id, request_meta)
 
 

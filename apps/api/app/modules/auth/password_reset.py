@@ -23,6 +23,7 @@ from app.modules.auth import lockout, service, sessions
 from app.modules.auth.emails import EMAIL_LIFETIMES, AuthEmailKind, app_url
 from app.modules.auth.models import RESET_PASSWORD, VERIFY_EMAIL, AuthToken, User
 from app.modules.firms import service as firms_service
+from app.modules.portal import sessions as portal_sessions
 from app.workers.tasks import emails as email_tasks
 
 # Any address, registered or not, so nobody's inbox can be flooded.
@@ -93,6 +94,7 @@ def reset_password(raw_token: str, new_password: str, request_meta: RequestMeta)
         needs_lift = user.failed_login_count > 0 or lockout.locked_seconds(user) > 0
         lift = needs_lift and lockout.may_lift_by_reset(user.id)
         _apply(db, user, password_hash, lift_lock=lift)
+        portal_sessions.end_staff_previews(db, firm_id, user.id)
         record(
             db,
             firm_id,

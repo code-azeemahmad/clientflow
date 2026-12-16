@@ -17,6 +17,7 @@ from app.modules.auth.router import auth_router
 from app.modules.clients.router import clients_router
 from app.modules.dashboard.router import dashboard_router
 from app.modules.firms.router import firm_router
+from app.modules.portal.router import portal_router
 from app.modules.requests.router import requests_router
 from app.modules.templates.router import templates_router
 from app.seed import catalog
@@ -60,6 +61,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(firm_router, prefix=API_PREFIX)
     app.include_router(clients_router, prefix=API_PREFIX)
     app.include_router(dashboard_router, prefix=API_PREFIX)
+    app.include_router(portal_router, prefix=API_PREFIX)
     app.include_router(requests_router, prefix=API_PREFIX)
     app.include_router(templates_router, prefix=API_PREFIX)
     return app

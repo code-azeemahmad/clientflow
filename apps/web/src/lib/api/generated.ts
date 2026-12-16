@@ -6,6 +6,7 @@ export const addTagTypes = [
   "templates",
   "firm",
   "ops",
+  "portal",
   "requests",
 ] as const;
 const injectedRtkApi = api
@@ -214,6 +215,30 @@ const injectedRtkApi = api
       healthz: build.query<HealthzApiResponse, HealthzApiArg>({
         query: () => ({ url: `/api/v1/healthz` }),
         providesTags: ["ops"],
+      }),
+      portalLogout: build.mutation<PortalLogoutApiResponse, PortalLogoutApiArg>(
+        {
+          query: () => ({ url: `/api/v1/portal/logout`, method: "POST" }),
+          invalidatesTags: ["portal"],
+        },
+      ),
+      getPortalRequest: build.query<
+        GetPortalRequestApiResponse,
+        GetPortalRequestApiArg
+      >({
+        query: () => ({ url: `/api/v1/portal/request` }),
+        providesTags: ["portal"],
+      }),
+      startPortalSession: build.mutation<
+        StartPortalSessionApiResponse,
+        StartPortalSessionApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/portal/session`,
+          method: "POST",
+          body: queryArg.sessionStart,
+        }),
+        invalidatesTags: ["portal"],
       }),
       listRequests: build.query<ListRequestsApiResponse, ListRequestsApiArg>({
         query: (queryArg) => ({
@@ -479,6 +504,16 @@ export type RemoveMemberApiArg = {
 export type HealthzApiResponse =
   /** status 200 Successful Response */ HealthResponse;
 export type HealthzApiArg = void;
+export type PortalLogoutApiResponse = unknown;
+export type PortalLogoutApiArg = void;
+export type GetPortalRequestApiResponse =
+  /** status 200 Successful Response */ PortalView;
+export type GetPortalRequestApiArg = void;
+export type StartPortalSessionApiResponse =
+  /** status 200 Successful Response */ SessionStarted;
+export type StartPortalSessionApiArg = {
+  sessionStart: SessionStart;
+};
 export type ListRequestsApiResponse =
   /** status 200 Successful Response */ RequestPage;
 export type ListRequestsApiArg = {
@@ -800,6 +835,55 @@ export type MemberList = {
 export type HealthResponse = {
   status: "ok";
 };
+export type PortalFirm = {
+  name: string;
+};
+export type PortalUpload = {
+  filename: string;
+  id: string;
+  state:
+    | "uploading"
+    | "checking"
+    | "looks_good"
+    | "warning"
+    | "rejected_by_staff"
+    | "accepted"
+    | "file_rejected";
+  warning?: string | null;
+};
+export type PortalItem = {
+  help_text: string | null;
+  id: string;
+  required: boolean;
+  status:
+    | "missing"
+    | "received"
+    | "accepted"
+    | "rejected"
+    | "not_applicable"
+    | "na_proposed";
+  status_note: string | null;
+  title: string;
+  uploads: PortalUpload[];
+};
+export type PortalRequest = {
+  due_date: string;
+  status: "draft" | "sent" | "in_progress" | "complete" | "cancelled";
+  title: string;
+};
+export type PortalView = {
+  firm: PortalFirm;
+  is_preview: boolean;
+  items: PortalItem[];
+  request: PortalRequest;
+};
+export type SessionStarted = {
+  firm_name: string;
+  request_title: string;
+};
+export type SessionStart = {
+  token: string;
+};
 export type ClientRef = {
   display_name: string;
   id: string;
@@ -992,6 +1076,10 @@ export const {
   useRemoveMemberMutation,
   useHealthzQuery,
   useLazyHealthzQuery,
+  usePortalLogoutMutation,
+  useGetPortalRequestQuery,
+  useLazyGetPortalRequestQuery,
+  useStartPortalSessionMutation,
   useListRequestsQuery,
   useLazyListRequestsQuery,
   useCreateRequestMutation,

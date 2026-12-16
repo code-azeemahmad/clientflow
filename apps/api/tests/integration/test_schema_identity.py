@@ -76,6 +76,7 @@ DEFINER_FUNCTIONS = {
     "resolve_portal_token",
     "resolve_portal_session",
     "stale_pending_uploads",
+    "expired_portal_sessions",
 }
 
 

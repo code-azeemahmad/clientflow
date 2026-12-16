@@ -53,8 +53,13 @@ describe("email-link pages", () => {
     },
   );
 
-  it("covers the three link pages", () => {
-    expect(TOKEN_PAGES).toEqual(["/verify-email", "/reset", "/invite/:token*"]);
+  it("covers the three link pages and the client portal", () => {
+    expect(TOKEN_PAGES).toEqual([
+      "/verify-email",
+      "/reset",
+      "/invite/:token*",
+      "/p/:path*",
+    ]);
   });
 });
 

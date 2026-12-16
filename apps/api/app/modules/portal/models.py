@@ -103,6 +103,8 @@ class PortalSession(Base):
             "created_by_staff",
             postgresql_where=text("created_by_staff IS NOT NULL"),
         ),
+        # The hourly cleanup (`expired_portal_sessions`, migration 0007).
+        Index("ix_portal_sessions_expires_at", "expires_at", "id"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, server_default=func.gen_random_uuid())

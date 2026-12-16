@@ -6,11 +6,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 
-from app.core.cookies import PORTAL, cookie_name
+from app.core.cookies import PORTAL, cookie_name, set_portal_cookie
 from app.core.deps import current_staff, firm_write_limit, request_meta
 from app.core.errors import Problem
 from app.core.plans import ITEM_WRITE_RATE, LINK_WRITE_RATE
 from app.modules.auth.sessions import StaffContext
+from app.modules.portal import sessions as portal_sessions
 from app.modules.portal.links import PREVIEW_LIFETIME
 from app.modules.requests import items, sending, service
 from app.modules.requests.schemas import (
@@ -112,15 +113,10 @@ def preview_portal(
     """Open as client: a read-only portal session (2 h, audited) in the `cf_portal`
     cookie. `409 request_closed` once cancelled."""
     token = sending.open_preview(staff, request_id, request_meta(request))
-    response.set_cookie(
-        cookie_name(PORTAL),
-        token,
-        max_age=int(PREVIEW_LIFETIME.total_seconds()),
-        path="/",
-        secure=True,
-        httponly=True,
-        samesite="lax",
-    )
+    previous = request.cookies.get(cookie_name(PORTAL))
+    if previous:  # the browser's earlier portal session (or preview) ends here
+        portal_sessions.end_token(previous)
+    set_portal_cookie(response, token, PREVIEW_LIFETIME)
     return PreviewOut(redirect="/p/preview")
 
 

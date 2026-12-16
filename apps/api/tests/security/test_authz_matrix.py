@@ -13,13 +13,21 @@ from fastapi import FastAPI
 from sqlalchemy import Connection
 
 from app.core.config import get_settings
-from app.core.security import hash_token, new_field_encryption_key
+from app.core.security import hash_token, new_field_encryption_key, new_token
 from app.main import create_app
-from tests.factories import make_firm, make_staff, make_staff_session
+from tests.factories import (
+    make_client,
+    make_firm,
+    make_portal_link,
+    make_portal_session,
+    make_request,
+    make_staff,
+    make_staff_session,
+)
 from tests.security.routes import api_routes, other_route_paths
 from tests.support import csrf_browser
 
-PUBLIC, PRE_MFA, STAFF, OWNER = "P", "PM", "S", "O"
+PUBLIC, PRE_MFA, STAFF, OWNER, CLIENT = "P", "PM", "S", "O", "C"  # C: portal session
 ACCESS = {
     ("GET", "/api/v1/healthz"): PUBLIC,
     ("GET", "/api/v1/readyz"): PUBLIC,  # internal only: Nginx denies it (T8)
@@ -61,6 +69,9 @@ ACCESS = {
     ("POST", "/api/v1/requests/{request_id}/items"): STAFF,
     ("PATCH", "/api/v1/requests/{request_id}/items/{item_id}"): STAFF,
     ("DELETE", "/api/v1/requests/{request_id}/items/{item_id}"): STAFF,
+    ("POST", "/api/v1/portal/session"): PUBLIC,  # 10/min per IP; exchanges a link token
+    ("GET", "/api/v1/portal/request"): CLIENT,
+    ("POST", "/api/v1/portal/logout"): CLIENT,
     ("GET", "/api/v1/templates"): STAFF,
     ("POST", "/api/v1/templates"): STAFF,
     ("GET", "/api/v1/templates/{template_id}"): STAFF,
@@ -110,11 +121,29 @@ def _concrete(path: str) -> str:
     return re.sub(r"\{[a-z_]+\}", lambda _: str(uuid4()), path)
 
 
-def _call(app: FastAPI, route: tuple[str, str], *, token: str | None = None) -> tuple[int, str]:
+def _portal_session(firm_id: UUID) -> str:
+    """A live client portal session (raw cookie value) on a sent request."""
+    owner = make_staff(firm_id)
+    request_id = make_request(firm_id, make_client(firm_id), owner, status="sent")
+    raw, token_hash = new_token()
+    link_id = make_portal_link(firm_id, request_id)
+    make_portal_session(firm_id, request_id, link_id=link_id, token_hash=token_hash)
+    return raw
+
+
+def _call(
+    app: FastAPI,
+    route: tuple[str, str],
+    *,
+    token: str | None = None,
+    portal_token: str | None = None,
+) -> tuple[int, str]:
     method, path = route
     browser = csrf_browser(app)
     if token is not None:
         browser.cookies.set("cf_session", token)
+    if portal_token is not None:
+        browser.cookies.set("cf_portal", portal_token)
     response = browser.request(method, _concrete(path), json={} if method != "GET" else None)
     is_problem = response.headers.get("content-type") == "application/problem+json"
     return response.status_code, response.json()["code"] if is_problem else ""
@@ -142,7 +171,9 @@ def test_public_routes_need_no_session(app: FastAPI, route: tuple[str, str]) -> 
     assert code != "unauthenticated"
 
 
-@pytest.mark.parametrize("route", _routes(PRE_MFA) + _routes(STAFF) + _routes(OWNER))
+@pytest.mark.parametrize(
+    "route", _routes(PRE_MFA) + _routes(STAFF) + _routes(OWNER) + _routes(CLIENT)
+)
 def test_other_routes_refuse_a_visitor(app: FastAPI, route: tuple[str, str]) -> None:
     assert _call(app, route) == (401, "unauthenticated")
 
@@ -172,3 +203,26 @@ def test_staff_and_owner_routes_let_an_owner_past_the_gate(
 
     assert status not in (401, 403)
     assert code not in ("unauthenticated", "mfa_required", "forbidden")
+
+
+@pytest.mark.parametrize("route", _routes(CLIENT))
+def test_portal_routes_refuse_a_staff_session(app: FastAPI, route: tuple[str, str]) -> None:
+    assert _call(app, route, token=_staff_session(make_firm(), "owner")) == (401, "unauthenticated")
+
+
+@pytest.mark.parametrize("route", _routes(PRE_MFA) + _routes(STAFF) + _routes(OWNER))
+def test_staff_routes_refuse_a_portal_session(app: FastAPI, route: tuple[str, str]) -> None:
+    assert _call(app, route, portal_token=_portal_session(make_firm())) == (
+        401,
+        "unauthenticated",
+    )
+
+
+@pytest.mark.parametrize("route", _routes(CLIENT))
+def test_portal_routes_let_a_portal_session_past_the_gate(
+    app: FastAPI, route: tuple[str, str]
+) -> None:
+    status, code = _call(app, route, portal_token=_portal_session(make_firm()))
+
+    assert status not in (401, 403)
+    assert code != "unauthenticated"

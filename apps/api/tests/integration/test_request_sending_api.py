@@ -15,7 +15,7 @@ from sqlalchemy import Connection, select, text
 
 from app.core.config import get_settings
 from app.core.db import system_session, tenant_session
-from app.core.security import hash_token
+from app.core.security import hash_token, new_token
 from app.main import create_app
 from app.modules.audit.models import AuditEvent
 from app.modules.portal import links
@@ -489,3 +489,20 @@ def test_an_archived_clients_complete_request_cannot_be_previewed(
 
     assert (response.status_code, response.json()["code"]) == (409, "client_archived")
     assert "set-cookie" not in response.headers
+
+
+def test_a_preview_ends_the_browsers_earlier_portal_session(
+    staff: TestClient, firm_id: UUID, sent: UUID
+) -> None:
+    raw, token_hash = new_token()
+    make_portal_session(
+        firm_id, sent, link_id=make_portal_link(firm_id, sent), token_hash=token_hash
+    )
+    staff.cookies.set("cf_portal", raw)
+
+    assert staff.post(f"{REQUESTS}/{sent}/preview-portal").status_code == 200
+
+    with tenant_session(firm_id) as db:
+        hashes = list(db.scalars(select(PortalSession.token_hash)))
+    assert token_hash not in hashes
+    assert len(hashes) == 1

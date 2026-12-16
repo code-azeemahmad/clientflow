@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P4 — Portal & uploads (P3 closed 2026-12-16; P0 only has the manual T0.7 left)
-- **Current task:** T4.4 (portal session + portal request API)
-- **Next task:** T4.5 (owner: run `scripts/r2_content_length_check.py` against `clientflow-dev`; T0.7 in parallel)
+- **Current task:** T4.5 (upload API)
+- **Next task:** T4.6 (owner: run `scripts/r2_content_length_check.py` against `clientflow-dev`; T0.7 in parallel)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -49,6 +49,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-16 — T4.4 Portal session + portal request API
+- **Done:** `POST /portal/session` (POST-only exchange, 10/min/IP fail-closed, same `404` for every unusable link, link re-checked under the request → link lock, counts the use, audit `portal.session_started`, replaces a portal cookie already in the browser), `current_portal` (same `401` for every failure, 2 h sliding capped at 12 h, previews never slide, 300/min per session), `GET /portal/request` (items in order, client/seed uploads with client states, notes only for `rejected`/`na_proposed`), `POST /portal/logout`. Staff logout and password reset delete the user's previews; a new preview ends the browser's earlier portal session. Migration 0007: `ix_portal_sessions_expires_at` + definer `expired_portal_sessions()`; hourly beat `portal.purge_expired_sessions` (D-37). Web: `/p/:path*` gets `Referrer-Policy: no-referrer` + `no-store`. Portal cookie helpers in `app.core.cookies`.
+- **Decisions:** D-37 (cleanup, approved with the T4.1 review). Mine: the view shows only client and seed uploads; upload state follows the item review (`accepted` / `rejected_by_staff`); tokens over 100 chars get `422` (schema cap, nothing echoed).
+- **Tests:** `test_portal_api.py` (28), authz matrix gains the `C` level (both directions), schema identity, celery beat. `make check` green.
+- **Reviews:** code-reviewer, database-specialist (no Must fix in code; database.md synced; task loop moved into the service, per-firm failure isolation, real deleted count, request → link lock); security-reviewer: no Critical/High/Medium; L1 (slide re-checks expiry), L4 (preview ends the earlier session) fixed, L3 documented, L2 recorded in D-37; T8.1 note: mask `/p/<token>` in Nginx/Next access logs.
+- **Next:** T4.5 (upload API).
 
 ### 2026-12-16 — T4.3 Send, rotate and preview portal links
 - **Done:** `POST /requests/{id}/send` (draft → sent via `apply_status`, firm row lock + active-client re-check, due date re-checked, new link), `POST /requests/{id}/portal-link` (rotate), `POST /requests/{id}/preview-portal` (read-only staff `portal_sessions` row, 2 h, `cf_portal` cookie). `app/modules/portal/links.py` (issue/revoke/expiry/preview), `app/modules/requests/sending.py`. `cancel_requests` revokes the cancelled requests' links; a client email change revokes all the client's links; a due-date PATCH moves the live link's expiry. Audit `request.sent`, `portal.link_rotated`, `portal.preview_opened`; per-firm `links.write` 30/m. Backend only (web buttons in T4.9).

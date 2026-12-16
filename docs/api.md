@@ -135,7 +135,7 @@ Template names and item titles reach clients (portal, emails): one line, no link
 | POST | `/requests/{id}/remind` | S | Manual nudge (1/h) | → `202`; `429` |
 | POST | `/requests/{id}/cancel` | S | Cancel (reminders stop, portal link revoked; cancelling again changes nothing) | → `200 {request, items}`; `409 request_closed` when complete |
 | POST | `/requests/{id}/portal-link` | S | Rotate link: the old link and every portal session made from it stop working at once | → `200 {url, expires_at}` (as for send); for sent, in-progress and complete requests; `409 request_not_sent` for a draft, `409 request_closed` once cancelled, `409 client_archived`, `409 link_conflict` if another rotate raced it. Audited (`portal.link_rotated`) |
-| POST | `/requests/{id}/preview-portal` | S | "Open as client": creates staff-flagged portal session cookie | → `200 {redirect: "/p/preview"}` and `cf_portal` cookie (`__Host-cf_portal` over https; HttpOnly, Secure, SameSite=Lax, 2 h, no sliding; read-only portal); drafts included, `409 request_closed` once cancelled, `409 client_archived`; creates no link. Audited (`portal.preview_opened`) |
+| POST | `/requests/{id}/preview-portal` | S | "Open as client": creates staff-flagged portal session cookie (a portal session already in the browser is ended) | → `200 {redirect: "/p/preview"}` and `cf_portal` cookie (`__Host-cf_portal` over https; HttpOnly, Secure, SameSite=Lax, 2 h, no sliding; read-only portal); drafts included, `409 request_closed` once cancelled, `409 client_archived`; creates no link. Audited (`portal.preview_opened`) |
 | GET | `/requests/{id}/report` | S | Completion report | `?format=csv|html` |
 | POST | `/requests/{id}/items` | S | Add item (appended, `missing`) | `{title, help_text?, expected_doc_type?, required?, allow_multiple?}` (as template items) → `201 {request, items}`; `422 unknown_doc_type` on `expected_doc_type`; `409 item_limit_reached` (50) |
 | PATCH | `/requests/{id}/items/{item_id}` | S | accept / reject (note required) / not_applicable / missing / reorder | `{status?, status_note?, position?}` → `200 {request, items}`; staff moves: `accepted` ← `received`; `rejected` ← `received`, `accepted` (`status_note` required, `422 note_required`; shown to the client and later in the `item_rejected` email (P5), so it is ≤ 1000 characters, at most one blank line in a row and no web addresses); `not_applicable` ← `missing`, `na_proposed`, `rejected` (note optional); `missing` ← `na_proposed`, `not_applicable`. Any other move → `409 invalid_item_transition`; the same status again only replaces the note. `status_note` with another status → `422 note_not_allowed`; `{}` → `422 empty_update`; `position` (0-based) moves the item and shifts the others (`422 position_out_of_range` past the end). `received` and `na_proposed` are set by the client (P4), never by staff (`422`). A review sets `reviewed_by`/`reviewed_at`; status and position in one call apply together or not at all. Accept and reject are audited; the request's status follows the items (§6): leaving `missing` moves a `sent` request to `in_progress`, and all done completes it |
@@ -165,13 +165,15 @@ Item changes need an open request (`409 request_closed` once complete or cancell
 ### Client portal
 | Method | Route | Auth | Purpose | Request → Response |
 |---|---|---|---|---|
-| POST | `/portal/session` | P (10/min/IP) | Exchange link token for `cf_portal` | `{token}` → `200 {firm_name, request_title}`; generic `404` |
-| GET | `/portal/request` | C | Client view | → `{firm:{name}, request:{title, due_date, status}, items:[{id, title, help_text, status, status_note, uploads:[{id, filename, state, warning?}]}], is_preview}` |
+| POST | `/portal/session` | P (10/min/IP) | Exchange link token for `cf_portal` (only this POST does; opening `/p/{token}` never starts a session) | `{token}` (≤ 100 chars, else `422`; nothing is echoed) → `200 {firm_name, request_title}` and the `cf_portal` cookie (`__Host-cf_portal` over https; HttpOnly, Secure, SameSite=Lax, Max-Age 12 h); the same `404 not_found` for an unknown, malformed, revoked or expired link and for a draft or cancelled request or an archived client. A portal cookie already in the browser (another link, a preview) is ended and replaced. Counts the link's use; audited (`portal.session_started`, actor the client) |
+| GET | `/portal/request` | C | Client view; `no-store` | → `{firm:{name}, request:{title, due_date, status}, items:[{id, title, help_text, required, status, status_note, uploads:[{id, filename, state, warning}]}], is_preview}`; items in checklist order; `status_note` only for `rejected` (the reviewer's note) and `na_proposed` (the client's own note); uploads are the client's own (and demo seed files), oldest first, without deleted or abandoned ones; `warning` is `null` until AI checks (P6) |
 | POST | `/portal/uploads` | C | Presign | `{item_id, filename, content_type, size_bytes}` → `201 {upload_id, url, headers:{Content-Type}, expires_at}` |
 | POST | `/portal/uploads/{id}/complete` | C | Confirm | → `202 {state:"scanning"}` |
 | DELETE | `/portal/uploads/{id}` | C | Remove own upload (item not accepted) | → `204` |
 | POST | `/portal/items/{id}/not-applicable` | C | "I don't have this" | `{note}` → `200` |
-| POST | `/portal/logout` | C | End session | → `204` |
+| POST | `/portal/logout` | C | End session (or preview) | → `204`, session deleted and cookie cleared |
+
+`C` routes need the `cf_portal` cookie of a live session: a client session slides to 2 h after each use, never past 12 h from its start; a staff preview never slides. Every failure (no cookie, expired, link revoked or expired, request cancelled, client archived, a staff cookie instead) gives the same `401 unauthenticated`. Expired sessions are deleted hourly (`portal.purge_expired_sessions`). Staff logout and password reset delete that user's previews.
 
 Portal `state` values shown to clients: `uploading`, `checking` (scanning or validating), `looks_good`, `warning` (with friendly message), `rejected_by_staff`, `accepted`, `file_rejected` (infected/wrong type).
 
@@ -224,6 +226,8 @@ Responses and failures:
 | Client writes (`POST /clients`, `PATCH /clients/{id}`, `POST /clients/{id}/archive`) | 60 / min per firm (fail-open) |
 | Template writes (`POST`, `PUT`, `DELETE /templates…`) | 60 / min per firm, all its sessions together (fail-open) |
 | Item writes (`POST`, `PATCH`, `DELETE /requests/{id}/items…`) | 120 / min per firm (fail-open) |
+| Link writes (`POST /requests/{id}/send`, `/portal-link`, `/preview-portal`) | 30 / min per firm (fail-open) |
+| Portal routes (`C`) | 300 / min per portal session (fail-open) |
 | `GET /dashboard/summary` | Default session limit; answers come from the 30 s per-firm cache, so only a write or an expired entry reaches Postgres (one firm-bounded query; while Valkey is down every call does) |
 
 ## 6. Plans (in `app/core/plans.py`)

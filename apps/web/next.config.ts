@@ -13,15 +13,22 @@ const securityHeaders = [
   },
 ];
 
-// Email-link pages carry a single-use token in the URL: never send it on as a Referer, never
-// cache the page (docs/design.md §8). Listed after the baseline so these values win. Next
+// Email-link pages (and the client portal) carry a token in the URL: never send it on as a
+// Referer, never cache the page (docs/design.md §8). Listed after the baseline so these values win. Next
 // replaces Cache-Control on prerendered pages, so these pages are also `force-dynamic`.
 // Nginx (T8) must not add a second Referrer-Policy on these paths: browsers use the last one.
 const tokenPageHeaders = [
   { key: "Referrer-Policy", value: "no-referrer" },
   { key: "Cache-Control", value: "no-store" },
 ];
-export const TOKEN_PAGES = ["/verify-email", "/reset", "/invite/:token*"];
+// The client portal: `/p/{token}` carries the link token; `/p/request` and `/p/preview` show a
+// request to whoever holds the portal cookie.
+export const TOKEN_PAGES = [
+  "/verify-email",
+  "/reset",
+  "/invite/:token*",
+  "/p/:path*",
+];
 
 // Staff pages show a firm's data: never cached, so Back after signing out cannot bring one
 // back from the browser cache. The same list as the matcher in src/proxy.ts (a unit test keeps
