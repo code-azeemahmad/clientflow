@@ -1,8 +1,8 @@
 """Portal links, portal sessions and uploads as clientflow_app (docs/database.md §3.3, D-31,
 D-35): RLS, composite FKs (an upload's item and a session's link belong to the row's own
 request), CHECKs, cascades and the pre-tenant functions `resolve_portal_token`,
-`resolve_portal_session` and `stale_pending_uploads`. Schema-wide RLS/definer checks:
-tests/security/test_rls_enforced.py.
+`resolve_portal_session`, `stale_pending_uploads` and `stuck_scanning_uploads`. Schema-wide
+RLS/definer checks: tests/security/test_rls_enforced.py.
 """
 
 from collections.abc import Callable
@@ -704,6 +704,58 @@ def test_stale_pending_uploads_returns_at_most_the_limit_oldest_first() -> None:
     make_upload(firm, request, created_at=datetime(1991, 3, 1, tzinfo=UTC))
 
     assert _stale(CUTOFF, limit=2) == [(firm, oldest), (firm, second)]
+
+
+# --- stuck_scanning_uploads(p_after, p_before, p_limit) (migration 0008) -----------------------
+
+AFTER = CUTOFF - timedelta(days=1)
+
+
+def _stuck(limit: int | None = 100_000) -> list[tuple[UUID, UUID]]:
+    with system_session() as db:
+        rows = db.execute(
+            text("SELECT * FROM stuck_scanning_uploads(:a, :b, :n)"),
+            {"a": AFTER, "b": CUTOFF, "n": limit},
+        ).all()
+    return [(row.firm_id, row.upload_id) for row in rows]
+
+
+def _scanning(firm: UUID, completed: datetime, **values: Any) -> UUID:
+    fields = {"status": "scanning", "created_at": completed, "completed_at": completed}
+    return make_upload(firm, _request(firm), **(fields | values))
+
+
+def test_stuck_scanning_uploads_returns_scans_completed_inside_the_window_across_firms() -> None:
+    firm_a, firm_b = make_firm(), make_firm()
+    inside = CUTOFF - timedelta(hours=1)
+    stuck_a, stuck_b = _scanning(firm_a, inside), _scanning(firm_b, inside)
+    _scanning(firm_a, CUTOFF)  # both window ends are open
+    _scanning(firm_a, AFTER)
+    _scanning(firm_a, AFTER - timedelta(minutes=1))  # given up on
+    _scanning(firm_a, inside, status="clean")
+    deleted_firm = make_firm()
+    stuck_deleted = _scanning(deleted_firm, inside)
+    _set_firm(deleted_firm, "deleted_at = now()")  # the scan task skips it, not the function
+
+    stuck = {row for row in _stuck() if row[0] in (firm_a, firm_b, deleted_firm)}
+
+    assert stuck == {(firm_a, stuck_a), (firm_b, stuck_b), (deleted_firm, stuck_deleted)}
+
+
+@pytest.mark.parametrize("limit", [None, -1, 0])
+def test_stuck_scanning_uploads_returns_nothing_without_a_positive_limit(limit: int | None) -> None:
+    _scanning(make_firm(), CUTOFF - timedelta(hours=1))
+
+    assert _stuck(limit) == []
+
+
+def test_stuck_scanning_uploads_returns_at_most_the_limit_oldest_first() -> None:
+    firm = make_firm()
+    oldest = _scanning(firm, AFTER + timedelta(minutes=1))
+    second = _scanning(firm, AFTER + timedelta(minutes=2))
+    _scanning(firm, AFTER + timedelta(minutes=3))
+
+    assert _stuck(limit=2) == [(firm, oldest), (firm, second)]
 
 
 # --- archived clients (security review M1) -------------------------------------------------------

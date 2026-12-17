@@ -5,8 +5,8 @@ PUTs on the one host the CSP allows. Checksums only when an operation requires t
 boto3 ≥ 1.36 defaults add checksum parameters some S3-compatible services reject.
 """
 
-from collections.abc import Iterator
-from datetime import timedelta
+from collections.abc import Generator
+from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
@@ -28,9 +28,14 @@ from app.integrations.storage.base import (
     checked_size,
     checked_staging_key,
     download_filename,
+    is_staging_key,
 )
 
 DELETE_BATCH = 1000  # DeleteObjects limit
+FIRMS_PREFIX = "firms/"
+# A sweep lists the whole bucket (1 class A op per 1000 objects); past this many pages it stops
+# and the next run goes on: well past the free tier's 10 GB of documents at ~1 MB each.
+MAX_SWEEP_PAGES = 200
 _NOT_FOUND_CODES = frozenset({"404", "NoSuchKey", "NotFound"})
 _CHANGED_CODES = frozenset({"412", "PreconditionFailed"})
 _FALLBACK_STEM = "document"
@@ -168,7 +173,7 @@ class S3CompatStorage:
         except BotoCoreError as error:
             raise StorageError("delete failed") from error
 
-    def stream(self, key: str, chunk_size: int = STREAM_CHUNK_BYTES) -> Iterator[bytes]:
+    def stream(self, key: str, chunk_size: int = STREAM_CHUNK_BYTES) -> Generator[bytes]:
         checked_final_key(key)  # scans and reads never touch a staging object
         try:
             response = self._client.get_object(Bucket=self._bucket, Key=key)
@@ -199,6 +204,29 @@ class S3CompatStorage:
                     deleted += self._delete_batch(keys)
         except (BotoCoreError, ClientError) as error:
             raise StorageError("delete by prefix failed") from error
+        return deleted
+
+    def delete_stale_staging(self, before: datetime) -> int:
+        deleted = 0
+        try:
+            pages = self._client.get_paginator("list_objects_v2").paginate(
+                Bucket=self._bucket,
+                Prefix=FIRMS_PREFIX,
+                PaginationConfig={
+                    "PageSize": DELETE_BATCH,
+                    "MaxItems": DELETE_BATCH * MAX_SWEEP_PAGES,
+                },
+            )
+            for page in pages:
+                keys = [
+                    {"Key": item["Key"]}
+                    for item in page.get("Contents", [])
+                    if is_staging_key(item["Key"]) and item["LastModified"] < before
+                ]
+                if keys:
+                    deleted += self._delete_batch(keys)
+        except (BotoCoreError, ClientError) as error:
+            raise StorageError("staging sweep failed") from error
         return deleted
 
     def _delete_batch(self, keys: list[dict[str, str]]) -> int:

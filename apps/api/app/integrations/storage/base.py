@@ -11,9 +11,9 @@ scrubbed log/Sentry path, never to a response.
 """
 
 import re
-from collections.abc import Iterator
+from collections.abc import Generator
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Protocol
 
 MAX_PRESIGN_EXPIRY = timedelta(hours=1)
@@ -61,6 +61,10 @@ def checked_final_key(key: str) -> str:
     if not _FINAL_KEY.fullmatch(key):
         raise ValueError("expected a final object key")
     return key
+
+
+def is_staging_key(key: str) -> bool:
+    return _STAGING_KEY.fullmatch(key) is not None
 
 
 def checked_staging_key(key: str) -> str:
@@ -136,7 +140,7 @@ class StorageClient(Protocol):
         """Delete one object; deleting a missing key is not an error."""
         ...
 
-    def stream(self, key: str, chunk_size: int = STREAM_CHUNK_BYTES) -> Iterator[bytes]:
+    def stream(self, key: str, chunk_size: int = STREAM_CHUNK_BYTES) -> Generator[bytes]:
         """A final object's bytes in chunks (never a staging object's). Lazy: nothing is
         opened until the first chunk is read; `ObjectNotFoundError` is raised then. Use
         `with contextlib.closing(...)` so the connection is released if you stop early."""
@@ -144,4 +148,10 @@ class StorageClient(Protocol):
 
     def delete_prefix(self, prefix: str) -> int:
         """Delete every object under a firm's or a request's folder; returns how many."""
+        ...
+
+    def delete_stale_staging(self, before: datetime) -> int:
+        """Delete every staging object (`*.incoming`, any firm) last written before `before`;
+        returns how many. One is only needed between its PUT and `/complete`, but a presigned
+        PUT can land one again for its whole lifetime, even after the row is gone (D-36)."""
         ...

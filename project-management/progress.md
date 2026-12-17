@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P4 — Portal & uploads (P3 closed 2026-12-16; P0 only has the manual T0.7 left)
-- **Current task:** T4.6 (ClamAV scanner + scan task + expire_pending)
-- **Next task:** T4.7 (owner: run `scripts/r2_content_length_check.py` against `clientflow-dev`; T0.7 in parallel)
+- **Current task:** T4.7 (Staff download/move/delete)
+- **Next task:** T4.8 (owner: run `scripts/r2_content_length_check.py` against `clientflow-dev`; T0.7 in parallel)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -49,6 +49,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-17 — T4.6 ClamAV scanner + scan task + expire_pending
+- **Done:** `app/integrations/scanner/` (clamd `zINSTREAM` over TCP in 8 KB chunks; only a complete `stream: OK` is clean, anything else raises `ScannerError`; fake detects EICAR across chunk boundaries); `app/modules/uploads/scanning.py` (stream the final key into a spooled copy while scanning, size and magic-byte check against the declared type, PDF page count from the declared `/Count`; claim `WHERE status='scanning'`; clean → item received on a chasing request; infected/wrong type → status first, storage counter freed, then the object deleted, and a retry finishes a failed delete); `app/modules/uploads/maintenance.py` + hourly beat `uploads.expire_pending` (abandon stale pending uploads and delete both keys, re-enqueue uploads stuck in `scanning` for 30 min–1 day, sweep `*.incoming` keys older than the reservation window); migration `stuck_scanning_uploads()` definer; clamd in compose (`scan` profile) and a non-required CI `clamav` job (EICAR live test).
+- **Decisions (D-38):** encrypted PDFs pass the scan as clean (no page count; P6 reports them); encrypted archives are alerted (`AlertEncryptedArchive yes`); a short read is retried, not a rejection; the fake storage is per-process, so the dev/e2e scan finds nothing (noted on T4.9). **For the owner:** confirm encrypted PDFs may be downloadable before P6 flags them (security.md §6 says "client asked for an unprotected copy"); pin the clamav image by digest (now tag only).
+- **Tests:** `tests/unit/test_scanner.py`, `tests/integration/test_upload_scanning.py`, `test_clamd_live.py` (skipped without `CLAMD_TEST_HOST`; runs in CI), `stuck_scanning_uploads` schema tests, storage sweep, beat schedule. A local clamd run was not possible (the image did not start), so the live test runs in CI only.
+- **Reviews:** database-specialist (its deadlock Must-fixes were invalid: the locks are already `FOR NO KEY UPDATE`; lock-order docs added), code-reviewer (verdict before delete, purged request, DB retry — fixed), security-reviewer (no Critical/High; M1 page-tree flattening → read `/Count`, M2 → encrypted archives alerted, L2 NUL-terminated reply required, L3 short read retried, L5 comment fixed; L1 digest pin, L4 sweep cursor and L6 clamd network left for T8).
+- **Next:** T4.7.
 
 ### 2026-12-16 — T4.5 Presign, complete and delete uploads
 - **Done:** `POST /portal/uploads` (presign a 5-min PUT to the staging key; firm row lock for exact demo cap and quota, which reserves the declared size of recent uncounted uploads; item lock for the one-file rule and 20 live files per item; 30/h per link, fail-closed), `POST /portal/uploads/{id}/complete` (claim via `completed_at`, HEAD size/type/ETag, copy pinned to the ETag, delete staging, count under the firm lock with quota, request and item re-checked, enqueue `uploads.scan` by id), `DELETE /portal/uploads/{id}` (own link only, not while accepted or being completed; frees counted storage, reopens an emptied item), `POST /portal/items/{id}/not-applicable` (missing/rejected → `na_proposed`, no task owned it). Previews are read-only (`require_client`, now in `portal/sessions.py`). `app/modules/uploads/service.py`, `app/workers/tasks/uploads.py` (enqueue only; the task is T4.6), plan limits in `app/core/plans.py`.

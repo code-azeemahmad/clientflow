@@ -120,9 +120,12 @@ CSRF: SameSite=Lax + X-CSRF-Token header must equal cf_csrf cookie on every non-
           copy staging → final key pinned to the checked ETag (a re-PUT since the HEAD → refused),
           delete staging; status='scanning'; enqueue uploads.scan(id)
 4 worker  uploads.scan: stream object → clamd INSTREAM
-            OK    → magic-byte check + pypdf (encrypted? page count) → status='clean'
+            the object is streamed once: to clamd and into a spooled copy for the checks below
+            OK    → magic-byte check (bytes must be the declared type, else delete + 'rejected_type')
+                    + pypdf page count (None if encrypted/unreadable: P6 reports it) → status='clean'
                     item.status='received'; notification; enqueue classification.validate (queue ai) if firm.ai_enabled
-            FOUND → DeleteObject, status='infected', notify staff, portal shows "file rejected"
+            FOUND → status='infected', size off storage_bytes_used, then DeleteObject (retried);
+                    notify staff (T4.8), portal shows "file rejected"
 5 worker-ai classification.validate → see ai-validation.md → classifications row → portal warning if mismatch
 6 Portal polls GET /portal/request every 5 s while any upload is scanning/validating, then stops
 7 Staff  GET /uploads/{id}/download-url → status must be 'clean' → presigned GET 60 s (attachment) → audit event
@@ -138,8 +141,8 @@ CSRF: SameSite=Lax + X-CSRF-Token header must equal cf_csrf cookie on every non-
 | `reminders.scan_due` | default | beat every 5 min | `due_reminder_requests(now, 500)` → enqueue `send_one` each |
 | `reminders.send_one(request_id)` | default | scan | Locked re-check; skip complete/cancelled/quiet hours/max reached; key `reminder:{rid}:{n}`; compute `next_reminder_at` |
 | `recurrence.generate_due` | default | beat hourly | Create + send next period request; idempotent on `(series_id, period_start)` |
-| `uploads.scan(upload_id)` | default | upload complete | See §7 |
-| `uploads.expire_pending` | default | beat hourly | `pending_upload` > 1 h → `abandoned` + delete object |
+| `uploads.scan(firm_id, upload_id)` | default | upload complete | See §7. Only a `scanning` row is scanned (safe twice); 5 retries with backoff on scanner/storage errors, then the hourly job re-queues it |
+| `uploads.expire_pending` | default | beat hourly | `pending_upload` > 1 h (never completed, or a `/complete` that crashed after its claim) → `abandoned` + delete the final and staging objects; `scanning` 30 min–1 day after completion → scan queued again (`stuck_scanning_uploads`); every staging object (`*.incoming`) older than 15 min deleted by listing the bucket, whatever its row says (D-36, D-38) |
 | `classification.validate(upload_id)` | ai | clean upload | `acks_late`, 3 retries, rate limit 10/min (free tier), 60 s timeout |
 | `retention.purge` | default | beat daily 02:00 UTC | Delete expired documents; audit |
 | `demo.cleanup_expired` | default | beat every 30 min | Delete expired demo firms + storage prefix |

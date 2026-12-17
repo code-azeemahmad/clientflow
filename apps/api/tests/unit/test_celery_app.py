@@ -40,6 +40,10 @@ def test_beat_only_triggers_the_scans_and_results_are_not_stored() -> None:
             "task": "portal.purge_expired_sessions",
             "schedule": 3600,
         },
+        "uploads-expire-pending": {
+            "task": "uploads.expire_pending",
+            "schedule": 3600,
+        },
     }
     assert celery_app.conf.task_ignore_result is True
     assert celery_app.conf.result_backend is None

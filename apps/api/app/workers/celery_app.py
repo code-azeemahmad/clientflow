@@ -16,12 +16,13 @@ from app.core.logging import REDACTED, configure_logging
 from app.core.valkey import ValkeyNotConfiguredError
 
 QUEUES = ("default", "emails", "ai")
-TASK_MODULES = ("app.workers.tasks.emails", "app.workers.tasks.portal")
+TASK_MODULES = ("app.workers.tasks.emails", "app.workers.tasks.portal", "app.workers.tasks.uploads")
 # Fail fast when Valkey is unreachable: publishing happens inside API requests.
 BROKER_SOCKET_TIMEOUT_SECONDS = 5.0
 TASK_SOFT_TIME_LIMIT_SECONDS = 270
 TASK_TIME_LIMIT_SECONDS = 300
 PURGE_PORTAL_SESSIONS_EVERY_SECONDS = 3600
+EXPIRE_PENDING_UPLOADS_EVERY_SECONDS = 3600
 
 
 class RedactedRequest(Request):  # type: ignore[misc]  # celery has no type hints
@@ -80,6 +81,10 @@ def celery_settings() -> dict[str, Any]:
             "portal-purge-expired-sessions": {
                 "task": "portal.purge_expired_sessions",
                 "schedule": PURGE_PORTAL_SESSIONS_EVERY_SECONDS,
+            },
+            "uploads-expire-pending": {
+                "task": "uploads.expire_pending",
+                "schedule": EXPIRE_PENDING_UPLOADS_EVERY_SECONDS,
             },
         },
         # Celery would wrap our JSON log lines in its own text format.

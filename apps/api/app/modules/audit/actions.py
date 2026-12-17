@@ -34,6 +34,7 @@ class AuditAction(StrEnum):
     PORTAL_PREVIEW_OPENED = "portal.preview_opened"
     UPLOAD_COMPLETED = "upload.completed"
     UPLOAD_DELETED = "upload.deleted"
+    UPLOAD_SCANNED = "upload.scanned"  # metadata: result (clean, infected, rejected_type)
     DOCUMENT_DOWNLOADED = "document.downloaded"
     ITEM_ACCEPTED = "item.accepted"
     ITEM_REJECTED = "item.rejected"

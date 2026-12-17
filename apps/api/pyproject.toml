@@ -69,11 +69,12 @@ files = ["app", "alembic/helpers"]
 mypy_path = "alembic"
 plugins = ["pydantic.mypy"]
 
-# Celery, kombu, boto3 and botocore ship no type hints (celery-types / boto3-stubs would be new
-# dependencies); their values are typed at our adapter boundaries instead.
+# Celery, kombu, boto3, botocore and filetype ship no type hints (celery-types / boto3-stubs
+# would be new dependencies); their values are typed at our adapter boundaries instead.
 [[tool.mypy.overrides]]
 module = [
     "celery", "celery.*", "kombu", "kombu.*", "boto3", "boto3.*", "botocore", "botocore.*",
+    "filetype",
 ]
 ignore_missing_imports = true
 

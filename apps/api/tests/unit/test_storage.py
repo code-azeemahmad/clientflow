@@ -7,7 +7,7 @@ manual check in scripts/r2_content_length_check.py (docs/decisions.md).
 import hashlib
 from collections.abc import Iterator
 from contextlib import closing
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -195,6 +195,38 @@ def test_delete_prefix_can_remove_one_request_only(backend: Any) -> None:
 
     assert backend.storage.delete_prefix(f"firms/{firm}/req/{request}/") == 1
     assert backend.storage.head(kept) is not None
+
+
+def test_the_staging_sweep_removes_only_old_staging_objects(backend: Any) -> None:
+    final = _key()
+    stray = staging_key(_key())
+    for key in (final, stray):
+        backend.put(key, b"x")
+
+    assert backend.storage.delete_stale_staging(datetime.now(UTC) - timedelta(hours=1)) == 0
+    assert backend.storage.delete_stale_staging(datetime.now(UTC) + timedelta(minutes=1)) == 1
+    assert backend.storage.head(stray) is None
+    assert backend.storage.head(final) is not None  # final objects are never swept
+
+
+def test_the_staging_sweep_works_through_many_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(s3compat, "DELETE_BATCH", 2)
+    with mock_aws():
+        moto = _Moto()
+        for _ in range(5):
+            moto.put(staging_key(_key()), b"x")
+        moto.put(_key(), b"x")
+
+        assert moto.storage.delete_stale_staging(datetime.now(UTC) + timedelta(minutes=1)) == 5
+        assert moto.client.list_objects_v2(Bucket=BUCKET).get("KeyCount") == 1
+
+
+def test_a_failed_staging_sweep_is_a_storage_error() -> None:
+    storage, stubber = _stubbed()
+    stubber.add_client_error("list_objects_v2", "AccessDenied", http_status_code=403)
+
+    with stubber, pytest.raises(StorageError, match="staging sweep failed"):
+        storage.delete_stale_staging(datetime.now(UTC))
 
 
 UUID = str(uuid4())

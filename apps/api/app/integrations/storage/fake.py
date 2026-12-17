@@ -7,9 +7,9 @@ share it.
 """
 
 import hashlib
-from collections.abc import Iterator
+from collections.abc import Generator
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from urllib.parse import quote, urlencode
 
 from app.integrations.storage.base import (
@@ -25,6 +25,7 @@ from app.integrations.storage.base import (
     checked_size,
     checked_staging_key,
     download_filename,
+    is_staging_key,
 )
 
 FAKE_HOST = "https://storage.invalid"
@@ -47,6 +48,7 @@ class PresignedRequest:
 class _StoredObject:
     data: bytes
     content_type: str
+    modified: datetime = field(default_factory=lambda: datetime.now(UTC), compare=False)
 
     @property
     def etag(self) -> str:
@@ -58,9 +60,18 @@ class FakeStorage:
     objects: dict[str, _StoredObject] = field(default_factory=dict)
     presigned: list[PresignedRequest] = field(default_factory=list)
 
-    def put(self, key: str, data: bytes, content_type: str | None = None) -> None:
-        """Test helper: what the browser's PUT would store."""
-        self.objects[checked_key(key)] = _StoredObject(data, content_type or PROVIDER_DEFAULT_TYPE)
+    def put(
+        self,
+        key: str,
+        data: bytes,
+        content_type: str | None = None,
+        modified: datetime | None = None,
+    ) -> None:
+        """Test helper: what the browser's PUT would store (`modified`: when, for sweeps)."""
+        stored = _StoredObject(data, content_type or PROVIDER_DEFAULT_TYPE)
+        if modified is not None:
+            stored.modified = modified
+        self.objects[checked_key(key)] = stored
 
     def _url(self, request: PresignedRequest) -> str:
         self.presigned.append(request)
@@ -109,13 +120,23 @@ class FakeStorage:
     def delete(self, key: str) -> None:
         self.objects.pop(checked_key(key), None)
 
-    def stream(self, key: str, chunk_size: int = STREAM_CHUNK_BYTES) -> Iterator[bytes]:
+    def stream(self, key: str, chunk_size: int = STREAM_CHUNK_BYTES) -> Generator[bytes]:
         stored = self.objects.get(checked_final_key(key))
         if stored is None:
             raise ObjectNotFoundError("no such object")
         data = stored.data
         for start in range(0, len(data), chunk_size):
             yield data[start : start + chunk_size]
+
+    def delete_stale_staging(self, before: datetime) -> int:
+        doomed = [
+            key
+            for key, stored in self.objects.items()
+            if is_staging_key(key) and stored.modified < before
+        ]
+        for key in doomed:
+            del self.objects[key]
+        return len(doomed)
 
     def delete_prefix(self, prefix: str) -> int:
         checked_prefix(prefix)

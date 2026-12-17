@@ -59,6 +59,40 @@ jobs:
       - name: Tests (pytest; testcontainers use the runner's Docker)
         run: make test
 
+  # The real scanner against the EICAR test file (docs/testing.md). Not a required check:
+  # it depends on ClamAV's signature mirror. clamd runs with the repo's clamd.conf, so it is
+  # started after checkout rather than as a service container.
+  clamav:
+    name: clamav
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: apps/api/uv.lock
+          cache-python: true
+      - name: Start clamd (downloads its signatures first)
+        run: |
+          docker run --detach --name clamav --publish 127.0.0.1:3310:3310 \
+            --volume "$PWD/infra/clamav/clamd.conf:/etc/clamav/clamd.conf:ro" \
+            clamav/clamav-debian:1.5
+          for _ in $(seq 1 90); do
+            if docker exec clamav clamdcheck.sh > /dev/null 2>&1; then exit 0; fi
+            sleep 10
+          done
+          docker logs --tail 50 clamav
+          exit 1
+      - name: Real clamd tests (EICAR, clean PDF, stream limit)
+        working-directory: apps/api
+        env:
+          CLAMD_TEST_HOST: 127.0.0.1
+        run: uv run --locked pytest tests/integration/test_clamd_live.py -p no:cacheprovider
+
   web:
     name: web
     runs-on: ubuntu-24.04
