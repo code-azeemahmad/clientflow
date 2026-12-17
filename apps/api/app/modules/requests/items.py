@@ -39,6 +39,7 @@ from app.modules.requests.status import (
 )
 from app.modules.templates import service as templates_service
 from app.modules.templates.schemas import TemplateItemIn
+from app.modules.uploads.models import Upload
 from app.seed.catalog import MAX_ITEMS_PER_TEMPLATE
 
 if TYPE_CHECKING:  # sessions -> firms.service -> ...: a runtime import would be circular
@@ -119,7 +120,7 @@ def delete_item(
     with tenant_session(staff.firm_id) as db:
         request = _open_request(db, staff, request_id)
         item = _locked_item(db, request, item_id, deleting=True)
-        if has_accepted_uploads(item):
+        if has_accepted_uploads(db, item):
             raise ItemHasAcceptedUploadsError
         if _item_count(db, request) == 1:
             raise LastItemError
@@ -131,10 +132,17 @@ def delete_item(
         _finish(db, request)
 
 
-def has_accepted_uploads(item: RequestItem) -> bool:
-    """FR-REQ-05. Until uploads exist an accepted item stands for an accepted upload."""
-    # TODO(T4.7): query `uploads` (clean, accepted) for the item, under the item row lock.
-    return item.status == "accepted"
+def has_accepted_uploads(db: Session, item: RequestItem) -> bool:
+    """FR-REQ-05: an accepted item with a clean file (uploads have no review status of their
+    own; owner 2026-12-17). The caller holds the item FOR UPDATE, so no file moves in."""
+    if item.status != "accepted":
+        return False
+    found = db.execute(
+        select(Upload.id)
+        .where(Upload.firm_id == item.firm_id, Upload.item_id == item.id, Upload.status == "clean")
+        .limit(1)
+    ).first()
+    return found is not None
 
 
 def _open_request(db: Session, staff: StaffContext, request_id: UUID) -> DocumentRequest:

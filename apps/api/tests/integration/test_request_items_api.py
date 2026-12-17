@@ -1,5 +1,6 @@
 """Request items API (T3.6, docs/api.md "Requests and items"): real database (app role, RLS)."""
 
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -16,6 +17,7 @@ from app.core.security import hash_token
 from app.main import create_app
 from app.modules.audit.models import AuditEvent
 from app.modules.requests.models import DocumentRequest, RequestItem
+from app.modules.uploads.models import Upload
 from tests.factories import (
     make_client,
     make_firm,
@@ -23,6 +25,7 @@ from tests.factories import (
     make_request_item,
     make_staff,
     make_staff_session,
+    make_upload,
 )
 from tests.support import csrf_browser
 
@@ -322,6 +325,25 @@ def test_delete_closes_the_gap(staff: TestClient, firm_id: UUID, request_id: UUI
     assert _items(firm_id, request_id) == [(0, "A", "missing"), (1, "C", "missing")]
 
 
+@pytest.mark.parametrize("upload_status", [None, "infected", "deleted"])
+def test_an_accepted_item_without_a_clean_file_can_be_deleted(
+    staff: TestClient, firm_id: UUID, request_id: UUID, upload_status: str | None
+) -> None:
+    """FR-REQ-05 guards accepted documents: an accepted item has none without a clean file."""
+    accepted = make_request_item(firm_id, request_id, 0, status="accepted")
+    make_request_item(firm_id, request_id, 1)
+    if upload_status is not None:
+        extra = {"deleted_at": datetime.now(UTC)} if upload_status == "deleted" else {}
+        upload_id = make_upload(firm_id, request_id, accepted, status=upload_status, **extra)
+
+    response = staff.delete(f"{REQUESTS}/{request_id}/items/{accepted}")
+
+    assert response.status_code == 204
+    if upload_status is not None:  # the file stays, without an item (FK SET NULL)
+        with tenant_session(firm_id) as db:
+            assert db.get(Upload, upload_id).item_id is None  # type: ignore[union-attr]
+
+
 def test_deleting_the_last_missing_required_item_completes_the_request(
     staff: TestClient, firm_id: UUID, request_id: UUID
 ) -> None:
@@ -337,6 +359,7 @@ def test_an_accepted_item_and_the_last_item_cannot_be_deleted(
     staff: TestClient, firm_id: UUID, request_id: UUID
 ) -> None:
     accepted = make_request_item(firm_id, request_id, 0, status="accepted")
+    make_upload(firm_id, request_id, accepted, status="clean")  # the accepted document
     other = make_request_item(firm_id, request_id, 1)
 
     refused = staff.delete(f"{REQUESTS}/{request_id}/items/{accepted}")

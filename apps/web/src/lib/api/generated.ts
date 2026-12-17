@@ -8,6 +8,7 @@ export const addTagTypes = [
   "ops",
   "portal",
   "requests",
+  "uploads",
 ] as const;
 const injectedRtkApi = api
   .enhanceEndpoints({
@@ -431,6 +432,33 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["templates"],
       }),
+      deleteRequestUpload: build.mutation<
+        DeleteRequestUploadApiResponse,
+        DeleteRequestUploadApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/uploads/${queryArg.uploadId}`,
+          method: "DELETE",
+        }),
+        invalidatesTags: ["uploads"],
+      }),
+      moveUpload: build.mutation<MoveUploadApiResponse, MoveUploadApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/uploads/${queryArg.uploadId}`,
+          method: "PATCH",
+          body: queryArg.uploadMove,
+        }),
+        invalidatesTags: ["uploads"],
+      }),
+      getDownloadUrl: build.query<
+        GetDownloadUrlApiResponse,
+        GetDownloadUrlApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/uploads/${queryArg.uploadId}/download-url`,
+        }),
+        providesTags: ["uploads"],
+      }),
     }),
     overrideExisting: false,
   });
@@ -662,6 +690,21 @@ export type ReplaceTemplateApiResponse =
 export type ReplaceTemplateApiArg = {
   templateId: string;
   templateIn: TemplateIn;
+};
+export type DeleteRequestUploadApiResponse = unknown;
+export type DeleteRequestUploadApiArg = {
+  uploadId: string;
+};
+export type MoveUploadApiResponse =
+  /** status 200 Successful Response */ RequestDetail;
+export type MoveUploadApiArg = {
+  uploadId: string;
+  uploadMove: UploadMove;
+};
+export type GetDownloadUrlApiResponse =
+  /** status 200 Successful Response */ DownloadUrlOut;
+export type GetDownloadUrlApiArg = {
+  uploadId: string;
 };
 export type FieldError = {
   code: string;
@@ -1030,9 +1073,23 @@ export type RequestOut = {
   title: string;
   updated_at: string;
 };
+export type UploadOut = {
+  content_type: string;
+  created_at: string;
+  filename: string;
+  id: string;
+  item_id: string | null;
+  page_count: number | null;
+  scanned_at: string | null;
+  size_bytes: number;
+  status:
+    "pending_upload" | "scanning" | "clean" | "infected" | "rejected_type";
+  uploaded_by_kind: "client" | "staff" | "seed";
+};
 export type RequestDetail = {
   items: RequestItemOut[];
   request: RequestOut;
+  uploads: UploadOut[];
 };
 export type TemplateItemIn = {
   allow_multiple?: boolean;
@@ -1119,6 +1176,13 @@ export type TemplateIn = {
   items: TemplateItemIn[];
   name: string;
 };
+export type UploadMove = {
+  item_id: string;
+};
+export type DownloadUrlOut = {
+  expires_at: string;
+  url: string;
+};
 export const {
   useCsrfQuery,
   useLazyCsrfQuery,
@@ -1185,4 +1249,8 @@ export const {
   useGetTemplateQuery,
   useLazyGetTemplateQuery,
   useReplaceTemplateMutation,
+  useDeleteRequestUploadMutation,
+  useMoveUploadMutation,
+  useGetDownloadUrlQuery,
+  useLazyGetDownloadUrlQuery,
 } = injectedRtkApi;

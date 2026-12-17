@@ -21,6 +21,7 @@ from app.core.pagination import DEFAULT_PAGE_SIZE, MAX_CURSOR_LENGTH, MAX_PAGE_S
 from app.core.validation import clean_note, raw_cap
 from app.modules.requests.models import ItemStatus, RequestStatus
 from app.modules.templates.schemas import ItemTitle, TemplateItemIn
+from app.modules.uploads.models import UploaderKind
 from app.seed.catalog import MAX_ITEMS_PER_TEMPLATE
 
 IntervalDays = Annotated[int, Field(ge=1, le=30)]
@@ -234,13 +235,36 @@ class RequestOut(BaseModel):
     updated_at: datetime
 
 
+# What staff see of an upload: deleted and abandoned ones are left out.
+StaffUploadStatus = Literal["pending_upload", "scanning", "clean", "infected", "rejected_type"]
+
+
+class UploadOut(BaseModel):
+    """A file of the request as staff see it. `item_id` is null once its item was removed
+    (staff can move it to another item). Only `clean` files can be downloaded."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    item_id: UUID | None
+    filename: str
+    status: StaffUploadStatus
+    content_type: str
+    size_bytes: int
+    page_count: int | None
+    uploaded_by_kind: UploaderKind
+    created_at: datetime
+    scanned_at: datetime | None
+
+
 class RequestDetail(BaseModel):
-    """Uploads (P4) and emails (P5) join this when they exist."""
+    """Emails (P5) join this when they exist."""
 
     model_config = ConfigDict(extra="forbid")
 
     request: RequestOut
     items: list[RequestItemOut]
+    uploads: list[UploadOut]  # oldest first; without deleted or abandoned ones
 
 
 class RequestListItem(BaseModel):

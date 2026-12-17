@@ -55,9 +55,11 @@ from app.modules.requests.schemas import (
     RequestPage,
     RequestSummary,
     RequestUpdate,
+    UploadOut,
 )
 from app.modules.requests.status import CLOSED_STATUSES, DONE_ITEM_STATUSES, RequestClosedError
 from app.modules.templates import service as templates_service
+from app.modules.uploads.models import Upload
 
 if TYPE_CHECKING:  # sessions -> firms.service -> ...: a runtime import would be circular
     from app.modules.auth.sessions import StaffContext
@@ -530,4 +532,38 @@ def to_detail(db: Session, request: DocumentRequest) -> RequestDetail:
             "updated_at": request.updated_at,
         }
     )
-    return RequestDetail(request=out, items=[RequestItemOut.model_validate(item) for item in items])
+    return RequestDetail(
+        request=out,
+        items=[RequestItemOut.model_validate(item) for item in items],
+        uploads=_uploads(db, request),
+    )
+
+
+def _uploads(db: Session, request: DocumentRequest) -> list[UploadOut]:
+    rows = db.scalars(
+        select(Upload)
+        .where(
+            Upload.firm_id == request.firm_id,
+            Upload.request_id == request.id,
+            Upload.status.not_in(("deleted", "abandoned")),
+        )
+        .order_by(Upload.created_at, Upload.id)
+        .execution_options(populate_existing=True)  # a move or delete may have just changed it
+    ).all()
+    return [
+        UploadOut.model_validate(  # validated: the columns are plain text in the model
+            {
+                "id": upload.id,
+                "item_id": upload.item_id,
+                "filename": upload.original_filename,
+                "status": upload.status,
+                "content_type": upload.detected_content_type or upload.declared_content_type,
+                "size_bytes": upload.size_bytes,
+                "page_count": upload.page_count,
+                "uploaded_by_kind": upload.uploaded_by_kind,
+                "created_at": upload.created_at,
+                "scanned_at": upload.scanned_at,
+            }
+        )
+        for upload in rows
+    ]

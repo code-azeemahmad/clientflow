@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P4 — Portal & uploads (P3 closed 2026-12-16; P0 only has the manual T0.7 left)
-- **Current task:** T4.7 (Staff download/move/delete)
-- **Next task:** T4.8 (owner: run `scripts/r2_content_length_check.py` against `clientflow-dev`; T0.7 in parallel)
+- **Current task:** T4.8 (Notifications)
+- **Next task:** T4.9 (owner: run `scripts/r2_content_length_check.py` against `clientflow-dev`; T0.7 in parallel)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -49,6 +49,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-17 — T4.7 Staff download, move and delete
+- **Done:** `app/modules/uploads/staff.py`, `router.py`, `schemas.py`: `GET /uploads/{id}/download-url` (clean only, 60 s attachment URL with the verified type, `no-store`, audited `document.downloaded` with ids only, 120/min per firm), `PATCH /uploads/{id}` (move a clean file within its request: target received, emptied source back to `missing`, files without an item can be filed; returns the request detail), `DELETE /uploads/{id}` (any live file of an open request; frees counted storage, reopens an emptied item, objects deleted after commit). `GET /requests/{id}` now lists the request's uploads. Item delete now refuses only an accepted item with a clean file (`has_accepted_uploads` queries uploads under the item lock). Shared helpers in `uploads/service.py` made public.
+- **Decisions (owner 2026-12-17):** files of an accepted item are neither moved nor deleted (`409 item_closed`); only clean files move, within the same request, with the client's per-item limits; item delete checks "accepted + clean file"; uploads list added to the request detail now (a flat `uploads` list with `item_id`, so files whose item was removed show too). Mine: the download works on closed requests, moves and deletes need an open one; downloads have their own per-firm rate.
+- **Tests:** `test_staff_uploads_api.py` (download, move, delete, the detail list, moved-meanwhile races for staff move/delete and the client's delete, member removed after the session check), item-delete rule in `test_request_items_api.py`, authz matrix (3 routes), cross-tenant (3 path routes and the move body's `item_id`).
+- **Reviews:** code-reviewer (no Must fix; `expires_at` taken before signing, delete no longer builds the detail, docstrings, race tests added), security-reviewer (no Critical/High; M1 the portal delete could remove a file staff had just moved to an accepted item → `409 upload_moved`, plus the same check in staff delete, which compared a refreshed ORM object with itself and never fired; L2 `no-store` on the 204). **For the owner:** L1, download audit rows are capped at 120/min per firm but the limit fails open while Valkey is down; options are fail-closed for downloads, a lower demo rate, or one audit row per user and file per minute.
+- **Next:** T4.8.
 
 ### 2026-12-17 — T4.6 ClamAV scanner + scan task + expire_pending
 - **Done:** `app/integrations/scanner/` (clamd `zINSTREAM` over TCP in 8 KB chunks; only a complete `stream: OK` is clean, anything else raises `ScannerError`; fake detects EICAR across chunk boundaries); `app/modules/uploads/scanning.py` (stream the final key into a spooled copy while scanning, size and magic-byte check against the declared type, PDF page count from the declared `/Count`; claim `WHERE status='scanning'`; clean → item received on a chasing request; infected/wrong type → status first, storage counter freed, then the object deleted, and a retry finishes a failed delete); `app/modules/uploads/maintenance.py` + hourly beat `uploads.expire_pending` (abandon stale pending uploads and delete both keys, re-enqueue uploads stuck in `scanning` for 30 min–1 day, sweep `*.incoming` keys older than the reservation window); migration `stuck_scanning_uploads()` definer; clamd in compose (`scan` profile) and a non-required CI `clamav` job (EICAR live test).

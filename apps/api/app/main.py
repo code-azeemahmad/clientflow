@@ -20,6 +20,7 @@ from app.modules.firms.router import firm_router
 from app.modules.portal.router import portal_router
 from app.modules.requests.router import requests_router
 from app.modules.templates.router import templates_router
+from app.modules.uploads.router import uploads_router
 from app.seed import catalog
 
 API_PREFIX = "/api/v1"
@@ -64,6 +65,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(portal_router, prefix=API_PREFIX)
     app.include_router(requests_router, prefix=API_PREFIX)
     app.include_router(templates_router, prefix=API_PREFIX)
+    app.include_router(uploads_router, prefix=API_PREFIX)
     return app
 
 

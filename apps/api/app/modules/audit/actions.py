@@ -35,6 +35,7 @@ class AuditAction(StrEnum):
     UPLOAD_COMPLETED = "upload.completed"
     UPLOAD_DELETED = "upload.deleted"
     UPLOAD_SCANNED = "upload.scanned"  # metadata: result (clean, infected, rejected_type)
+    UPLOAD_MOVED = "upload.moved"  # by staff; metadata: request_id, from, to (item ids)
     DOCUMENT_DOWNLOADED = "document.downloaded"
     ITEM_ACCEPTED = "item.accepted"
     ITEM_REJECTED = "item.rejected"

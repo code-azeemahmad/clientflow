@@ -42,6 +42,8 @@ CLIENT_WRITE_RATE = "60/m"
 ITEM_WRITE_RATE = "120/m"
 # Send, rotate and preview each create a token row; cleanup is hourly, so cap the churn.
 LINK_WRITE_RATE = "30/m"
+# Staff downloads: each one is audited (a row per call), so cap them per firm.
+DOWNLOAD_RATE = "120/m"
 
 # Uploads (docs/api.md §6, FR-UPL-02, FR-DEMO-02). Storage counts every file that passed
 # `/complete` while it is stored (`scanning`, `clean`: an infected file is deleted and taken

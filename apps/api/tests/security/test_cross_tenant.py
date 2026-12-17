@@ -66,6 +66,8 @@ class Firm:
     template_id: UUID
     request_id: UUID
     item_id: UUID
+    other_item_id: UUID
+    upload_id: UUID
     invite_id: UUID
 
 
@@ -85,7 +87,8 @@ def _seed_firm() -> Firm:
         assigned_user_id=member_id,
     )  # past due: the dashboard test counts it overdue
     item_id = make_request_item(firm_id, request_id, 0)
-    make_request_item(firm_id, request_id, 1)  # deleting the last item has its own 409
+    other_item_id = make_request_item(firm_id, request_id, 1)  # the last item has its own 409
+    upload_id = make_upload(firm_id, request_id, item_id, status="clean")  # staff file actions
     make_portal_link(firm_id, request_id)  # a rotate or cancel would revoke it
     invite_id = uuid4()
     with system_session() as db:
@@ -102,7 +105,16 @@ def _seed_firm() -> Firm:
             )
         )
     return Firm(
-        firm_id, owner_id, member_id, client_id, template_id, request_id, item_id, invite_id
+        firm_id,
+        owner_id,
+        member_id,
+        client_id,
+        template_id,
+        request_id,
+        item_id,
+        other_item_id,
+        upload_id,
+        invite_id,
     )
 
 
@@ -155,6 +167,17 @@ ID_ROUTES: dict[tuple[str, str], tuple[Params, dict[str, Any] | None]] = {
         None,
     ),
     ("GET", "/api/v1/templates/{template_id}"): (lambda f: {"template_id": f.template_id}, None),
+    ("GET", "/api/v1/uploads/{upload_id}/download-url"): (
+        lambda f: {"upload_id": f.upload_id},
+        None,
+    ),
+    ("PATCH", "/api/v1/uploads/{upload_id}"): (
+        lambda f: {"upload_id": f.upload_id},
+        # Any well-formed item: the upload is not found first. Naming another firm's item is
+        # `a_staff_move_cannot_target_another_firms_item`.
+        {"item_id": str(uuid4())},
+    ),
+    ("DELETE", "/api/v1/uploads/{upload_id}"): (lambda f: {"upload_id": f.upload_id}, None),
     ("PUT", "/api/v1/templates/{template_id}"): (
         lambda f: {"template_id": f.template_id},
         {"name": "Changed by another practice", "items": [{"title": "Anything"}]},
@@ -321,6 +344,9 @@ BODY_AND_QUERY_IDS = {
         "/api/v1/portal/uploads",
         "item_id",
     ): "a_portal_upload_cannot_target_another_firms_item",
+    ("PATCH", "/api/v1/uploads/{upload_id}", "item_id"): (
+        "a_staff_move_cannot_target_another_firms_item"
+    ),
 }
 
 
@@ -472,7 +498,22 @@ def test_a_portal_upload_cannot_target_another_firms_item(
     assert _answer(foreign) == _answer(missing)
     assert _snapshot(victim) == before
     with tenant_session(attacker.id) as db:
-        assert db.scalars(select(Upload)).all() == []  # its own session only slid
+        assert db.scalars(select(Upload.id)).all() == [attacker.upload_id]  # nothing new
+
+
+def test_a_staff_move_cannot_target_another_firms_item(
+    intruder: TestClient, victim: Firm, attacker: Firm
+) -> None:
+    """Firm B moves its own file and names firm A's item."""
+    before = (_snapshot(victim), _snapshot(attacker))
+    path = f"{API}/uploads/{attacker.upload_id}"
+
+    foreign = intruder.patch(path, json={"item_id": str(victim.other_item_id)})
+    missing = intruder.patch(path, json={"item_id": str(uuid4())})
+
+    assert (foreign.status_code, foreign.json()["code"]) == (404, "not_found")
+    assert _answer(foreign) == _answer(missing)
+    assert (_snapshot(victim), _snapshot(attacker)) == before
 
 
 @pytest.mark.parametrize(

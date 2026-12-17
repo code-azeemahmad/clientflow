@@ -121,6 +121,7 @@ function detail(
         reviewed_at: null,
       },
     ],
+    uploads: [],
   };
 }
 

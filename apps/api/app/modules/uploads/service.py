@@ -91,6 +91,11 @@ class UploadCompletingError(ConflictError):
     default_detail = "This file is still being checked. Try again in a moment."
 
 
+class UploadMovedError(ConflictError):
+    code = "upload_moved"
+    default_detail = "The file was moved meanwhile. Reload and try again."
+
+
 class UploadNotReceivedError(ConflictError):
     code = "upload_not_received"
     default_detail = "The file has not arrived yet. Upload it again."
@@ -121,11 +126,11 @@ def presign(
     with tenant_session(firm_id) as db:
         # The firm row lock makes the demo cap and the storage check exact; the item lock
         # serialises presigns of one item (single-file rule, per-item cap).
-        plan, is_demo, used = _lock_firm(db, firm_id)
+        plan, is_demo, used = lock_firm(db, firm_id)
         _check_size(size, is_demo=is_demo)
         _lock_open_request(db, firm_id, request_id)
         item = _lock_item(db, firm_id, request_id, item_id, share=False)
-        _check_item_takes_upload(db, item)
+        check_item_takes_upload(db, item)
         if is_demo:
             _check_demo_uploads(db, firm_id)
         limit = STORAGE_LIMITS[plan]
@@ -156,7 +161,7 @@ def presign(
     return Presigned(upload_id, url, content_type, datetime.now(UTC) + PRESIGN_LIFETIME)
 
 
-def _lock_firm(db: Session, firm_id: UUID) -> tuple[str, bool, int]:
+def lock_firm(db: Session, firm_id: UUID) -> tuple[str, bool, int]:
     plan, is_demo, used = db.execute(
         select(Firm.plan_code, Firm.is_demo, Firm.storage_bytes_used)
         .where(Firm.id == firm_id)
@@ -198,7 +203,7 @@ def _check_demo_uploads(db: Session, firm_id: UUID) -> None:
         raise PlanLimitExceededError(DEMO_MAX_UPLOADS, "This demo has used all its uploads.")
 
 
-def _check_item_takes_upload(db: Session, item: RequestItem) -> None:
+def check_item_takes_upload(db: Session, item: RequestItem) -> None:
     if item.status in DONE_ITEM_STATUSES:
         raise ItemClosedError
     live = db.execute(
@@ -265,14 +270,14 @@ def complete(portal: PortalContext, upload_id: UUID) -> Literal["checking", "fil
     except Exception:
         # Not received, storage down, or a bug: undo the claim so the client can try again.
         # Only this claim writes the final key, so a copy that may have landed can go.
-        _delete_quietly(claimed.final_key)
+        delete_quietly(claimed.final_key)
         _unclaim(firm_id, upload_id)
         raise
     if not accepted:
         return "file_rejected"
     refusal = _mark_scanning(portal, upload_id, claimed)
     if refusal is not None:
-        _delete_quietly(claimed.final_key)  # the row is abandoned or gone: nothing points here
+        delete_quietly(claimed.final_key)  # the row is abandoned or gone: nothing points here
         raise refusal
     _enqueue_scan(firm_id, upload_id)
     return "checking"
@@ -299,7 +304,7 @@ def _check_and_copy(firm_id: UUID, upload_id: UUID, claimed: _Claimed) -> bool:
         return False
     except StorageError:  # transient: the staged file is intact
         raise UpstreamUnavailableError from None
-    _delete_quietly(staged)
+    delete_quietly(staged)
     return True
 
 
@@ -354,8 +359,8 @@ def _reject(firm_id: UUID, upload_id: UUID, final_key: str, *, reason: str) -> N
             )
             .values(status="rejected_type", scan_result=reason)
         )
-    _delete_quietly(staging_key(final_key))
-    _delete_quietly(final_key)
+    delete_quietly(staging_key(final_key))
+    delete_quietly(final_key)
     log.info("upload_rejected", upload_id=str(upload_id), reason=reason)
 
 
@@ -365,7 +370,7 @@ def _mark_scanning(portal: PortalContext, upload_id: UUID, claimed: _Claimed) ->
     the refusal returned (raising here would roll the abandon back)."""
     firm_id = portal.firm_id
     with tenant_session(firm_id) as db:
-        plan, _, used = _lock_firm(db, firm_id)
+        plan, _, used = lock_firm(db, firm_id)
         refusal = _refusal(db, portal, claimed, used, STORAGE_LIMITS[plan])
         changed = db.execute(
             update(Upload)
@@ -429,7 +434,7 @@ def delete(portal: PortalContext, upload_id: UUID) -> None:
         # An unlocked read for the item id, so the locks below follow the lock order
         # firms -> document_requests -> request_items -> uploads; `_own_upload` re-reads it.
         item_id = _find_item_id(db, portal, link_id, upload_id)
-        _lock_firm(db, firm_id)
+        lock_firm(db, firm_id)
         _lock_open_request(db, firm_id, portal.request_id)
         item = (
             _lock_item(db, firm_id, portal.request_id, item_id, share=False)
@@ -441,15 +446,17 @@ def delete(portal: PortalContext, upload_id: UUID) -> None:
         upload = _own_upload(db, portal, link_id, upload_id)
         if upload.status == "deleted":
             raise NotFoundError
+        if upload.item_id != item_id:  # staff moved it since the unlocked read: not our lock
+            raise UploadMovedError
         if upload.status == "pending_upload" and upload.completed_at is not None:
             raise UploadCompletingError  # `/complete` is copying it: its copy must not outlive it
-        _release_storage(db, upload)
+        release_storage(db, upload)
         upload.status = "deleted"
         upload.deleted_at = datetime.now(UTC)
         key = upload.object_key
         db.flush()
         if item is not None:
-            _reopen_if_emptied(db, item)
+            reopen_if_emptied(db, item)
         record(
             db,
             firm_id,
@@ -459,8 +466,8 @@ def delete(portal: PortalContext, upload_id: UUID) -> None:
         )
     # After commit: a failed delete leaves an orphan the expire job removes, never a row
     # pointing at nothing.
-    _delete_quietly(key)
-    _delete_quietly(staging_key(key))
+    delete_quietly(key)
+    delete_quietly(staging_key(key))
 
 
 def _find_item_id(
@@ -481,7 +488,7 @@ def _find_item_id(
     return item_id
 
 
-def _release_storage(db: Session, upload: Upload) -> None:
+def release_storage(db: Session, upload: Upload) -> None:
     """Take a counted upload's size off the firm's storage (the firm row is locked)."""
     if upload.status in COUNTED_UPLOADS:
         db.execute(
@@ -491,7 +498,7 @@ def _release_storage(db: Session, upload: Upload) -> None:
         )
 
 
-def _reopen_if_emptied(db: Session, item: RequestItem) -> None:
+def reopen_if_emptied(db: Session, item: RequestItem) -> None:
     """A received item whose last clean file went is missing again."""
     if item.status != "received":
         return
@@ -525,7 +532,7 @@ def _own_upload(db: Session, portal: PortalContext, link_id: UUID, upload_id: UU
     return upload
 
 
-def _delete_quietly(key: str) -> None:
+def delete_quietly(key: str) -> None:
     try:
         get_storage().delete(key)
     except StorageError as exc:
