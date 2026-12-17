@@ -216,6 +216,17 @@ const injectedRtkApi = api
         query: () => ({ url: `/api/v1/healthz` }),
         providesTags: ["ops"],
       }),
+      proposeNotApplicable: build.mutation<
+        ProposeNotApplicableApiResponse,
+        ProposeNotApplicableApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/portal/items/${queryArg.itemId}/not-applicable`,
+          method: "POST",
+          body: queryArg.notApplicableIn,
+        }),
+        invalidatesTags: ["portal"],
+      }),
       portalLogout: build.mutation<PortalLogoutApiResponse, PortalLogoutApiArg>(
         {
           query: () => ({ url: `/api/v1/portal/logout`, method: "POST" }),
@@ -237,6 +248,35 @@ const injectedRtkApi = api
           url: `/api/v1/portal/session`,
           method: "POST",
           body: queryArg.sessionStart,
+        }),
+        invalidatesTags: ["portal"],
+      }),
+      createUpload: build.mutation<CreateUploadApiResponse, CreateUploadApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/api/v1/portal/uploads`,
+            method: "POST",
+            body: queryArg.uploadCreate,
+          }),
+          invalidatesTags: ["portal"],
+        },
+      ),
+      deleteUpload: build.mutation<DeleteUploadApiResponse, DeleteUploadApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/api/v1/portal/uploads/${queryArg.uploadId}`,
+            method: "DELETE",
+          }),
+          invalidatesTags: ["portal"],
+        },
+      ),
+      completeUpload: build.mutation<
+        CompleteUploadApiResponse,
+        CompleteUploadApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/portal/uploads/${queryArg.uploadId}/complete`,
+          method: "POST",
         }),
         invalidatesTags: ["portal"],
       }),
@@ -504,6 +544,12 @@ export type RemoveMemberApiArg = {
 export type HealthzApiResponse =
   /** status 200 Successful Response */ HealthResponse;
 export type HealthzApiArg = void;
+export type ProposeNotApplicableApiResponse =
+  /** status 200 Successful Response */ PortalView;
+export type ProposeNotApplicableApiArg = {
+  itemId: string;
+  notApplicableIn: NotApplicableIn;
+};
 export type PortalLogoutApiResponse = unknown;
 export type PortalLogoutApiArg = void;
 export type GetPortalRequestApiResponse =
@@ -513,6 +559,20 @@ export type StartPortalSessionApiResponse =
   /** status 200 Successful Response */ SessionStarted;
 export type StartPortalSessionApiArg = {
   sessionStart: SessionStart;
+};
+export type CreateUploadApiResponse =
+  /** status 201 Successful Response */ UploadCreated;
+export type CreateUploadApiArg = {
+  uploadCreate: UploadCreate;
+};
+export type DeleteUploadApiResponse = unknown;
+export type DeleteUploadApiArg = {
+  uploadId: string;
+};
+export type CompleteUploadApiResponse =
+  /** status 202 Successful Response */ UploadCompleted;
+export type CompleteUploadApiArg = {
+  uploadId: string;
 };
 export type ListRequestsApiResponse =
   /** status 200 Successful Response */ RequestPage;
@@ -877,12 +937,33 @@ export type PortalView = {
   items: PortalItem[];
   request: PortalRequest;
 };
+export type NotApplicableIn = {
+  note: string;
+};
 export type SessionStarted = {
   firm_name: string;
   request_title: string;
 };
 export type SessionStart = {
   token: string;
+};
+export type UploadHeaders = {
+  "Content-Type": string;
+};
+export type UploadCreated = {
+  expires_at: string;
+  headers: UploadHeaders;
+  upload_id: string;
+  url: string;
+};
+export type UploadCreate = {
+  content_type: "application/pdf" | "image/jpeg" | "image/png";
+  filename: string;
+  item_id: string;
+  size_bytes: number;
+};
+export type UploadCompleted = {
+  state: "checking" | "file_rejected";
 };
 export type ClientRef = {
   display_name: string;
@@ -1076,10 +1157,14 @@ export const {
   useRemoveMemberMutation,
   useHealthzQuery,
   useLazyHealthzQuery,
+  useProposeNotApplicableMutation,
   usePortalLogoutMutation,
   useGetPortalRequestQuery,
   useLazyGetPortalRequestQuery,
   useStartPortalSessionMutation,
+  useCreateUploadMutation,
+  useDeleteUploadMutation,
+  useCompleteUploadMutation,
   useListRequestsQuery,
   useLazyListRequestsQuery,
   useCreateRequestMutation,

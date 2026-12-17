@@ -25,7 +25,7 @@ from sqlalchemy import Connection, func, select
 
 from app.core.config import get_settings
 from app.core.db import system_session, tenant_session
-from app.core.security import hash_token, new_field_encryption_key
+from app.core.security import hash_token, new_field_encryption_key, new_token
 from app.main import create_app
 from app.modules.audit.models import AuditEvent
 from app.modules.auth.models import AuthToken
@@ -34,16 +34,19 @@ from app.modules.firms.models import Membership
 from app.modules.portal.models import PortalLink, PortalSession
 from app.modules.requests.models import DocumentRequest, RequestItem
 from app.modules.templates.models import ChecklistTemplate, TemplateItem
+from app.modules.uploads.models import Upload
 from tests.factories import (
     make_client,
     make_firm,
     make_portal_link,
+    make_portal_session,
     make_request,
     make_request_item,
     make_staff,
     make_staff_session,
     make_template,
     make_template_item,
+    make_upload,
 )
 from tests.security.routes import api_routes
 from tests.security.test_authz_matrix import ACCESS, OWNER, STAFF
@@ -217,6 +220,7 @@ TENANT_MODELS = (
     Membership,
     PortalLink,
     PortalSession,
+    Upload,
 )
 
 
@@ -312,6 +316,11 @@ BODY_AND_QUERY_IDS = {
     ),
     ("GET", "/api/v1/requests", "client_id"): "filtering_by_another_firms_ids_finds_nothing",
     ("GET", "/api/v1/requests", "assigned_to"): "filtering_by_another_firms_ids_finds_nothing",
+    (
+        "POST",
+        "/api/v1/portal/uploads",
+        "item_id",
+    ): "a_portal_upload_cannot_target_another_firms_item",
 }
 
 
@@ -433,6 +442,76 @@ def test_filtering_by_another_firms_ids_finds_nothing(
 
     assert response.status_code == 200
     assert response.json()["items"] == []
+
+
+def _portal_client(app: FastAPI, firm: Firm) -> TestClient:
+    """A client of `firm`, signed in to the portal of one of its sent requests."""
+    request_id = make_request(
+        firm.id, firm.client_id, firm.owner_id, status="sent", sent_at=datetime.now(UTC)
+    )
+    raw, token_hash = new_token()
+    link_id = make_portal_link(firm.id, request_id)
+    make_portal_session(firm.id, request_id, link_id=link_id, token_hash=token_hash)
+    client = csrf_browser(app)
+    client.cookies.set("cf_portal", raw)
+    return client
+
+
+def test_a_portal_upload_cannot_target_another_firms_item(
+    app: FastAPI, victim: Firm, attacker: Firm
+) -> None:
+    """A client of firm B, signed in to its own sent request, names firm A's item."""
+    client = _portal_client(app, attacker)
+    body = {"filename": "a.pdf", "content_type": "application/pdf", "size_bytes": 100}
+    before = _snapshot(victim)
+
+    foreign = client.post(f"{API}/portal/uploads", json=body | {"item_id": str(victim.item_id)})
+    missing = client.post(f"{API}/portal/uploads", json=body | {"item_id": str(uuid4())})
+
+    assert (foreign.status_code, foreign.json()["code"]) == (404, "not_found")
+    assert _answer(foreign) == _answer(missing)
+    assert _snapshot(victim) == before
+    with tenant_session(attacker.id) as db:
+        assert db.scalars(select(Upload)).all() == []  # its own session only slid
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        ("POST", "/portal/uploads/{upload_id}/complete", None),
+        ("DELETE", "/portal/uploads/{upload_id}", None),
+        ("POST", "/portal/items/{item_id}/not-applicable", {"note": "Not ours"}),
+    ],
+    ids=lambda route: f"{route[0]} {route[1]}",
+)
+def test_portal_routes_answer_another_firms_ids_as_missing(
+    app: FastAPI, victim: Firm, attacker: Firm, route: tuple[str, str, dict[str, Any] | None]
+) -> None:
+    """Portal routes are out of `ID_ROUTES` (token, not staff, auth): the same check here."""
+    method, path, body = route
+    victim_request = make_request(
+        victim.id, victim.client_id, victim.owner_id, status="sent", sent_at=datetime.now(UTC)
+    )
+    victim_item = make_request_item(victim.id, victim_request, 0)
+    upload_id = make_upload(
+        victim.id,
+        victim_request,
+        victim_item,
+        link_id=make_portal_link(victim.id, victim_request),
+    )
+    client = _portal_client(app, attacker)
+    before = _snapshot(victim)
+
+    foreign = client.request(
+        method, API + path.format(upload_id=upload_id, item_id=victim_item), json=body
+    )
+    missing = client.request(
+        method, API + path.format(upload_id=uuid4(), item_id=uuid4()), json=body
+    )
+
+    assert (foreign.status_code, foreign.json()["code"]) == (404, "not_found")
+    assert _answer(foreign) == _answer(missing)
+    assert _snapshot(victim) == before
 
 
 @pytest.mark.parametrize(

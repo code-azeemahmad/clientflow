@@ -72,6 +72,10 @@ ACCESS = {
     ("POST", "/api/v1/portal/session"): PUBLIC,  # 10/min per IP; exchanges a link token
     ("GET", "/api/v1/portal/request"): CLIENT,
     ("POST", "/api/v1/portal/logout"): CLIENT,
+    ("POST", "/api/v1/portal/uploads"): CLIENT,  # 30/h per session; previews get 403
+    ("POST", "/api/v1/portal/uploads/{upload_id}/complete"): CLIENT,
+    ("DELETE", "/api/v1/portal/uploads/{upload_id}"): CLIENT,
+    ("POST", "/api/v1/portal/items/{item_id}/not-applicable"): CLIENT,
     ("GET", "/api/v1/templates"): STAFF,
     ("POST", "/api/v1/templates"): STAFF,
     ("GET", "/api/v1/templates/{template_id}"): STAFF,

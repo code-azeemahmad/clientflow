@@ -18,7 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.db import system_session, tenant_session
-from app.core.errors import NotFoundError
+from app.core.errors import ForbiddenError, NotFoundError
 from app.core.request_context import RequestMeta
 from app.core.security import hash_token, new_token
 from app.modules.audit.actions import AuditAction
@@ -56,6 +56,18 @@ class PortalContext:
     @property
     def is_preview(self) -> bool:
         return self.link_id is None
+
+
+class PreviewReadOnlyError(ForbiddenError):
+    code = "preview_read_only"
+    default_detail = "This is a preview: clients upload here, staff cannot."
+
+
+def require_client(portal: PortalContext) -> UUID:
+    """The session's link, for a write: previews are read-only (security.md §3)."""
+    if portal.link_id is None:
+        raise PreviewReadOnlyError
+    return portal.link_id
 
 
 @dataclass(frozen=True)

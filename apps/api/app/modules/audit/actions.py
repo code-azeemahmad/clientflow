@@ -38,6 +38,7 @@ class AuditAction(StrEnum):
     ITEM_ACCEPTED = "item.accepted"
     ITEM_REJECTED = "item.rejected"
     ITEM_NOT_APPLICABLE = "item.not_applicable"
+    ITEM_NA_PROPOSED = "item.na_proposed"  # by the client, through the portal
     ITEM_NOTE_CHANGED = "item.note_changed"
     ITEM_REMOVED = "item.removed"
     # clients (P3): where request emails and portal links go

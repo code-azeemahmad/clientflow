@@ -2,15 +2,28 @@
 
 from http import HTTPStatus
 from typing import Annotated, Any
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
 
 from app.core.cookies import PORTAL, clear_portal_cookie, cookie_name, set_portal_cookie
 from app.core.deps import current_portal, rate_limit, request_meta
 from app.core.errors import Problem
+from app.core.plans import UPLOAD_PRESIGN_RATE
+from app.core.ratelimit import enforce, identity, parse_rate
 from app.modules.portal import service, sessions
-from app.modules.portal.schemas import PortalView, SessionStart, SessionStarted
+from app.modules.portal.schemas import (
+    NotApplicableIn,
+    PortalView,
+    SessionStart,
+    SessionStarted,
+    UploadCompleted,
+    UploadCreate,
+    UploadCreated,
+    UploadHeaders,
+)
 from app.modules.portal.sessions import PortalContext
+from app.modules.uploads import service as uploads
 
 
 def _no_store(response: Response) -> None:
@@ -67,3 +80,75 @@ def portal_logout(portal: Portal, response: Response) -> None:
     """End the portal session (or preview)."""
     sessions.end(portal)
     clear_portal_cookie(response)
+
+
+_UPLOAD_ERRORS: dict[int | str, dict[str, Any]] = _UNAUTHENTICATED | {
+    HTTPStatus.FORBIDDEN.value: {"model": Problem, "description": "Preview, or CSRF failed"},
+    HTTPStatus.NOT_FOUND.value: {"model": Problem, "description": "No such item or upload"},
+    HTTPStatus.CONFLICT.value: {"model": Problem, "description": "Conflicts with current state"},
+}
+
+
+_PRESIGN_RATE = parse_rate(UPLOAD_PRESIGN_RATE)
+
+
+def _presign_limit(portal: Portal) -> PortalContext:
+    """30 presigns an hour per portal link (a new session does not reset it; previews have no
+    link and are refused by the service); fails closed (docs/api.md §5)."""
+    enforce("portal.uploads", _PRESIGN_RATE, identity(str(portal.link_id or portal.session_id)))
+    return portal
+
+
+Uploader = Annotated[PortalContext, Depends(_presign_limit)]
+
+
+@portal_router.post(
+    "/uploads",
+    status_code=HTTPStatus.CREATED,
+    responses=_UPLOAD_ERRORS
+    | {
+        HTTPStatus.PAYMENT_REQUIRED.value: {"model": Problem, "description": "Storage full"},
+        HTTPStatus.TOO_MANY_REQUESTS.value: {"model": Problem, "description": "Rate limited"},
+    },
+)
+def create_upload(body: UploadCreate, portal: Uploader) -> UploadCreated:
+    """Start an upload: a presigned PUT (5 min) for the browser to send the file to storage.
+    The URL is returned once and never stored. Previews get `403 preview_read_only`."""
+    presigned = uploads.presign(
+        portal, body.item_id, body.filename, body.content_type, body.size_bytes
+    )
+    return UploadCreated(
+        upload_id=presigned.upload_id,
+        url=presigned.url,
+        headers=UploadHeaders(content_type=presigned.content_type),
+        expires_at=presigned.expires_at,
+    )
+
+
+@portal_router.post(
+    "/uploads/{upload_id}/complete",
+    status_code=HTTPStatus.ACCEPTED,
+    responses=_UPLOAD_ERRORS
+    | {HTTPStatus.PAYMENT_REQUIRED.value: {"model": Problem, "description": "Storage full"}},
+)
+def complete_upload(upload_id: UUID, portal: Portal) -> UploadCompleted:
+    """The file is in storage: check it and queue the scan (`checking`), or refuse it
+    (`file_rejected`: not the size or type declared)."""
+    return UploadCompleted(state=uploads.complete(portal, upload_id))
+
+
+@portal_router.delete(
+    "/uploads/{upload_id}",
+    status_code=HTTPStatus.NO_CONTENT,
+    response_class=Response,
+    responses=_UPLOAD_ERRORS,
+)
+def delete_upload(upload_id: UUID, portal: Portal) -> None:
+    """Remove one of the client's own uploads while its item is not accepted."""
+    uploads.delete(portal, upload_id)
+
+
+@portal_router.post("/items/{item_id}/not-applicable", responses=_UPLOAD_ERRORS)
+def propose_not_applicable(item_id: UUID, body: NotApplicableIn, portal: Portal) -> PortalView:
+    """I don't have this: the item goes to staff as proposed not applicable, with the note."""
+    return service.propose_not_applicable(portal, item_id, body.note)

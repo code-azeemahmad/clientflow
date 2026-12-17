@@ -42,3 +42,19 @@ CLIENT_WRITE_RATE = "60/m"
 ITEM_WRITE_RATE = "120/m"
 # Send, rotate and preview each create a token row; cleanup is hourly, so cap the churn.
 LINK_WRITE_RATE = "30/m"
+
+# Uploads (docs/api.md §6, FR-UPL-02, FR-DEMO-02). Storage counts every file that passed
+# `/complete` while it is stored (`scanning`, `clean`: an infected file is deleted and taken
+# off); presigns also reserve the declared size of recent uncounted uploads.
+GIB = 1024**3
+STORAGE_LIMITS: dict[str, int] = {
+    "trial": 1 * GIB,
+    "solo": 10 * GIB,
+    "practice": 50 * GIB,
+    "firm": 150 * GIB,
+    "demo": 100 * 1024**2,
+}
+DEMO_MAX_UPLOAD_BYTES = 5 * 1024**2  # per file; others: uploads.models.MAX_UPLOAD_BYTES
+DEMO_MAX_UPLOADS = 20  # per demo firm, every upload started
+MAX_UPLOADS_PER_ITEM = 20  # abuse cap (not deleted ones), any plan
+UPLOAD_PRESIGN_RATE = "30/h"  # per portal session (docs/api.md §5), fails closed

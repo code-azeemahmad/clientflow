@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P4 — Portal & uploads (P3 closed 2026-12-16; P0 only has the manual T0.7 left)
-- **Current task:** T4.5 (upload API)
-- **Next task:** T4.6 (owner: run `scripts/r2_content_length_check.py` against `clientflow-dev`; T0.7 in parallel)
+- **Current task:** T4.6 (ClamAV scanner + scan task + expire_pending)
+- **Next task:** T4.7 (owner: run `scripts/r2_content_length_check.py` against `clientflow-dev`; T0.7 in parallel)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -49,6 +49,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-16 — T4.5 Presign, complete and delete uploads
+- **Done:** `POST /portal/uploads` (presign a 5-min PUT to the staging key; firm row lock for exact demo cap and quota, which reserves the declared size of recent uncounted uploads; item lock for the one-file rule and 20 live files per item; 30/h per link, fail-closed), `POST /portal/uploads/{id}/complete` (claim via `completed_at`, HEAD size/type/ETag, copy pinned to the ETag, delete staging, count under the firm lock with quota, request and item re-checked, enqueue `uploads.scan` by id), `DELETE /portal/uploads/{id}` (own link only, not while accepted or being completed; frees counted storage, reopens an emptied item), `POST /portal/items/{id}/not-applicable` (missing/rejected → `na_proposed`, no task owned it). Previews are read-only (`require_client`, now in `portal/sessions.py`). `app/modules/uploads/service.py`, `app/workers/tasks/uploads.py` (enqueue only; the task is T4.6), plan limits in `app/core/plans.py`.
+- **Decisions (mine, recorded under D-36):** no DB lock across storage calls (claim, then count); only `ObjectChangedError`/`ObjectNotFoundError` from copy reject the file, any other failure undoes the claim (503/500) — overrides the T4.2 note; `/complete` answers `checking` or `file_rejected`. **For the owner:** the client's N/A note replaces a staff rejection note on that item (the audit keeps only statuses); keeping both needs a separate column.
+- **Tests:** `test_portal_uploads_api.py` (presign, complete, delete, N/A, races with delete/close during copy, transient storage, unexpected error, reservation, per-link rate limit), `test_portal_upload_race.py` (two real concurrent presigns), `tests/unit/test_upload_tasks.py`; authz matrix (4 `C` routes), cross-tenant (body `item_id` and the three path-id portal routes; snapshot includes uploads). `make check` green.
+- **Reviews:** code-reviewer (4 Must fix: concurrent presign locks, orphan copy after a racing delete, transient copy failure, cross-tenant coverage — all fixed; Should fix: item/request re-check, import cycle, function length, `_declared` folded into the claim, coding-standards line, enqueue errors, `_reject` order — done). security-reviewer: no Critical/High; M1 (per-session limit and uncounted staging storage → per-link limit + reservation), M2, M3, L1–L3 fixed, L4 left to the owner; T4.6 carry-overs noted on its row.
+- **Next:** T4.6.
 
 ### 2026-12-16 — T4.4 Portal session + portal request API
 - **Done:** `POST /portal/session` (POST-only exchange, 10/min/IP fail-closed, same `404` for every unusable link, link re-checked under the request → link lock, counts the use, audit `portal.session_started`, replaces a portal cookie already in the browser), `current_portal` (same `401` for every failure, 2 h sliding capped at 12 h, previews never slide, 300/min per session), `GET /portal/request` (items in order, client/seed uploads with client states, notes only for `rejected`/`na_proposed`), `POST /portal/logout`. Staff logout and password reset delete the user's previews; a new preview ends the browser's earlier portal session. Migration 0007: `ix_portal_sessions_expires_at` + definer `expired_portal_sessions()`; hourly beat `portal.purge_expired_sessions` (D-37). Web: `/p/:path*` gets `Referrer-Policy: no-referrer` + `no-store`. Portal cookie helpers in `app.core.cookies`.
