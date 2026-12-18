@@ -4,6 +4,9 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Fixed
+- A removed file (deleted, infected or rejected) whose removal from storage failed is now removed by the hourly cleanup.
+
 ### Added
 - Client portal pages: the client opens their link, presses a button and sees what is still needed first, with the due date and progress. They choose, drop or photograph a file, watch it being sent and checked, remove it, or say "I don't have this". Works on a 360 px phone screen; when everything is in, the page says so.
 - Staff review pages: each checklist item lists its files with their scan state; staff preview photos in the page and PDFs in a separate tab, download, move and delete files, send a request, get a new client link and open the portal as the client sees it.

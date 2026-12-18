@@ -38,6 +38,9 @@ UploadStatus = Literal[
 UploaderKind = Literal["client", "staff", "seed"]
 UPLOAD_STATUSES = get_args(UploadStatus)
 UPLOADER_KINDS = get_args(UploaderKind)
+# Their objects must not stay in storage (`object_deleted_at`, migration 0009).
+REMOVED_UPLOADS = ("infected", "rejected_type", "abandoned", "deleted")
+_REMOVED_SQL = "status IN ('infected', 'rejected_type', 'abandoned', 'deleted')"
 ALLOWED_CONTENT_TYPES = ("application/pdf", "image/jpeg", "image/png")
 # Plan limit, also a CHECK (migration 0006): raising it needs a migration. Demo firms are capped
 # lower in code.
@@ -78,6 +81,10 @@ class Upload(Base):
         CheckConstraint("page_count >= 0", name="page_count_non_negative"),
         # One-way on purpose: the link FK's SET NULL must never violate it.
         CheckConstraint("uploaded_by_kind = 'client' OR link_id IS NULL", name="link_client_only"),
+        CheckConstraint(
+            f"object_deleted_at IS NULL OR {_REMOVED_SQL}",
+            name="object_deleted_only_when_removed",
+        ),
         ForeignKeyConstraint(
             ["firm_id", "request_id"],
             ["document_requests.firm_id", "document_requests.id"],
@@ -116,6 +123,12 @@ class Upload(Base):
             postgresql_where=text("status IN ('pending_upload', 'scanning')"),
         ),
         Index(
+            "ix_uploads_object_cleanup",
+            "created_at",
+            "id",
+            postgresql_where=text(f"object_deleted_at IS NULL AND {_REMOVED_SQL}"),
+        ),
+        Index(
             "ix_uploads_uploaded_by_user",
             "uploaded_by_user",
             postgresql_where=text("uploaded_by_user IS NOT NULL"),
@@ -141,3 +154,4 @@ class Upload(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     completed_at: Mapped[datetime | None]
     deleted_at: Mapped[datetime | None]
+    object_deleted_at: Mapped[datetime | None]  # its objects are confirmed gone from storage

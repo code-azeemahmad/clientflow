@@ -647,6 +647,44 @@ def test_resolve_portal_session_returns_nothing_for_an_unknown_hash() -> None:
     assert _resolve_session(new_token_hash()) == []
 
 
+# --- undeleted_upload_objects(p_before, p_limit) ------------------------------------------------
+
+
+def _undeleted(before: datetime, limit: int = 100_000) -> list[tuple[UUID, UUID]]:
+    with system_session() as db:
+        rows = db.execute(
+            text("SELECT * FROM undeleted_upload_objects(:b, :n)"), {"b": before, "n": limit}
+        ).all()
+    return [(row.firm_id, row.upload_id) for row in rows]
+
+
+def test_undeleted_upload_objects_returns_old_removed_uploads_across_firms() -> None:
+    firm_a, firm_b = make_firm(), make_firm()
+    old = CUTOFF - timedelta(minutes=1)
+    infected = make_upload(firm_a, _request(firm_a), created_at=old, status="infected")
+    deleted = make_upload(
+        firm_b, _request(firm_b), created_at=old, status="deleted", deleted_at=old
+    )
+    make_upload(firm_a, _request(firm_a), created_at=old, status="clean")
+    make_upload(firm_a, _request(firm_a), created_at=CUTOFF, status="infected")
+    make_upload(firm_a, _request(firm_a), created_at=old, status="abandoned", completed_at=CUTOFF)
+    make_upload(firm_a, _request(firm_a), created_at=old, status="abandoned", object_deleted_at=old)
+    _set_firm(firm_b, "deleted_at = now()")  # a deleted firm's objects still go
+
+    found = {row for row in _undeleted(CUTOFF) if row[0] in (firm_a, firm_b)}
+
+    assert found == {(firm_a, infected), (firm_b, deleted)}
+    assert _undeleted(CUTOFF, limit=0) == []
+
+
+@pytest.mark.parametrize("status", ["pending_upload", "scanning", "clean"])
+def test_a_live_upload_cannot_be_stamped_as_removed(status: str) -> None:
+    firm = make_firm()
+
+    with pytest.raises(IntegrityError, match="object_deleted_only_when_removed"):
+        make_upload(firm, _request(firm), status=status, object_deleted_at=CUTOFF)
+
+
 # --- stale_pending_uploads(p_before, p_limit) ---------------------------------------------------
 
 CUTOFF = datetime(2026, 3, 1, 12, tzinfo=UTC)

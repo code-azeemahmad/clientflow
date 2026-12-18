@@ -52,4 +52,5 @@ def expire_pending() -> None:
         abandoned=done.abandoned,
         requeued=done.requeued,
         staging_deleted=done.staging_deleted,
+        objects_removed=done.objects_removed,
     )

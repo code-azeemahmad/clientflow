@@ -78,6 +78,7 @@ DEFINER_FUNCTIONS = {
     "stale_pending_uploads",
     "expired_portal_sessions",
     "stuck_scanning_uploads",
+    "undeleted_upload_objects",
 }
 
 

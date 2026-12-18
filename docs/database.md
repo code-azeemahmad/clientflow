@@ -219,6 +219,9 @@ uploads(                                                -- migration 0006
     ('pending_upload','scanning','clean','infected','rejected_type','abandoned','deleted')),
   scan_result text CHECK (length(scan_result) <= 500), scanned_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(), completed_at timestamptz, deleted_at timestamptz,
+  object_deleted_at timestamptz,                        -- migration 0009: objects confirmed gone from storage
+  CHECK (object_deleted_at IS NULL OR status IN ('infected','rejected_type','abandoned','deleted')),
+  -- partial INDEX (created_at, id) WHERE unstamped and removed: the hourly retry, cross-firm
   CHECK ((uploaded_by_kind = 'staff') = (uploaded_by_user IS NOT NULL)),
   CHECK (status <> 'deleted' OR deleted_at IS NOT NULL),
   CHECK (uploaded_by_kind = 'client' OR link_id IS NULL),  -- one-way: the link's SET NULL never violates it
@@ -365,6 +368,7 @@ Pre-tenant functions (`SECURITY DEFINER`, owner **`clientflow_definer`** (D-27),
 | `resolve_subscription(p_provider_sub text)` | `firm_id` | Paddle webhook |
 | `expired_portal_sessions(p_before timestamptz, p_limit int)` | `firm_id, portal_session_id` — at most `p_limit` sessions (client sessions and previews) that expired before `p_before`, soonest first; no firm filter, so deleted firms are cleaned too (migration 0007) | `portal.purge_expired_sessions` (hourly; deletes per firm in `tenant_session`) |
 | `stuck_scanning_uploads(p_after timestamptz, p_before timestamptz, p_limit int)` | `firm_id, upload_id` — at most `p_limit` `scanning` uploads completed between `p_after` and `p_before` (their scan was never queued, or lost), oldest first; `created_at < p_before` lets the partial `(status, created_at)` index serve it; no firm filter (migration 0008). Rows past the one-day window stay in the index range and are filtered every run, and a run re-queues at most 500 (oldest first), so a backlog of over 500 failing scans delays newer ones until it ages out: acceptable at this scale | `uploads.expire_pending` (hourly; re-queues the scan, 30 min to 1 day after completion) |
+| `undeleted_upload_objects(p_before timestamptz, p_limit int)` | `firm_id, upload_id` — at most `p_limit` removed uploads (infected, rejected, abandoned, deleted) without `object_deleted_at`, created and last claimed before `p_before`, oldest first; no firm filter, so deleted firms are cleaned too (migration 0009) | `uploads.expire_pending` (hourly; deletes the objects and stamps the row) |
 | `stale_pending_uploads(p_before timestamptz, p_limit int)` | `firm_id, upload_id` — at most `p_limit` `pending_upload` rows created before `p_before`, oldest first; no firm filter, so deleted firms are cleaned too (migration 0006) | `uploads.expire_pending` |
 
 > **Verified (PG 18 docs, 2026-12-14):** table owners bypass RLS unless `FORCE ROW LEVEL SECURITY` is set; superusers and `BYPASSRLS` roles always bypass. Hence FORCE on every tenant table and the definer role above. `tests/security/test_rls_helpers.py` proves isolation, WITH CHECK, forced owner and definer ownership against a real cluster; `tests/security/test_rls_enforced.py` (T1.5) checks every table.

@@ -5,9 +5,9 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P4 — Portal & uploads (P3 closed 2026-12-16; P0 only has the manual T0.7 left)
-- **Current task:** none (T4.10 done 2026-12-18; draft PR #27 to `main`, CI green)
-- **Next task:** T4.11, T4.12 (both wait on owner decisions; owner: T4.13 R2 check; T0.7 in parallel)
-- **Blockers:** P4 stays open until T4.11–T4.14 are done or moved to a later phase (owner)
+- **Current task:** none (T4.11 done 2026-12-18, not yet committed; draft PR #27 to `main`)
+- **Next task:** T4.12 (approved: refuse "Accept" while a file is being scanned; owner: T4.13 R2 check; T0.7 in parallel)
+- **Blockers:** P4 stays open until T4.12–T4.14 are done or moved to a later phase (owner)
 - **Live URL:** not deployed yet
 
 ## Phase status
@@ -50,6 +50,14 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-18 — T4.11 Finish failed storage deletes
+
+- **Done:** migration 0009 (`uploads.object_deleted_at`, partial index, definer `undeleted_upload_objects()`); the hourly cleanup deletes and stamps removed uploads; `upload_object_delete_failed` now logs the upload id. Local database migrated.
+- **Decisions:** D-40 (owner approved the column).
+- **Reviews:** security-reviewer: no Critical/High/Medium. database-specialist: no Must fix. Applied: stamp every 50 rows with a 100 s budget, the function added to the schema test. Accepted: five permanently failing rows would hold back newer ones (D-40). Open Low: `s3compat.delete` treats a 404 as deleted, so a wrong endpoint could stamp objects that remain.
+- **Tests:** 2,203 backend passed, 3 skipped (real clamd); lint and types clean; OpenAPI unchanged. Web code unchanged.
+- **Next:** T4.12.
 
 ### 2026-12-18 — T4.10 clamd starts with our config
 

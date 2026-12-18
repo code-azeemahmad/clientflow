@@ -40,6 +40,7 @@ from app.core.plans import (
 )
 from app.integrations.storage import get_storage
 from app.integrations.storage.base import (
+    STAGING_SUFFIX,
     ObjectChangedError,
     ObjectNotFoundError,
     StorageError,
@@ -348,7 +349,7 @@ def _unclaim(firm_id: UUID, upload_id: UUID) -> None:
 
 def _reject(firm_id: UUID, upload_id: UUID, final_key: str, *, reason: str) -> None:
     """Not what was declared, or changed while being checked: the row first, then both
-    objects (a failed delete leaves an orphan the expire job removes)."""
+    objects (`uploads.expire_pending` retries a failed delete)."""
     with tenant_session(firm_id) as db:
         db.execute(
             update(Upload)
@@ -464,8 +465,8 @@ def delete(portal: PortalContext, upload_id: UUID) -> None:
             AuditAction.UPLOAD_DELETED,
             Entity("upload", upload_id),
         )
-    # After commit: a failed delete leaves an orphan the expire job removes, never a row
-    # pointing at nothing.
+    # After commit, so no row ever points at nothing; `uploads.expire_pending` retries a
+    # failed delete.
     delete_quietly(key)
     delete_quietly(staging_key(key))
 
@@ -532,8 +533,13 @@ def _own_upload(db: Session, portal: PortalContext, link_id: UUID, upload_id: UU
     return upload
 
 
-def delete_quietly(key: str) -> None:
+def delete_quietly(key: str) -> bool:
+    """Delete one object; False when storage failed (`uploads.expire_pending` retries)."""
     try:
         get_storage().delete(key)
     except StorageError as exc:
-        log.warning("upload_object_delete_failed", error=type(exc).__name__)
+        # The key ends in the upload's id (`.incoming` for staging): log the id, never the key.
+        upload_id = key.rsplit("/", 1)[-1].removesuffix(STAGING_SUFFIX)
+        log.warning("upload_object_delete_failed", upload_id=upload_id, error=type(exc).__name__)
+        return False
+    return True

@@ -10,6 +10,7 @@ from uuid import UUID
 import pytest
 from pypdf import PdfWriter
 from sqlalchemy import Connection, delete, select, update
+from structlog.testing import capture_logs
 
 from app.core.db import tenant_session
 from app.integrations.scanner import get_scanner
@@ -394,3 +395,126 @@ def test_a_failed_staging_sweep_does_not_stop_the_rest(
 
     assert (done.abandoned, done.staging_deleted) == (1, 0)
     assert _get(env.firm_id, Upload, old).status == "abandoned"
+
+
+# --- removing the objects of uploads that are gone ----------------------------------------------
+
+
+def _gone(env: Scan, status: str, *, age: timedelta = timedelta(hours=2), **values: Any) -> UUID:
+    """A removed upload whose objects are still in the store."""
+    now = datetime.now(UTC)
+    if status == "deleted":
+        values.setdefault("deleted_at", now - age)
+    upload_id = make_upload(
+        env.firm_id,
+        env.request_id,
+        env.item_id,
+        status=status,
+        created_at=now - age,
+        **values,
+    )
+    env.storage.put(env.key(upload_id), b"x", modified=now)
+    env.storage.put(staging_key(env.key(upload_id)), b"x", modified=now)
+    return upload_id
+
+
+@pytest.mark.parametrize("status", ["deleted", "infected", "rejected_type", "abandoned"])
+def test_a_removed_uploads_objects_are_deleted_and_stamped(env: Scan, status: str) -> None:
+    upload_id = _gone(env, status)
+    now = datetime.now(UTC)
+
+    done = maintenance.expire_pending(now)
+
+    assert done.objects_removed == 1
+    assert env.storage.objects == {}
+    assert _get(env.firm_id, Upload, upload_id).object_deleted_at == now
+    assert maintenance.expire_pending(now).objects_removed == 0  # once is enough
+
+
+def test_a_live_or_just_touched_upload_keeps_its_objects(env: Scan) -> None:
+    now = datetime.now(UTC)
+    kept = [
+        _gone(env, "clean"),
+        _gone(env, "deleted", age=timedelta(minutes=5)),  # too new
+        _gone(env, "abandoned", completed_at=now - timedelta(minutes=5)),  # a copy may be running
+    ]
+
+    done = maintenance.expire_pending(now)
+
+    assert done.objects_removed == 0
+    for upload_id in kept:
+        assert env.key(upload_id) in env.storage.objects
+        assert _get(env.firm_id, Upload, upload_id).object_deleted_at is None
+
+
+def test_a_delete_that_fails_is_retried_on_the_next_run(
+    env: Scan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    upload_id = _gone(env, "infected")
+
+    def down(_key: str) -> None:
+        raise StorageError("delete failed")
+
+    with monkeypatch.context() as patch, capture_logs() as logs:
+        patch.setattr(env.storage, "delete", down)
+        assert maintenance.expire_pending(datetime.now(UTC)).objects_removed == 0
+
+    assert _get(env.firm_id, Upload, upload_id).object_deleted_at is None
+    failed = [entry for entry in logs if entry["event"] == "upload_object_delete_failed"]
+    assert {entry["upload_id"] for entry in failed} == {str(upload_id)}
+    assert env.key(upload_id) not in str(logs)  # ids only, never keys
+
+    assert maintenance.expire_pending(datetime.now(UTC)).objects_removed == 1
+    assert env.storage.objects == {}
+
+
+def test_a_store_that_is_down_is_given_up_on_until_the_next_run(
+    env: Scan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for _ in range(maintenance.MAX_FAILURES_IN_A_ROW + 3):
+        _gone(env, "deleted")
+    calls: list[str] = []
+
+    def down(key: str) -> None:
+        calls.append(key)
+        raise StorageError("delete failed")
+
+    monkeypatch.setattr(env.storage, "delete", down)
+
+    assert maintenance.expire_pending(datetime.now(UTC)).objects_removed == 0
+    assert len(calls) == 2 * maintenance.MAX_FAILURES_IN_A_ROW  # both keys of each row tried
+
+
+def test_a_run_cut_short_keeps_what_it_already_stamped(
+    env: Scan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The task's time limit can kill a run at any delete."""
+    monkeypatch.setattr(maintenance, "STAMP_CHUNK", 2)
+    for _ in range(3):
+        _gone(env, "deleted")
+    delete = env.storage.delete
+    calls: list[str] = []
+
+    def killed_on_the_third_row(key: str) -> None:
+        calls.append(key)
+        if len(calls) > 4:
+            raise RuntimeError("time limit")
+        delete(key)
+
+    monkeypatch.setattr(env.storage, "delete", killed_on_the_third_row)
+
+    with pytest.raises(RuntimeError):
+        maintenance.expire_pending(datetime.now(UTC))
+
+    monkeypatch.setattr(env.storage, "delete", delete)
+    assert maintenance.expire_pending(datetime.now(UTC)).objects_removed == 1
+
+
+def test_no_delete_starts_once_the_time_budget_is_spent(
+    env: Scan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(maintenance, "REMOVAL_TIME_BUDGET", timedelta(0))
+    upload_id = _gone(env, "deleted")
+
+    assert maintenance.expire_pending(datetime.now(UTC)).objects_removed == 0
+    assert env.key(upload_id) in env.storage.objects

@@ -175,8 +175,8 @@ def delete(staff: StaffContext, upload_id: UUID, request_meta: RequestMeta) -> N
             reopen_if_emptied(db, item)
         _audit(db, staff, AuditAction.UPLOAD_DELETED, upload, request_meta)
         _recompute(db, request, staff)
-    # After commit: a failed delete leaves an orphan the expire job removes, never a row
-    # pointing at nothing. A scan still running finds the row no longer `scanning`. A
+    # After commit, so no row ever points at nothing; `uploads.expire_pending` retries a
+    # failed delete. A scan still running finds the row no longer `scanning`. A
     # `pending_upload`'s presigned PUT stays valid until it expires: a late PUT lands a staging
     # object the hourly sweep removes.
     delete_quietly(key)
