@@ -5,9 +5,9 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P4 — Portal & uploads (P3 closed 2026-12-16; P0 only has the manual T0.7 left)
-- **Current task:** T4.10 (fixed and verified locally; waits for the CI `clamav` job, which needs a push)
+- **Current task:** none (T4.10 done 2026-12-18; draft PR #27 to `main`, CI green)
 - **Next task:** T4.11, T4.12 (both wait on owner decisions; owner: T4.13 R2 check; T0.7 in parallel)
-- **Blockers:** P4 cannot close until the CI `clamav` job has passed (T4.10)
+- **Blockers:** P4 stays open until T4.11–T4.14 are done or moved to a later phase (owner)
 - **Live URL:** not deployed yet
 
 ## Phase status
@@ -18,7 +18,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | P1 Foundation | done | 2026-12-14 (`/phase-review P1`; tag `v0.1.0`) |
 | P2 Auth & firm | done | 2026-12-15 (`/phase-review P2`; tag `v0.2.0`) |
 | P3 Core domain | done | 2026-12-16 (`/phase-review P3`; tag `v0.3.0`) |
-| P4 Portal & uploads | doing | reviewed 2026-12-18; met locally after the T4.10 fix, CI job not yet run |
+| P4 Portal & uploads | doing | reviewed 2026-12-18; exit criterion met after T4.10; T4.11–T4.14 open |
 | P5 Email & jobs | todo | |
 | P6 AI validation | todo | |
 | P7 Reports, billing, demo | todo | |
@@ -54,7 +54,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ### 2026-12-18 — T4.10 clamd starts with our config
 
 - **Done:** removed `LogFile /dev/stdout` from `infra/clamav/clamd.conf`. With the committed file mounted as CI does: `test_clamd_live.py` 3/3. The portal and EICAR journeys ran earlier the same day with the same settings.
-- **Left:** the CI `clamav` job (needs a push).
+- **CI (PR #27):** all four jobs green; `clamav` 3/3, api 2,190 passed and 3 skipped, web 213.
 
 ### 2026-12-18 — `/phase-review P4`: not closed
 
