@@ -6,8 +6,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 - **Phase:** P4 — Portal & uploads (P3 closed 2026-12-16; P0 only has the manual T0.7 left)
 - **Current task:** none (T4.12 done 2026-12-18; draft PR #27 to `main`)
-- **Next task:** owner: T4.13 R2 check, and where T4.14 goes; T0.7 in parallel
-- **Blockers:** P4 stays open until T4.13–T4.14 are done or moved to a later phase (owner)
+- **Next task:** owner: T4.13 R2 check, then close P4; T0.7 in parallel (the Low findings are now T5.7 and on T8.1)
+- **Blockers:** P4 stays open until T4.13 (owner) is done
 - **Live URL:** not deployed yet
 
 ## Phase status
@@ -18,7 +18,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | P1 Foundation | done | 2026-12-14 (`/phase-review P1`; tag `v0.1.0`) |
 | P2 Auth & firm | done | 2026-12-15 (`/phase-review P2`; tag `v0.2.0`) |
 | P3 Core domain | done | 2026-12-16 (`/phase-review P3`; tag `v0.3.0`) |
-| P4 Portal & uploads | doing | reviewed 2026-12-18; exit criterion met after T4.10; T4.11–T4.14 open |
+| P4 Portal & uploads | doing | reviewed 2026-12-18; exit criterion met; only T4.13 open |
 | P5 Email & jobs | todo | |
 | P6 AI validation | todo | |
 | P7 Reports, billing, demo | todo | |
