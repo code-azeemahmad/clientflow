@@ -50,7 +50,6 @@ Status: `todo` · `doing` · `done` · `blocked`. Only **one** task is `doing` a
 | T4.10 | Make clamd start with our config (exit criterion) | P4 | done | 2026-12-18 | `/phase-review P4`: ClamAV 1.5.5 (today's `clamav-debian:1.5`) refuses `LogFile /dev/stdout` (a symlink), so clamd never starts in the `scan` profile or the CI `clamav` job. Fix checked on a scratch copy: remove that line from `infra/clamav/clamd.conf` (`Foreground yes` still logs to stdout); then 3/3 live tests, the portal journey and an EICAR upload passed. **2026-12-18:** line removed; started as CI does, 3/3 live tests pass. CI `clamav` job green on PR #27. Image digest pin: separate owner decision |
 | T4.11 | Finish failed storage deletes (security M1) | P4 | done | 2026-12-18 | Owner approved the column. `uploads.object_deleted_at` (migration 0009) + `undeleted_upload_objects()`; `uploads.expire_pending` deletes removed uploads again and stamps them (D-40). **T7.4:** purge a request's folder with `delete_prefix` |
 | T4.12 | No unseen file on an accepted item (security M2) | P4 | done | 2026-12-18 | Owner approved refusing accept: `409 upload_checking` while a file is scanning or being completed, for "Mark not needed" too (owner approved) (D-41; stale page is a known limit) |
-| T4.13 | Live R2 check (owner credentials) | P4 | todo | | Left from T4.2: run `apps/api/scripts/r2_content_length_check.py` against `clientflow-dev`; record the result in `decisions.md` and `progress.md` |
 | T5.1 | Email outbox + send task + Resend adapter | P5 | todo | | From T4.3 (owner 2026-12-16): the email task creates the portal link (`portal.links.issue_link`) and puts the URL only in the email; `POST /requests/{id}/send` then stops returning `url`/`expires_at` (and rotate emails the new link). `send_now` on `POST /requests` arrives here (moved from P4) |
 | T5.2 | Request initial / rejected / complete emails | P5 | todo | | |
 | T5.3 | Reminder engine + manual nudge | P5 | todo | | |
@@ -79,6 +78,7 @@ Status: `todo` · `doing` · `done` · `blocked`. Only **one** task is `doing` a
 | T8.7 | Runbooks | P8 | todo | | |
 | T8.8 | Performance smoke | P8 | todo | | |
 | T8.9 | Portfolio polish + v1.0.0 | P8 | todo | | |
+| T8.10 | Live R2 check (owner credentials) | P8 | todo | | Moved from the portal phase (owner 2026-12-18; was T4.13). Left from T4.2: with R2 set up (T8.2) and before the first deploy (T8.3), run `apps/api/scripts/r2_content_length_check.py` against `clientflow-dev`; record the result in `decisions.md` and `progress.md` |
 
 ## Backlog (Version 1 — not before v1.0.0)
 

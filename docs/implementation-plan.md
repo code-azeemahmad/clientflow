@@ -195,3 +195,5 @@ Legend: 📁 files · ✅ done when.
 **T8.8 Performance smoke** — seed 300 clients/1,000 requests in a scratch firm; measure dashboard/list p95 (< 300 ms); fix with indexes if needed. ✅ numbers in `progress.md`.
 
 **T8.9 Portfolio polish** — README final (demo link, GIF/video, architecture diagram, key decisions, eval table, test/CI badges, "what I'd do for production"); tag `v1.0.0`; changelog. ✅ a friend can try the demo in < 2 min without help.
+
+**T8.10 Live R2 check** — after T8.2 and before T8.3: run `apps/api/scripts/r2_content_length_check.py` against `clientflow-dev` with the owner's credentials. ✅ result recorded in `decisions.md` ("Items to verify") and `progress.md`.

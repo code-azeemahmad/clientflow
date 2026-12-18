@@ -4,10 +4,10 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 ## Current state
 
-- **Phase:** P4 — Portal & uploads (P3 closed 2026-12-16; P0 only has the manual T0.7 left)
+- **Phase:** P5 — Email & jobs (P4 closed 2026-12-18; P0 only has the manual T0.7 left)
 - **Current task:** none (T4.12 done 2026-12-18; draft PR #27 to `main`)
-- **Next task:** owner: T4.13 R2 check, then close P4; T0.7 in parallel (the Low findings are now T5.7 and on T8.1)
-- **Blockers:** P4 stays open until T4.13 (owner) is done
+- **Next task:** T5.1; T0.7 in parallel
+- **Blockers:** none
 - **Live URL:** not deployed yet
 
 ## Phase status
@@ -18,7 +18,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | P1 Foundation | done | 2026-12-14 (`/phase-review P1`; tag `v0.1.0`) |
 | P2 Auth & firm | done | 2026-12-15 (`/phase-review P2`; tag `v0.2.0`) |
 | P3 Core domain | done | 2026-12-16 (`/phase-review P3`; tag `v0.3.0`) |
-| P4 Portal & uploads | doing | reviewed 2026-12-18; exit criterion met; only T4.13 open |
+| P4 Portal & uploads | done | 2026-12-18 (`/phase-review P4`) |
 | P5 Email & jobs | todo | |
 | P6 AI validation | todo | |
 | P7 Reports, billing, demo | todo | |
@@ -30,7 +30,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 |---|---|---|
 | Next 16 route guard file name | `proxy.ts` with named export `proxy` (`middleware.ts` deprecated) | 2026-12-13 |
 | FORCE RLS applies to the table owner (database.md §4) | Yes (PG 18 docs); superusers/BYPASSRLS always bypass → definer role D-27 | 2026-12-14 |
-| R2 signed Content-Length enforced? | Not settled by docs: Cloudflare documents signed `Content-Type` (mismatch → 403) but not `Content-Length`; needs the live experiment in T4.2 (real bucket). HeadObject after upload stays the authoritative size check | 2026-12-16 (docs) |
+| R2 signed Content-Length enforced? | Not settled by docs: Cloudflare documents signed `Content-Type` (mismatch → 403) but not `Content-Length`; needs the live experiment against a real bucket (T8.10). HeadObject after upload stays the authoritative size check | 2026-12-16 (docs) |
 | clamav arm64 image tag | `clamav/clamav` is amd64-only; `clamav/clamav-debian:1.5` (and `1.4`, `stable`) has arm64 (`docker manifest inspect`) | 2026-12-16 |
 | ClamAV 1.5.5 with our `clamd.conf` | Does not start: `LogFile /dev/stdout` is a symlink ("Too many levels of symbolic links"). Starts without that line (removed in T4.10); about 1.1 GB RAM | 2026-12-18 |
 | `__Host-` cookies on `http://localhost` (D-34) | Chromium 159 (Playwright image) stores them, sends them back and lets JS read the non-HttpOnly one; Firefox and WebKit not tested here | 2026-12-16 |
@@ -50,6 +50,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-18 — P4 closed
+
+- **Owner:** the live R2 check moves to the deployment phase (now T8.10). Until then it is unverified whether R2 enforces a signed `Content-Length`; HeadObject after upload stays the size check.
+- **Exit criterion:** met (T4.10–T4.12 done after the review below).
+- **Tests:** no code change since the last full run: 2,213 backend (3 live-clamd skipped), 213 web; CI green on `afbdcd1`.
+- **Next:** T5.1.
 
 ### 2026-12-18 — T4.12 No accept while a file is unchecked
 
