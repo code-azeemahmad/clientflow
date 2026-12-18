@@ -3,9 +3,10 @@
 import re
 import secrets
 import unicodedata
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import cast
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -16,6 +17,7 @@ from app.core.request_context import RequestMeta
 from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Actor, Entity, record
 from app.modules.firms.models import Firm, MemberRole, Membership
+from app.modules.templates import service as templates_service
 
 _SLUG_STEM_LENGTH = 50  # leaves room for "-<8 hex>" within the 63-character CHECK
 _NOT_SLUG = re.compile(r"[^a-z0-9]+")
@@ -42,10 +44,8 @@ def provision_firm(  # noqa: PLR0913 - the firm's sign-up fields
     owner_id: UUID,
     request_meta: RequestMeta,
 ) -> None:
-    """Create a trial firm owned by `owner_id`, in `tenant_session(firm_id)`.
-
-    TODO(T3.2): copy the system checklist templates into the new firm.
-    """
+    """Create a trial firm owned by `owner_id`, with its own copy of the system checklist
+    templates, in `tenant_session(firm_id)`."""
     db.add(
         Firm(
             id=firm_id,
@@ -59,6 +59,7 @@ def provision_firm(  # noqa: PLR0913 - the firm's sign-up fields
     )
     db.flush()  # no ORM relationship orders the membership insert after the firm
     db.add(Membership(firm_id=firm_id, user_id=owner_id, role="owner"))
+    templates_service.copy_system_templates(db, firm_id)
     record(
         db,
         firm_id,
@@ -86,6 +87,12 @@ def member_role(db: Session, firm_id: UUID, user_id: UUID) -> MemberRole | None:
 
 def get_firm(db: Session, firm_id: UUID) -> Firm:
     return db.execute(select(Firm).where(Firm.id == firm_id)).scalar_one()
+
+
+def firm_today(db: Session, firm_id: UUID) -> date:
+    """Today's date where the firm is (due dates and "overdue" use the firm's time zone)."""
+    timezone = db.execute(select(Firm.timezone).where(Firm.id == firm_id)).scalar_one()
+    return datetime.now(ZoneInfo(timezone)).date()
 
 
 def count_members(db: Session, firm_id: UUID) -> int:

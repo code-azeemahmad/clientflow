@@ -42,6 +42,7 @@ from app.modules.auth.schemas import (
 from app.modules.auth.sessions import StaffContext
 from app.modules.firms import service as firms_service
 from app.modules.firms.models import PlanCode
+from app.modules.requests import service as requests_service
 from app.workers.tasks import emails as email_tasks
 
 log = structlog.get_logger()
@@ -169,6 +170,7 @@ def describe_me(staff: StaffContext) -> MeResponse:
     with tenant_session(staff.firm_id) as db:
         firm = firms_service.get_firm(db, staff.firm_id)
         staff_users = firms_service.count_members(db, staff.firm_id)
+        active_clients = requests_service.active_client_count(db, staff.firm_id)
     return MeResponse(
         user=MeUser(id=user.id, email=user.email, full_name=user.full_name),
         firm=MeFirm(
@@ -180,9 +182,10 @@ def describe_me(staff: StaffContext) -> MeResponse:
         ),
         role=staff.role,
         plan=cast("PlanCode", firm.plan_code),  # limited by a CHECK
-        # TODO(T3.1): count active clients once the table exists.
         usage=MeUsage(
-            active_clients=0, staff_users=staff_users, storage_bytes=firm.storage_bytes_used
+            active_clients=active_clients,
+            staff_users=staff_users,
+            storage_bytes=firm.storage_bytes_used,
         ),
         is_demo=firm.is_demo,
     )

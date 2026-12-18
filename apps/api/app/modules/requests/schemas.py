@@ -1,0 +1,310 @@
+"""Request and response bodies of the request endpoints (docs/api.md "Requests and items").
+
+Request titles reach clients (portal, emails): one line, no links (`ItemTitle` rule).
+"""
+
+from datetime import date, datetime
+from typing import Annotated, Literal, Self
+from uuid import UUID
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
+from pydantic_core import PydanticCustomError
+
+from app.core.pagination import DEFAULT_PAGE_SIZE, MAX_CURSOR_LENGTH, MAX_PAGE_SIZE
+from app.core.validation import clean_note, raw_cap
+from app.modules.requests.models import ItemStatus, RequestStatus
+from app.modules.templates.schemas import ItemTitle, TemplateItemIn
+from app.modules.uploads.models import UploaderKind
+from app.seed.catalog import MAX_ITEMS_PER_TEMPLATE
+
+IntervalDays = Annotated[int, Field(ge=1, le=30)]
+MaxReminders = Annotated[int, Field(ge=0, le=20)]
+
+
+class Progress(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    done: int  # accepted or not applicable
+    total: int  # every item
+
+
+class RequestSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    title: str
+    due_date: date
+    status: RequestStatus
+    progress: Progress
+    overdue: bool
+
+
+# --- input ------------------------------------------------------------------------------------
+
+
+class Reminders(BaseModel):
+    """How a request is chased once sent (P5 acts on these)."""
+
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
+
+    enabled: bool = True
+    interval_days: IntervalDays = 3
+    overdue_interval_days: IntervalDays = 2
+    send_on_due_date: bool = True
+    max_reminders: MaxReminders = 6
+
+
+class RemindersUpdate(BaseModel):
+    """Only the fields sent change."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool | None = None
+    interval_days: IntervalDays | None = None
+    overdue_interval_days: IntervalDays | None = None
+    send_on_due_date: bool | None = None
+    max_reminders: MaxReminders | None = None
+
+    @model_validator(mode="after")
+    def _no_nulls(self) -> Self:
+        _refuse_nulls(self, self.model_fields_set)
+        return self
+
+
+class RequestCreate(BaseModel):
+    """A one-off request (recurrence arrives in T5.4, sending in P4): items come from exactly
+    one of `template_id` (copied) or `items`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    client_id: UUID
+    template_id: UUID | None = None
+    items: (
+        Annotated[list[TemplateItemIn], Field(min_length=1, max_length=MAX_ITEMS_PER_TEMPLATE)]
+        | None
+    ) = None
+    title: ItemTitle
+    period_start: date | None = None
+    period_end: date | None = None
+    due_date: date  # today or later in the firm's time zone (checked by the service)
+    assigned_user_id: UUID | None = None
+    reminders: Reminders = Reminders()
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if (self.template_id is None) == (self.items is None):
+            raise PydanticCustomError(
+                "template_or_items", "give exactly one of template_id or items"
+            )
+        _check_period(self.period_start, self.period_end)
+        return self
+
+
+class RequestUpdate(BaseModel):
+    """Only the fields sent change; `null` unassigns, and is refused for the other fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: ItemTitle | None = None
+    due_date: date | None = None
+    assigned_user_id: UUID | None = None
+    reminders: RemindersUpdate | None = None
+
+    @model_validator(mode="after")
+    def _no_nulls(self) -> Self:
+        _refuse_nulls(self, self.model_fields_set - {"assigned_user_id"})
+        return self
+
+
+ClientNote = Annotated[
+    str,
+    raw_cap(1000),
+    AfterValidator(clean_note),
+    StringConstraints(max_length=1000),
+    AfterValidator(lambda value: value or None),
+]
+ReviewStatus = Literal["accepted", "rejected", "not_applicable", "missing"]
+NOTED_STATUSES = ("rejected", "not_applicable")
+
+
+class ItemUpdate(BaseModel):
+    """A review action and/or a move. `status_note` goes with `rejected` (required) or
+    `not_applicable` (optional) and is shown to the client."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: ReviewStatus | None = None
+    status_note: ClientNote | None = None
+    position: Annotated[int, Field(ge=0, lt=MAX_ITEMS_PER_TEMPLATE)] | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        _refuse_nulls(self, self.model_fields_set & {"status", "position"})
+        if not self.model_fields_set:
+            raise PydanticCustomError("empty_update", "send status or position")
+        if self.status_note is not None and self.status not in NOTED_STATUSES:
+            raise PydanticCustomError(
+                "note_not_allowed", "status_note goes with rejected or not_applicable"
+            )
+        if self.status == "rejected" and self.status_note is None:
+            raise PydanticCustomError("note_required", "rejecting needs a note for the client")
+        return self
+
+
+class RequestListQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: RequestStatus | None = None
+    client_id: UUID | None = None
+    due_before: date | None = None  # due on or before
+    assigned_to: UUID | None = None
+    limit: Annotated[int, Field(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE
+    cursor: Annotated[str, Field(max_length=MAX_CURSOR_LENGTH)] | None = None
+
+
+def _refuse_nulls(model: BaseModel, names: set[str]) -> None:
+    for name in sorted(names):
+        if getattr(model, name) is None:
+            raise PydanticCustomError("not_nullable", "{field} cannot be null", {"field": name})
+
+
+EARLIEST_PERIOD, LATEST_PERIOD = date(2000, 1, 1), date(2100, 12, 31)
+
+
+def _check_period(start: date | None, end: date | None) -> None:
+    if any(d is not None and not EARLIEST_PERIOD <= d <= LATEST_PERIOD for d in (start, end)):
+        raise PydanticCustomError("period_out_of_range", "periods must fall in 2000-2100")
+    if end is not None and (start is None or end < start):
+        raise PydanticCustomError("period_order", "period_end needs a period_start on or before it")
+
+
+# --- output -----------------------------------------------------------------------------------
+
+
+class ClientRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    display_name: str
+
+
+class RequestItemOut(BaseModel):
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
+
+    id: UUID
+    title: str
+    help_text: str | None
+    expected_doc_type: str
+    required: bool
+    allow_multiple: bool
+    position: int
+    status: ItemStatus
+    status_note: str | None
+    reviewed_by: UUID | None
+    reviewed_at: datetime | None
+
+
+class RequestOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    client: ClientRef
+    title: str
+    period_start: date | None
+    period_end: date | None
+    due_date: date
+    status: RequestStatus
+    overdue: bool
+    progress: Progress
+    assigned_user_id: UUID | None
+    created_by: UUID
+    reminders: Reminders
+    reminder_count: int
+    next_reminder_at: datetime | None
+    sent_at: datetime | None
+    completed_at: datetime | None
+    cancelled_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+# What staff see of an upload: deleted and abandoned ones are left out.
+StaffUploadStatus = Literal["pending_upload", "scanning", "clean", "infected", "rejected_type"]
+
+
+class UploadOut(BaseModel):
+    """A file of the request as staff see it. `item_id` is null once its item was removed
+    (staff can move it to another item). Only `clean` files can be downloaded."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    item_id: UUID | None
+    filename: str
+    status: StaffUploadStatus
+    content_type: str
+    size_bytes: int
+    page_count: int | None
+    uploaded_by_kind: UploaderKind
+    created_at: datetime
+    scanned_at: datetime | None
+
+
+class RequestDetail(BaseModel):
+    """Emails (P5) join this when they exist."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    request: RequestOut
+    items: list[RequestItemOut]
+    uploads: list[UploadOut]  # oldest first; without deleted or abandoned ones
+
+
+class RequestListItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    client: ClientRef
+    title: str
+    due_date: date
+    status: RequestStatus
+    progress: Progress
+    overdue: bool
+    assigned_user_id: UUID | None
+
+
+class RequestPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[RequestListItem]
+    next_cursor: str | None
+
+
+# --- sending and portal links (P4) ------------------------------------------------------------
+
+
+class PortalLinkOut(BaseModel):
+    """A new portal link. `url` carries the raw token: shown once, never stored or logged
+    (until P5 emails it, staff copy it to the client)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    url: str
+    expires_at: datetime
+
+
+class SendResult(PortalLinkOut):
+    sent_at: datetime
+
+
+class PreviewOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    redirect: Literal["/p/preview"]

@@ -3,7 +3,9 @@
 # Ports bind to 127.0.0.1 only; host ports are overridable in .env (*_HOST_PORT) if another
 # project already uses them. `worker` and `beat` run the api image and do not reload on code
 # changes (`docker compose -f infra/compose/compose.dev.yml restart worker beat`).
-# `worker-ai` (P6), clamav (`scan`) and monitoring profiles come with their phases.
+# Profile `scan` adds clamd (`docker compose --profile scan up`; ~1.5-3 GB RAM, first start
+# downloads signatures): set SCANNER_BACKEND=clamav and CLAMD_HOST=clamav in apps/api/.env.
+# `worker-ai` (P6) and the monitoring profile come with their phases.
 name: clientflow
 
 # Shared by api and worker.
@@ -14,6 +16,13 @@ x-app-env: &app-env
   EMAIL_BACKEND: smtp
   SMTP_HOST: mailpit
   SMTP_PORT: "1025"
+  # Presigned URLs go to the browser too, so one name must reach `storage` from both sides:
+  # browsers resolve *.localhost to this machine, containers use the network alias below.
+  STORAGE_BACKEND: s3compat
+  S3_ENDPOINT_URL: http://storage.localhost:${STORAGE_HOST_PORT:-9000}
+  S3_ACCESS_KEY_ID: local # the stand-in checks no credentials
+  S3_SECRET_ACCESS_KEY: local
+  S3_BUCKET: &bucket clientflow-local
 
 x-app-env-file: &app-env-file
   - path: ../../apps/api/.env # optional per-developer overrides (apps/api/.env.example, T1.1)
@@ -61,6 +70,36 @@ services:
       - "127.0.0.1:${MAILPIT_SMTP_HOST_PORT:-1025}:1025" # SMTP
     # Healthcheck is built into the image (`/mailpit readyz`).
 
+  # S3 stand-in (moto) shared by api, worker and browser (D-39). Files vanish on restart.
+  storage:
+    image: clientflow-api:dev # built by the api service
+    pull_policy: never
+    command: python /srv/serve.py
+    environment:
+      STORAGE_PORT: ${STORAGE_HOST_PORT:-9000}
+      S3_BUCKET: *bucket
+      WEB_ORIGIN: http://localhost:${WEB_HOST_PORT:-3000}
+      S3_IGNORE_SUBDOMAIN_BUCKETNAME: "true" # "storage" in the host name is not a bucket
+      MOTO_DISABLE_GLOBAL_CORS: "true" # only the bucket's own rule: other sites can't read it
+    ports: # the same port on both sides: the presigned URL carries it
+      - "127.0.0.1:${STORAGE_HOST_PORT:-9000}:${STORAGE_HOST_PORT:-9000}"
+    volumes:
+      - ../dev-storage/serve.py:/srv/serve.py:ro
+    networks:
+      default:
+        aliases: [storage.localhost]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck: # the bucket exists once this answers 200
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, urllib.request as r; r.urlopen('http://127.0.0.1:' + os.environ['STORAGE_PORT'] + '/' + os.environ['S3_BUCKET'], timeout=2)"
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   api:
     image: clientflow-api:dev
     build:
@@ -85,6 +124,7 @@ services:
       postgres: { condition: service_healthy }
       valkey: { condition: service_healthy }
       mailpit: { condition: service_started }
+      storage: { condition: service_healthy }
     healthcheck:
       test:
         - CMD
@@ -110,6 +150,7 @@ services:
       api: { condition: service_started }
       valkey: { condition: service_healthy }
       mailpit: { condition: service_started }
+      storage: { condition: service_healthy }
     healthcheck:
       test: ["CMD-SHELL", "celery -A app.workers.celery_app inspect ping -d celery@$$HOSTNAME"]
       interval: 30s
@@ -132,6 +173,20 @@ services:
     depends_on:
       api: { condition: service_started }
       valkey: { condition: service_healthy }
+
+  clamav:
+    profiles: [scan]
+    image: clamav/clamav-debian:1.5 # arm64 too (clamav/clamav is amd64-only)
+    volumes:
+      - ../clamav/clamd.conf:/etc/clamav/clamd.conf:ro
+      - clamdb:/var/lib/clamav # signatures survive restarts (freshclam updates them)
+    # No host port: only api and worker reach it, on the compose network.
+    healthcheck:
+      test: ["CMD-SHELL", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 300s # the first signature download takes minutes
 
   web:
     image: node:24-slim
@@ -175,5 +230,6 @@ services:
 
 volumes:
   pgdata:
+  clamdb:
   web_node_modules:
   web_next:

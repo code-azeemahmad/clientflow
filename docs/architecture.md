@@ -69,7 +69,7 @@ External systems sit behind adapters in `app/integrations/` with a `base.py` Pro
 
 | Adapter | Real | Fake / local |
 |---|---|---|
-| `StorageClient` | `s3compat.py` (boto3 → Cloudflare R2) | `fake.py` (in-memory) / moto in tests |
+| `StorageClient` | `s3compat.py` (boto3 → Cloudflare R2) | `fake.py` (in-memory, one process) / moto in tests and, as a server, in the local stack |
 | `MalwareScanner` | `clamav.py` (clamd INSTREAM over TCP) | `fake.py` (EICAR-aware) |
 | `EmailSender` | `resend.py` | `smtp.py` → Mailpit locally; `outbox.py` for demo firms |
 | `DocumentValidator` (LLM) | `gemini.py` (default), `anthropic.py` (optional) | `fake.py` (deterministic by filename) |
@@ -112,15 +112,20 @@ CSRF: SameSite=Lax + X-CSRF-Token header must equal cf_csrf cookie on every non-
 1 Portal  POST /portal/uploads {item_id, filename, content_type, size_bytes}
           API checks: session scope, item open, type allowed, size ≤ limit, plan storage, demo quota
           INSERT uploads(status='pending_upload', key='firms/{fid}/req/{rid}/{uuid}')
-          ◄ presigned PUT (expires 5 min; Content-Type signed; Content-Length signed where supported)
+          ◄ presigned PUT to the staging key {key}.incoming (expires 5 min; Content-Type and
+            Content-Length signed) — never to the final key (D-36)
 2 Browser PUT file directly to R2 (XHR progress bar)
-3 Portal  POST /portal/uploads/{id}/complete
-          API: HeadObject → size/type must match declared; else DeleteObject + status='rejected_type'
-          status='scanning'; enqueue uploads.scan(id)
+3 Portal  POST /portal/uploads/{id}/complete (once: only from pending_upload)
+          API: HeadObject(staging) → size/type must match declared; else delete + status='rejected_type'
+          copy staging → final key pinned to the checked ETag (a re-PUT since the HEAD → refused),
+          delete staging; status='scanning'; enqueue uploads.scan(id)
 4 worker  uploads.scan: stream object → clamd INSTREAM
-            OK    → magic-byte check + pypdf (encrypted? page count) → status='clean'
-                    item.status='received'; notification; enqueue classification.validate (queue ai) if firm.ai_enabled
-            FOUND → DeleteObject, status='infected', notify staff, portal shows "file rejected"
+            the object is streamed once: to clamd and into a spooled copy for the checks below
+            OK    → magic-byte check (bytes must be the declared type, else delete + 'rejected_type')
+                    + pypdf page count (None if encrypted/unreadable: P6 reports it) → status='clean'
+                    item.status='received'; notify staff (open requests only); enqueue classification.validate (queue ai) if firm.ai_enabled
+            FOUND → status='infected', size off storage_bytes_used, then DeleteObject (retried);
+                    notify staff, portal shows "file rejected"
 5 worker-ai classification.validate → see ai-validation.md → classifications row → portal warning if mismatch
 6 Portal polls GET /portal/request every 5 s while any upload is scanning/validating, then stops
 7 Staff  GET /uploads/{id}/download-url → status must be 'clean' → presigned GET 60 s (attachment) → audit event
@@ -136,8 +141,8 @@ CSRF: SameSite=Lax + X-CSRF-Token header must equal cf_csrf cookie on every non-
 | `reminders.scan_due` | default | beat every 5 min | `due_reminder_requests(now, 500)` → enqueue `send_one` each |
 | `reminders.send_one(request_id)` | default | scan | Locked re-check; skip complete/cancelled/quiet hours/max reached; key `reminder:{rid}:{n}`; compute `next_reminder_at` |
 | `recurrence.generate_due` | default | beat hourly | Create + send next period request; idempotent on `(series_id, period_start)` |
-| `uploads.scan(upload_id)` | default | upload complete | See §7 |
-| `uploads.expire_pending` | default | beat hourly | `pending_upload` > 1 h → `abandoned` + delete object |
+| `uploads.scan(firm_id, upload_id)` | default | upload complete | See §7. Only a `scanning` row is scanned (safe twice); 5 retries with backoff on scanner/storage errors, then the hourly job re-queues it |
+| `uploads.expire_pending` | default | beat hourly | `pending_upload` > 1 h (never completed, or a `/complete` that crashed after its claim) → `abandoned` + delete the final and staging objects; `scanning` 30 min–1 day after completion → scan queued again (`stuck_scanning_uploads`); every staging object (`*.incoming`) older than 15 min deleted by listing the bucket, whatever its row says; removed uploads older than 1 h without `object_deleted_at` have their objects deleted and are stamped (`undeleted_upload_objects`, D-36, D-38, D-40) |
 | `classification.validate(upload_id)` | ai | clean upload | `acks_late`, 3 retries, rate limit 10/min (free tier), 60 s timeout |
 | `retention.purge` | default | beat daily 02:00 UTC | Delete expired documents; audit |
 | `demo.cleanup_expired` | default | beat every 30 min | Delete expired demo firms + storage prefix |
@@ -163,7 +168,7 @@ The Celery app (`app/workers/celery_app.py`) reads settings on first use, accept
 
 | Env | Where | Notes |
 |---|---|---|
-| `local` | `docker compose -f infra/compose/compose.dev.yml up` | Mailpit for email, fake LLM by default, a dev R2 bucket **or** fake storage (`STORAGE_BACKEND=fake`) |
+| `local` | `docker compose -f infra/compose/compose.dev.yml up` | Mailpit for email, fake LLM by default, a moto S3 server shared by API, worker and browser (`storage` service, D-39) |
 | `test` | CI + `make test` | testcontainers Postgres 18 + Valkey; moto for S3 API; all adapters fake |
 | `production` | Oracle VM, `compose.prod.yml` | Images from GHCR (arm64); secrets in `/opt/clientflow/.env` (0600) |
 

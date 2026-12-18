@@ -4,9 +4,9 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 ## Current state
 
-- **Phase:** P3 — Core domain (P2 closed 2026-12-15; P0 only has the manual T0.7 left)
-- **Current task:** T3.1 Migration (clients, templates, requests, items, notifications)
-- **Next task:** T3.2 Seeds + provision firm (owner: T0.7 in parallel; recreate the dev Postgres volume once for D-27 before T3.1's `make migrate`)
+- **Phase:** P5 — Email & jobs (P4 closed 2026-12-18; P0 only has the manual T0.7 left)
+- **Current task:** none (T4.12 done 2026-12-18; draft PR #27 to `main`)
+- **Next task:** T5.1; T0.7 in parallel
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -17,8 +17,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | P0 Setup | doing | |
 | P1 Foundation | done | 2026-12-14 (`/phase-review P1`; tag `v0.1.0`) |
 | P2 Auth & firm | done | 2026-12-15 (`/phase-review P2`; tag `v0.2.0`) |
-| P3 Core domain | todo | |
-| P4 Portal & uploads | todo | |
+| P3 Core domain | done | 2026-12-16 (`/phase-review P3`; tag `v0.3.0`) |
+| P4 Portal & uploads | done | 2026-12-18 (`/phase-review P4`) |
 | P5 Email & jobs | todo | |
 | P6 AI validation | todo | |
 | P7 Reports, billing, demo | todo | |
@@ -30,8 +30,11 @@ Keep this short and current. Claude Code reads it at the start of each session (
 |---|---|---|
 | Next 16 route guard file name | `proxy.ts` with named export `proxy` (`middleware.ts` deprecated) | 2026-12-13 |
 | FORCE RLS applies to the table owner (database.md §4) | Yes (PG 18 docs); superusers/BYPASSRLS always bypass → definer role D-27 | 2026-12-14 |
-| R2 signed Content-Length enforced? | | |
-| clamav arm64 image tag | | |
+| R2 signed Content-Length enforced? | Not settled by docs: Cloudflare documents signed `Content-Type` (mismatch → 403) but not `Content-Length`; needs the live experiment against a real bucket (T8.10). HeadObject after upload stays the authoritative size check | 2026-12-16 (docs) |
+| clamav arm64 image tag | `clamav/clamav` is amd64-only; `clamav/clamav-debian:1.5` (and `1.4`, `stable`) has arm64 (`docker manifest inspect`) | 2026-12-16 |
+| ClamAV 1.5.5 with our `clamd.conf` | Does not start: `LogFile /dev/stdout` is a symlink ("Too many levels of symbolic links"). Starts without that line (removed in T4.10); about 1.1 GB RAM | 2026-12-18 |
+| `__Host-` cookies on `http://localhost` (D-34) | Chromium 159 (Playwright image) stores them, sends them back and lets JS read the non-HttpOnly one; Firefox and WebKit not tested here | 2026-12-16 |
+| Local stack after the new `FIELD_ENCRYPTION_KEY` | API flow green on the dev stack: sign-up → Mailpit verification email (real worker) → login → MFA enrol/verify → client → request from *UK MTD quarterly* (4 items) → dashboard open 0→1 → logout → 401 | 2026-12-16 |
 | Gemini model id + free-tier limits | | |
 | Paddle signature header / custom_data | | |
 | GitHub arm64 runners for public repos | | |
@@ -42,11 +45,205 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Metric | Value | Date |
 |---|---|---|
 | AI eval (provider / prompt version): type accuracy, mismatch recall, verified precision, p95 latency | | |
-| Dashboard p95 with 300 clients | | |
+| Dashboard p95 with 300 clients | 78 ms uncached through the app (300 clients, 600 requests, 6,000 items; `test_dashboard_api.py`, local testcontainers) | 2026-12-15 |
 | Backend coverage (services/core) | | |
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-18 — P4 closed
+
+- **Owner:** the live R2 check moves to the deployment phase (now T8.10). Until then it is unverified whether R2 enforces a signed `Content-Length`; HeadObject after upload stays the size check.
+- **Exit criterion:** met (T4.10–T4.12 done after the review below).
+- **Tests:** no code change since the last full run: 2,213 backend (3 live-clamd skipped), 213 web; CI green on `afbdcd1`.
+- **Next:** T5.1.
+
+### 2026-12-18 — T4.12 No accept while a file is unchecked
+
+- **Done:** `PATCH …/items/{id}` answers `409 upload_checking` (accept or not needed) when the item has a `scanning` upload or one being completed (D-41); `api.md`, OpenAPI updated. The page already shows the message.
+- **Reviews:** security-reviewer: no Critical/High/Medium. Low, fixed with the owner's approval: `not_applicable` had the same gap. Low, open: during `/complete` the row says "Not finished" and the page does not poll.
+- **Tests:** 2,210 backend passed, 3 skipped (real clamd); 213 web; lint and types clean.
+
+### 2026-12-18 — T4.11 Finish failed storage deletes
+
+- **Done:** migration 0009 (`uploads.object_deleted_at`, partial index, definer `undeleted_upload_objects()`); the hourly cleanup deletes and stamps removed uploads; `upload_object_delete_failed` now logs the upload id. Local database migrated.
+- **Decisions:** D-40 (owner approved the column).
+- **Reviews:** security-reviewer: no Critical/High/Medium. database-specialist: no Must fix. Applied: stamp every 50 rows with a 100 s budget, the function added to the schema test. Accepted: five permanently failing rows would hold back newer ones (D-40). Open Low: `s3compat.delete` treats a 404 as deleted, so a wrong endpoint could stamp objects that remain.
+- **Tests:** 2,203 backend passed, 3 skipped (real clamd); lint and types clean; OpenAPI unchanged. Web code unchanged.
+- **Next:** T4.12.
+
+### 2026-12-18 — T4.10 clamd starts with our config
+
+- **Done:** removed `LogFile /dev/stdout` from `infra/clamav/clamd.conf`. With the committed file mounted as CI does: `test_clamd_live.py` 3/3. The portal and EICAR journeys ran earlier the same day with the same settings.
+- **CI (PR #27):** all four jobs green; `clamav` 3/3, api 2,190 passed and 3 skipped, web 213.
+
+### 2026-12-18 — `/phase-review P4`: not closed
+
+- **Exit criterion:** real clamd does not start with the committed `clamd.conf` (T4.10). With a scratch copy without the `LogFile` line: live tests 3/3; Playwright portal upload passed on the local stack with real clamd; a scratch EICAR upload through the portal became `infected`, and its download and preview URLs answered `409 upload_not_clean`. Clean-only reads and accept/reject with request status are covered by `test_staff_uploads_api.py` and `test_request_items_api.py`.
+- **Docs:** endpoints, tables and definer functions match the code; the only documented routes not built belong to later phases. Still to verify: real R2 (T4.13).
+- **Security review of `v0.3.0...HEAD`:** no Critical/High; 2 Medium (T4.11, T4.12), 7 Low (T4.14).
+- **Tests:** the full suites were not re-run (no code change since T4.9: 2,190 backend, 213 web, Playwright 3/3).
+- **Next:** T4.10.
+
+### 2026-12-18 — T4.9 Web: portal, uploads, staff review, bell
+
+- **Done:** `/p/[token]`, `/p/request`, `/p/preview`; `lib/upload.ts` (XHR PUT with progress) and `useUploadFile` (presign → PUT → complete, frees the item on failure); 5 s polling while a file is being checked; file rows on the request page (preview, download, move, delete); `ClientAccess` (send, new link, open as client); bell (30 s) and `/notifications`. API: `GET /uploads/{id}/preview-url` (audited `document.previewed`, shares the download limit), `allow_multiple` and `firm.is_demo` in the portal view. Local stack: `storage` service (moto server), so the worker can scan what the browser uploaded.
+- **Decisions:** D-39 (owner). The first choice for PDFs was an unsandboxed iframe; a test showed a link in a framed PDF replaces the whole ClientFlow tab, even with a `frame-src` CSP, so PDFs open in their own tab. Accepted risk: the portal link stays in browser history on a shared computer (security.md).
+- **Reviews:** code-reviewer: no Must fix (applied: dialog focus, notification paging and polling, one audited URL per click). security-reviewer: no Critical/High (applied: PDF tab, moto's open CORS off, links kept out of the Redux store, honest sign-out text; log masking for `/p/` and `/invite/` noted on T8.1).
+- **Tests:** 2,190 backend tests passed, 3 skipped (real clamd); 213 web tests; Playwright 3/3 against the local stack (portal upload, onboarding, smoke).
+- **Not verified:** real R2 (moto checks no signatures or expiry); previews in Safari and Firefox; axe is not installed, so no automated accessibility check yet.
+- **Next:** `/phase-review P4`.
+
+### 2026-12-18 — T4.8 Staff notifications
+- **Done:** `app/modules/notifications/` (service, schemas, router; the table is from 0005): `GET /notifications` (the caller's own, newest first, cursor pages, `?unread`, `X-Unread-Count`) and `POST /notifications/read` (`ids` or `all`). Written inside the transaction of the event: clean scan on an open request, infected scan, the client's "I don't have this", request completed by staff.
+- **Decisions (owner 2026-12-17):** recipients are the request's assignee, or every member when nobody is assigned; never the staff member who caused it; titles name the client and the item or request. Mine: the same unread news updates its one row instead of adding another; wrongly typed files notify nobody (the client sees "file rejected"); a failed insert rolls back its event.
+- **Found while building:** inserting a notification locks the recipient's membership after the request row, the reverse of a member removal: a real deadlock, reproduced in `test_notification_race.py`. Recipients are now read `FOR KEY SHARE SKIP LOCKED`.
+- **Tests:** `test_notifications_api.py`, `test_notification_race.py` (two real connections), authz matrix (2 routes), cross-tenant (list and mark-read ids).
+- **Reviews:** code-reviewer (no Must fix; fall back to everyone when the assignee is leaving: done; swallowing insert errors: not adopted), security-reviewer (no Critical/High; M1 flooding by a portal client → repeated unread news is one row; L2 and retention noted on T7.4). **Open, L1:** `remove_member` locks every owner's row `FOR UPDATE`, so an owner can miss a notification raised during a removal; locking them `FOR NO KEY UPDATE` would close it, but that is existing auth code.
+- **Next:** T4.9 (the e2e upload journey needs a store shared by API and worker: owner decision).
+
+### 2026-12-17 — T4.7 Staff download, move and delete
+- **Done:** `app/modules/uploads/staff.py`, `router.py`, `schemas.py`: `GET /uploads/{id}/download-url` (clean only, 60 s attachment URL with the verified type, `no-store`, audited `document.downloaded` with ids only, 120/min per firm), `PATCH /uploads/{id}` (move a clean file within its request: target received, emptied source back to `missing`, files without an item can be filed; returns the request detail), `DELETE /uploads/{id}` (any live file of an open request; frees counted storage, reopens an emptied item, objects deleted after commit). `GET /requests/{id}` now lists the request's uploads. Item delete now refuses only an accepted item with a clean file (`has_accepted_uploads` queries uploads under the item lock). Shared helpers in `uploads/service.py` made public.
+- **Decisions (owner 2026-12-17):** files of an accepted item are neither moved nor deleted (`409 item_closed`); only clean files move, within the same request, with the client's per-item limits; item delete checks "accepted + clean file"; uploads list added to the request detail now (a flat `uploads` list with `item_id`, so files whose item was removed show too). Mine: the download works on closed requests, moves and deletes need an open one; downloads have their own per-firm rate.
+- **Tests:** `test_staff_uploads_api.py` (download, move, delete, the detail list, moved-meanwhile races for staff move/delete and the client's delete, member removed after the session check), item-delete rule in `test_request_items_api.py`, authz matrix (3 routes), cross-tenant (3 path routes and the move body's `item_id`).
+- **Reviews:** code-reviewer (no Must fix; `expires_at` taken before signing, delete no longer builds the detail, docstrings, race tests added), security-reviewer (no Critical/High; M1 the portal delete could remove a file staff had just moved to an accepted item → `409 upload_moved`, plus the same check in staff delete, which compared a refreshed ORM object with itself and never fired; L2 `no-store` on the 204). **For the owner:** L1, download audit rows are capped at 120/min per firm but the limit fails open while Valkey is down; options are fail-closed for downloads, a lower demo rate, or one audit row per user and file per minute.
+- **Next:** T4.8.
+
+### 2026-12-17 — T4.6 ClamAV scanner + scan task + expire_pending
+- **Done:** `app/integrations/scanner/` (clamd `zINSTREAM` over TCP in 8 KB chunks; only a complete `stream: OK` is clean, anything else raises `ScannerError`; fake detects EICAR across chunk boundaries); `app/modules/uploads/scanning.py` (stream the final key into a spooled copy while scanning, size and magic-byte check against the declared type, PDF page count from the declared `/Count`; claim `WHERE status='scanning'`; clean → item received on a chasing request; infected/wrong type → status first, storage counter freed, then the object deleted, and a retry finishes a failed delete); `app/modules/uploads/maintenance.py` + hourly beat `uploads.expire_pending` (abandon stale pending uploads and delete both keys, re-enqueue uploads stuck in `scanning` for 30 min–1 day, sweep `*.incoming` keys older than the reservation window); migration `stuck_scanning_uploads()` definer; clamd in compose (`scan` profile) and a non-required CI `clamav` job (EICAR live test).
+- **Decisions (D-38):** encrypted PDFs pass the scan as clean (no page count; P6 reports them); encrypted archives are alerted (`AlertEncryptedArchive yes`); a short read is retried, not a rejection; the fake storage is per-process, so the dev/e2e scan finds nothing (noted on T4.9). **For the owner:** confirm encrypted PDFs may be downloadable before P6 flags them (security.md §6 says "client asked for an unprotected copy"); pin the clamav image by digest (now tag only).
+- **Tests:** `tests/unit/test_scanner.py`, `tests/integration/test_upload_scanning.py`, `test_clamd_live.py` (skipped without `CLAMD_TEST_HOST`; runs in CI), `stuck_scanning_uploads` schema tests, storage sweep, beat schedule. A local clamd run was not possible (the image did not start), so the live test runs in CI only.
+- **Reviews:** database-specialist (its deadlock Must-fixes were invalid: the locks are already `FOR NO KEY UPDATE`; lock-order docs added), code-reviewer (verdict before delete, purged request, DB retry — fixed), security-reviewer (no Critical/High; M1 page-tree flattening → read `/Count`, M2 → encrypted archives alerted, L2 NUL-terminated reply required, L3 short read retried, L5 comment fixed; L1 digest pin, L4 sweep cursor and L6 clamd network left for T8).
+- **Next:** T4.7.
+
+### 2026-12-16 — T4.5 Presign, complete and delete uploads
+- **Done:** `POST /portal/uploads` (presign a 5-min PUT to the staging key; firm row lock for exact demo cap and quota, which reserves the declared size of recent uncounted uploads; item lock for the one-file rule and 20 live files per item; 30/h per link, fail-closed), `POST /portal/uploads/{id}/complete` (claim via `completed_at`, HEAD size/type/ETag, copy pinned to the ETag, delete staging, count under the firm lock with quota, request and item re-checked, enqueue `uploads.scan` by id), `DELETE /portal/uploads/{id}` (own link only, not while accepted or being completed; frees counted storage, reopens an emptied item), `POST /portal/items/{id}/not-applicable` (missing/rejected → `na_proposed`, no task owned it). Previews are read-only (`require_client`, now in `portal/sessions.py`). `app/modules/uploads/service.py`, `app/workers/tasks/uploads.py` (enqueue only; the task is T4.6), plan limits in `app/core/plans.py`.
+- **Decisions (mine, recorded under D-36):** no DB lock across storage calls (claim, then count); only `ObjectChangedError`/`ObjectNotFoundError` from copy reject the file, any other failure undoes the claim (503/500) — overrides the T4.2 note; `/complete` answers `checking` or `file_rejected`. **For the owner:** the client's N/A note replaces a staff rejection note on that item (the audit keeps only statuses); keeping both needs a separate column.
+- **Tests:** `test_portal_uploads_api.py` (presign, complete, delete, N/A, races with delete/close during copy, transient storage, unexpected error, reservation, per-link rate limit), `test_portal_upload_race.py` (two real concurrent presigns), `tests/unit/test_upload_tasks.py`; authz matrix (4 `C` routes), cross-tenant (body `item_id` and the three path-id portal routes; snapshot includes uploads). `make check` green.
+- **Reviews:** code-reviewer (4 Must fix: concurrent presign locks, orphan copy after a racing delete, transient copy failure, cross-tenant coverage — all fixed; Should fix: item/request re-check, import cycle, function length, `_declared` folded into the claim, coding-standards line, enqueue errors, `_reject` order — done). security-reviewer: no Critical/High; M1 (per-session limit and uncounted staging storage → per-link limit + reservation), M2, M3, L1–L3 fixed, L4 left to the owner; T4.6 carry-overs noted on its row.
+- **Next:** T4.6.
+
+### 2026-12-16 — T4.4 Portal session + portal request API
+- **Done:** `POST /portal/session` (POST-only exchange, 10/min/IP fail-closed, same `404` for every unusable link, link re-checked under the request → link lock, counts the use, audit `portal.session_started`, replaces a portal cookie already in the browser), `current_portal` (same `401` for every failure, 2 h sliding capped at 12 h, previews never slide, 300/min per session), `GET /portal/request` (items in order, client/seed uploads with client states, notes only for `rejected`/`na_proposed`), `POST /portal/logout`. Staff logout and password reset delete the user's previews; a new preview ends the browser's earlier portal session. Migration 0007: `ix_portal_sessions_expires_at` + definer `expired_portal_sessions()`; hourly beat `portal.purge_expired_sessions` (D-37). Web: `/p/:path*` gets `Referrer-Policy: no-referrer` + `no-store`. Portal cookie helpers in `app.core.cookies`.
+- **Decisions:** D-37 (cleanup, approved with the T4.1 review). Mine: the view shows only client and seed uploads; upload state follows the item review (`accepted` / `rejected_by_staff`); tokens over 100 chars get `422` (schema cap, nothing echoed).
+- **Tests:** `test_portal_api.py` (28), authz matrix gains the `C` level (both directions), schema identity, celery beat. `make check` green.
+- **Reviews:** code-reviewer, database-specialist (no Must fix in code; database.md synced; task loop moved into the service, per-firm failure isolation, real deleted count, request → link lock); security-reviewer: no Critical/High/Medium; L1 (slide re-checks expiry), L4 (preview ends the earlier session) fixed, L3 documented, L2 recorded in D-37; T8.1 note: mask `/p/<token>` in Nginx/Next access logs.
+- **Next:** T4.5 (upload API).
+
+### 2026-12-16 — T4.3 Send, rotate and preview portal links
+- **Done:** `POST /requests/{id}/send` (draft → sent via `apply_status`, firm row lock + active-client re-check, due date re-checked, new link), `POST /requests/{id}/portal-link` (rotate), `POST /requests/{id}/preview-portal` (read-only staff `portal_sessions` row, 2 h, `cf_portal` cookie). `app/modules/portal/links.py` (issue/revoke/expiry/preview), `app/modules/requests/sending.py`. `cancel_requests` revokes the cancelled requests' links; a client email change revokes all the client's links; a due-date PATCH moves the live link's expiry. Audit `request.sent`, `portal.link_rotated`, `portal.preview_opened`; per-firm `links.write` 30/m. Backend only (web buttons in T4.9).
+- **Decisions (owner):** the URL is returned once (`no-store`), never stored or logged, until P5's email task creates the link (note on T5.1); `send_now` moved to P5. Mine: link expiry = end of day (max(due, today) + 14 days) in the firm's time zone, so a link re-issued for an overdue request gets the full grace; rotate allowed on sent/in-progress/complete; previews allowed on drafts and complete requests, not cancelled or archived-client ones.
+- **Tests:** `test_request_sending_api.py` (29: hash-only storage, old link and its sessions revoked, 409/402/422 paths, expiry in firm tz, revocation on cancel/archive/email change, token absent from audit, rate limit, link conflict → 409); new routes in the cross-tenant matrix (snapshot now includes links and sessions) and authz matrix. `make check` green (1850 backend, 162 web).
+- **Reviews:** code-reviewer (doc/tracking Must-fixes done; tests added for earlier due date, audit and rate limit); security-reviewer: no Critical/High/Medium; L1 (archived client's preview → 409) fixed, L3 lock orders in database.md, L2 recorded on T4.4.
+- **Next:** T4.4.
+
+### 2026-12-16 — T4.2 Storage adapter (R2) + CORS
+- **Done:** `app/integrations/storage/` — `StorageClient` contract (`presign_put`, `head`, `copy`, `presign_get`, `delete`, `stream`, `delete_prefix`), `s3compat.py` (boto3; path-style so URLs stay on the CSP's account host; `request_checksum_calculation="when_required"`; 5 s/30 s timeouts), in-memory `fake.py` with the same guards, `get_storage()` (cached; s3compat without its variables raises instead of falling back to the fake). `infra/r2/cors.json` and `cors.dev.json` (PUT only). Manual experiment `apps/api/scripts/r2_content_length_check.py`.
+- **Decisions:** D-36 (owner): presigned PUTs only to `{object_key}.incoming`; `/complete` copies the checked version to the final key with `CopySourceIfMatch` and verifies the copy result's ETag, so a reused PUT URL cannot swap a scanned file. Downloads force the verified type's extension, response type and `no-store`. mypy: boto3/botocore join the existing celery `ignore_missing_imports` override (stubs would be a new dependency).
+- **Verified:** botocore signs `content-length;content-type;host` into the presigned PUT (local probe). Not yet: whether R2 enforces them, honours `CopySourceIfMatch`, and the GET overrides — needs the owner's dev-bucket credentials (`decisions.md` "Items to verify"). moto 5.2.7 ignores `CopySourceIfMatch` (hence the second ETag check); moto server mode is not installed, so presigned URLs are tested by their signed parameters.
+- **Reviews:** code-reviewer (Must fix: the script could not import `app`; fixed with stream closing, error-path tests, fake parity, script hardening). security-reviewer: H1 (PUT reuse) → D-36; M1, L1–L7 fixed; re-review confirms all closed; new N2/N3 fixed; N1 (stray staging objects after a late re-PUT) recorded as a T4.6 rule.
+- **Tests:** `tests/unit/test_storage.py` (117: one contract run on the fake and on moto, signing, download names, every error path, stream closing). `make check` green (1791 backend, 162 web before the N2/N3 tests).
+- **Next:** T4.3.
+
+### 2026-12-16 — T4.1 Migration: portal links, portal sessions, uploads
+- **Done:** migration 0006 `20261216_1016_portal_and_uploads.py` (revision 7b5374171604): `portal_links`, `portal_sessions`, `uploads` with forced RLS; `UNIQUE (firm_id, request_id, id)` on `request_items` and `portal_links`; definer functions `resolve_portal_token`, `resolve_portal_session`, `stale_pending_uploads(p_before, p_limit)`. Models in `app/modules/portal/models.py`, `app/modules/uploads/models.py`.
+- **Decisions (owner, D-35):** 3-column FKs (an upload's item and link, a session's link, stay in the row's request); `portal_links.client_id` dropped (the token function returns the request's client); `object_key` CHECK instead of UNIQUE; one unrevoked link per request. After the security review: archived client → no portal; session lifetime CHECK (12 h client, 2 h preview); `uploads.link_id` for the own-uploads rule; previews read-only.
+- **Reviews:** code-reviewer, database-specialist: no Must fix (applied: missing test directions, `p_limit` guard, client sessions never open drafts, comments). security-reviewer: no Critical/High; M1, M3, M4 applied with the owner; M2 (email change revokes links), L2 (session cleanup), L4 (revoke expired links too) recorded as T4.3/T4.4/T4.5 notes in `tasks.md`.
+- **Tests:** `tests/integration/test_portal_uploads_schema.py` (90: RLS, cross-firm/cross-request FKs, CHECKs at their limits, cascades, all three functions); schema identity lists extended (RLS tables, cascade on firm delete, definer functions and tables). `make check` green (1677 backend, 162 web). Dev DB: upgrade, downgrade, upgrade clean.
+- **Next:** T4.2.
+
+### 2026-12-16 — `/phase-review P3`: closed
+- **Tasks:** T3.1–T3.11 all done.
+- **Exit criteria:** staff create a client → request from a template → see it on the dashboard ✅ (`tests/integration/test_staff_flow.py`, from a real sign-up through MFA); status-machine table tests ✅ (`tests/unit/test_request_status.py`, item moves in `test_request_items_api.py`); cross-tenant matrix ✅ (`tests/security/test_cross_tenant.py`).
+- **Checks:** `make check` green on the final tree (1587 backend, 160 web); `next build` passes.
+- **Docs in sync:** every contract endpoint is in `docs/api.md` (documented-only ones are P4+); every model table is in `docs/database.md`; schema identity test green. Security review not required for P3; the auth changes of T3.10 were reviewed by security-reviewer (no Critical/High).
+- **Carried forward:** browser walkthrough of the staff pages (the dev key is now in `apps/api/.env`); logout of an expired session does not replace the CSRF token (Low); P4 portal cookie must use `cookie_name()`.
+- **Next:** P4 Portal & uploads.
+
+### 2026-12-16 — T3.10 P2 security follow-ups + T3.11 flow test
+- **Done:** T3.11 `test_staff_flow.py` proves the P3 exit criterion through the real app (sign-up, verification link from the fake email, TOTP, client, request from a system template, dashboard and workspace). T3.10: L2 (D-34, owner approved): `__Host-cf_session`/`__Host-cf_csrf` when `APP_BASE_URL` is https, only those names read; plain names on local http; logout sets a new CSRF cookie; web reads the CSRF name from `location.protocol`, the route guard accepts either. L3: the login rehash runs after commit as `UPDATE … WHERE password_hash = :old`, best effort (a failure is logged, the login stands). L4: per-flow lock order in database.md §4. L5: the authz matrix fills every path id. L6: staff pages `Cache-Control: no-store` (STAFF_PAGES = proxy matcher, staff layout `force-dynamic`; checked against a `next build`: staff pages `no-store`, `/signup` still cached).
+- **Verified:** whether Chrome accepts `__Host-` on `http://localhost` could not be tested (no browser runs here) and sources disagree, hence plain names on http.
+- **Reviews:** code-reviewer (no Must fix) and security-reviewer (no Critical/High): rehash failure no longer turns a login into a 500; tests pin `APP_BASE_URL`; D-34 notes that https environments need an https `APP_BASE_URL`. Open Low: logout of an expired session does not replace the CSRF token.
+- **Tests:** `test_cookie_names.py` (7), rehash race and failure tests, staff-page header tests (web 160). `make openapi` (descriptions only).
+- **Next:** re-run `/phase-review P3`.
+
+### 2026-12-16 — `/phase-review P3`: not closed
+- **Tasks:** T3.1–T3.9 done; **T3.10 todo** (P2 security Lows; L2 changes the auth design, ask the owner first); **T3.11 added**.
+- **Exit criteria:** status-machine table tests ✅ (`tests/unit/test_request_status.py`, item moves in `test_items_api.py`); cross-tenant matrix ✅ (`tests/security/test_cross_tenant.py`); "staff can create client → request from template → see it on dashboard" ❌ as one proof: each step is tested on its own (clients API, `test_create_copies_the_templates_items_in_order`, dashboard API, wizard unit test) but no test walks the whole path and no manual walkthrough was possible (no `FIELD_ENCRYPTION_KEY` in `apps/api/.env`) → T3.11.
+- **Checks:** `make check` green (1576 backend, 146 web).
+- **Docs in sync:** every contract endpoint is in `docs/api.md` (the 29 documented-only ones are P4+: send, remind, portal link, preview, report, portal, uploads, demo, outbox, billing, webhooks); every table in the models is in `docs/database.md`; schema identity test green. No P3 "verify" items. Security review not required for P3.
+- **Next:** T3.10, T3.11, then re-run `/phase-review P3`.
+
+### 2026-12-16 — T3.9 Cross-tenant test matrix
+- **Done:** `tests/security/test_cross_tenant.py` (test-only, no app change). Two seeded firms (client, template, request with two items assigned to a member, invite). Firm B's owner calls each of the 14 routes with a path id on firm A's ids, with a body that would succeed there: the answer must be 404 `not_found`, identical to an id that exists nowhere, and every column of firm A's rows (and its audit count, invites) unchanged. Mixed ids (own request + foreign item and the reverse) → 404 like missing. Ids in bodies/queries: foreign `client_id`/`template_id` on create → 404 like missing; foreign assignee on create and edit → the same 422 as an unknown user; `?client_id=`/`?assigned_to=` with foreign ids → empty. Lists never contain a foreign id; the dashboard shows exact own numbers after the victim's cache entry is warm.
+- **Completeness:** route ids are compared with the app's STAFF/OWNER routes (from the authz matrix); body/query ids are walked from the OpenAPI schema (`format: uuid`) and compared with `BODY_AND_QUERY_IDS`. New routes fail the suite until listed.
+- **Review fixes:** code-reviewer (no Must fix): whole-row snapshots, attacker snapshot on the template test, completeness limited to firm-scoped routes, readability nits. security-reviewer (no Critical/High; no app gap found): body/query id inventory (M1), warm victim cache in the dashboard test (M2), compare create/mixed cases with missing ids, assignee on create and `?assigned_to=` covered. RLS on its own stays covered by `test_rls_enforced.py`.
+- **Tests:** 32 new; `make check` green (backend 1573 before the review additions, web 146); security suite, lint and typecheck green after.
+- **Next:** P3 phase review.
+
+### 2026-12-16 — T3.8 Web: staff pages
+- **Done:** `/dashboard` (stat cards, "Needs attention": sent + in-progress requests due within 7 days, two list calls merged), `/clients` (debounced search, archived toggle, cursor "Load more", add form), `/clients/[clientId]` (details, edit, requests, archive with the 409 → "cancel open requests" step), `/templates`, `/templates/new`, `/templates/[templateId]` (full-replace editor, up/down reorder, archived = read-only, archive), `/requests/new` (stepper client → checklist → dates and reminders → review; creates a draft; `?client=` preselects), `/requests/[requestId]` (summary, edit title/due/assignee, cancel, items with review actions from `lib/status.ts`, note required to reject, reorder, add, remove; uploads placeholder). `lib/status.ts` is the single status mapping (docs/design.md §5). RTK Query: request/item writes invalidate `requests`, `clients`, `dashboard` (cancel and client archive also `auth`); firm settings also `dashboard`. `zodResolver` handles nested fields (`items.2.title`), so API errors land on the item.
+- **Decisions (my defaults):** no `/requests` list page (not in the plan; the dashboard, client workspace and links cover it for now); sending, recurrence, reminders-now and uploads are notes in the UI until P4/P5; ids in URLs are checked as UUIDs before calling the API.
+- **Tests:** `status.test.ts` (labels, item actions table, a contract test that parses `STAFF_ITEM_MOVES` from the API source, dates in the firm's zone), `request-wizard-lib.test.ts` (one of template/items, refinements, error → step, nested resolver), `staff-core.test.tsx` (dashboard, reject needs a note, archive 409 flow, template create and item error, wizard happy path). Found and fixed: the wizard validated the hidden own-checklist items when a template was chosen.
+- **Review fixes (code-reviewer, no Must fix):** reminder interval checked only while reminders are on (a hidden field could block the wizard); a failed final submit opens the step with the error; a link to an archived or missing client is dropped with a notice; note errors from the API sit on the note field; reorders wait for each other (`useItemWritePending`), are announced (`aria-live`) and keep focus on the moved item; focus moves to the confirm button, the note field and each new wizard step; firm settings also refresh request lists, and creating a request refreshes `/auth/me`; components split one per file (`ConfirmAction`, `ChecklistItemsEditor`, `ClientRows`, `WizardForm`, …). `make check` green (1544 backend, 146 web); `next build` passes.
+- **Manual walkthrough: not done.** The dev API has no `FIELD_ENCRYPTION_KEY` (`apps/api/.env`, owner: `make dev-key`), so MFA enrolment returns 500 and no one can sign in on the local stack. `next build` passes.
+- **Next:** T3.9 Cross-tenant test matrix.
+
+### 2026-12-15 — T3.7 Dashboard summary + cache
+- **Done:** `app/modules/dashboard` (`GET /dashboard/summary`): one statement (requests and items aggregates joined `ON true`), firm "today" from `firm_today`; cached 30 s per firm with `core/cache.get_or_set` (firm id from the session only); `invalidates_summary` decorator drops the entry after the commit of `create_request`, `update_request`, `cancel_request`, `add_item`, `update_item`, `delete_item` and `archive_client`. `slow` pytest marker registered.
+- **Decisions (my defaults, not yet confirmed by the owner):** open = draft/sent/in progress (as the clients list); overdue and due-in-7-days count only sent/in-progress requests, due-in-7-days includes today and today + 7; awaiting review counts items `received` and `na_proposed`; completion % over items of sent/in-progress requests, rounded down, `null` without items.
+- **Tests:** `test_dashboard_api.py` (rules table, rounding, tenant isolation, pre-MFA 403, cache TTL and staleness, Valkey down, an entry of another shape is replaced, each write path and a time zone change drop the entry, a refused write keeps it, p95 timing marked `slow`: 78 ms). Route added to the authz matrix. `make check` green (1544 backend, 102 web). Reviews: code + security, no Critical/High; fixed the matrix gap, stale-shape entries (500 → recompute) and time zone invalidation.
+- **Next:** T3.8 Web (staff pages). P4/P5 writes that change request or item status (portal upload, N/A proposal, send) must use `invalidates_summary` too.
+
+### 2026-12-15 — Abuse caps, body limit and wider audit (owner decisions)
+- **Decisions (owner 2026-12-15, D-33):** took every recommendation still open from the T3.3, T3.4 and T3.6 security reviews.
+- **Done:** `BodySizeLimitMiddleware` (256 KB, `413 body_too_large`, Content-Length and chunked; buffers and replays the body because FastAPI turns read errors into 400); row caps in `plans.py` (clients 5,000 / demo 50, templates 200 / demo 20; archived included, counted under the firm lock); per-firm write rates `firm_write_limit` (clients 60/min, templates 60/min, items 120/min, fail-open); audit `item.not_applicable`, `item.note_changed`, `item.removed`, `client.email_changed` (not for a case-only change), `client.archived` (cancelled request ids). Docs: api.md §1/§5/§6, security.md §1/§2/§10, FR-AUD-01, D-33.
+- **Tests:** `test_hardening_api.py` (413 with length and chunked, normal bodies still pass, client cap normal/demo, demo template cap, write rate shared across a firm's sessions, item routes carry the item rate, the five audit events). `make check` green (1520 backend, 102 web).
+- **Next:** T3.7 Dashboard.
+
+### 2026-12-15 — T3.6 Items API + review actions
+- **Done:** `POST /requests/{id}/items`, `PATCH`/`DELETE /requests/{id}/items/{item_id}` (S) in `requests/items.py`: add (appended, 50 max), review (accept / reject with a note / not applicable / back to missing), reorder (others shift; deferred unique), remove (refused for an accepted item, via `has_accepted_uploads`, or the last item). Every change locks the caller's membership → request → item, refuses a closed request and re-derives the request's status. Accept/reject audited. `service.load_request`/`to_detail`/`lock_member` made public; shared `check_doc_type(s)`; new `clean_note` (client-visible notes: no links, ≤ 1 blank line). `make openapi` regenerated the contract and RTK client.
+- **Decisions:** my defaults, in tasks.md (review moves, audit scope, 204 on delete).
+- **Reviews:** code: no Must fix; shared doc-type check, T4.7 pointer, docstring (lock order, audit scope, refetch after delete), tests for a refused review undoing a move, a move + review together, a removed member (403). Security: no Critical/High. Fixed M1 (rejection notes could carry a phishing link into P5's email → refused, blank lines collapsed), L2 (update also filters firm/request), L3 (FOR NO KEY UPDATE for edits, FOR UPDATE only to delete), L5 (another firm's item under your own request → 404, tested). Notes for T4.7/T5.2/T3.7 in tasks.md. **Open for the owner:** M2 audit of not-applicable, removal and note edits (beyond FR-AUD-01's list); L4 per-firm item-write limit.
+- **Tests:** `test_request_items_api.py` (add, doc type, cap, status recompute on add/review/delete, completion on last accept, reject note + audit, accept audit, allowed and refused moves, same-status note, validation table, reorder matrix, out-of-range, delete gap/completion/refusals, closed requests ×3 routes, drafts stay drafts, item of another request, cross-firm request and item 404, removed member, links in notes); review-move unit tests; authz matrix rows. `make check` green (1507 backend, 102 web).
+- **Next:** T3.7 Dashboard.
+
+### 2026-12-15 — T3.5 Requests API, status machine, plan limits
+- **Done:** `GET/POST /requests`, `GET/PATCH /requests/{id}`, `POST /requests/{id}/cancel` (S, `no-store`). Create makes a draft from a template (items copied) or ad hoc items; list by due date (keyset) with status/client/due-before/assignee filters, progress and overdue. Status machine in `requests/status.py` (`TRANSITIONS`, pure `next_status`, `apply_status`, `recompute_status`). `ACTIVE_CLIENT_LIMITS` in `plans.py`; `/auth/me` now reports `usage.active_clients`. Client errors moved to `clients/errors.py`; `clean_title` to `core/validation.py`. `make openapi` regenerated the contract and RTK client.
+- **Decisions (owner 2026-12-15):** `send_now` with P4's send; `recurrence` with T5.4; active-client limit checked at create, counted as of now; exactly one of `template_id`/`items`. My defaults are listed in tasks.md.
+- **Reviews:** code: no Must fix. Fixed: a request with only optional items would have completed the moment it was sent; `apply_status` refuses `cancelled` (single cancel path); date bounds; empty PATCH writes nothing. Security: H1 no cap on request creation (a demo script could fill the disk) → 500/24 h per firm, 50 for demo, counted under the firm lock (429); M1 assignee change could deadlock with member removal → memberships locked `FOR KEY SHARE` before the request (also makes `not_a_member` reliable); M2 due date capped at 2 years (portal link lifetime); L1 single cancel path; L3 creator's membership re-checked in the transaction (403). Notes for P4/T5.4/P5 in tasks.md (L2 send-time limit under the firm lock, L4 title escaping in emails).
+- **Tests:** `test_request_status.py` (table-driven `next_status` and transitions, timestamps, closed requests, cancel path); `test_requests_api.py` (create ad hoc/from template, copies don't follow template edits, validation table, due date in firm time zone and bounds, assignee membership, archived client/template, cross-tenant client/template/request 404 with rows untouched, plan limit 402 incl. already-active client and non-counting statuses, `/auth/me` count, list order/paging/filters/progress/overdue/query validation, PATCH partial/nulls/due date/closed, cancel incl. idempotent and complete, empty PATCH, daily caps, removed creator, `recompute_status` on the database); authz matrix rows. `make check` green (1406 backend, 102 web).
+- **Next:** T3.6 Items API.
+
+### 2026-12-15 — T3.4 Templates API
+- **Done:** `GET/POST /templates`, `GET/PUT/DELETE /templates/{id}` (S). PUT replaces the template and all its items in one transaction (row lock `FOR NO KEY UPDATE`; items get new ids). Doc types checked against the seed catalogue (`422 unknown_doc_type` per item). `409 template_name_taken`, `template_archived`, `template_limit_reached` (200 per firm, firm-row lock). DELETE archives (`204`, idempotent). `multi_line` moved to `core/validation.py`; new `raw_cap()` checks the raw length before any cleaning validator (clients, templates, sign-up names). `StaffContext` imported for typing only in `templates/service.py` (import cycle via `firms.service`). `make openapi` regenerated the contract and RTK client.
+- **Decisions:** my defaults, listed in tasks.md (title rule, cap, uniqueness incl. archived).
+- **Reviews:** code: Must fix `updated_at` did not change when a PUT changed only the items (fixed, tested); lock weakened to `FOR NO KEY UPDATE`; a clearer message for titles like `P60.pdf` (the API shows `Invalid value.` for `value_error`, so api.md documents the rule). Security: no Critical/High. M1 cleaning ran before the length cap (10 MB field ≈ 1–2 s CPU): fixed with `raw_cap` on every cleaned field (tested < 0.1 s). **Open for the owner:** global body-size cap (413) / Nginx limit; L1 demo template cap + write rate limit; L2 `help_text` stays plain text and out of emails.
+- **Tests:** `test_templates_crud_api.py` (create, items in order, name uniqueness incl. archived and across firms, validation table, unknown doc type changes nothing, blank text → null, cap, list order/counts/archived, PUT replace, items-only PUT bumps `updated_at`, PUT conflicts leave rows untouched, archived 409, archive idempotent, cross-tenant 404 for GET/PUT/DELETE with rows untouched), `test_raw_cap.py`; authz matrix rows. `make check` green (1268 backend, 102 web).
+- **Next:** T3.5 Requests API.
+
+### 2026-12-15 — T3.3 Clients API
+- **Done:** `GET/POST /clients`, `GET/PATCH /clients/{id}`, `POST /clients/{id}/archive` (S). Cursor pagination in `app/core/pagination.py` (opaque base64url JSON of `(display_name, id)`, keyset). Search by part of name or email (ILIKE, wildcards escaped). Workspace lists requests newest first with progress and overdue (firm time zone, `firms/service.py::firm_today`). `requests/service.py` holds the request rules shared with T3.5 (`OPEN_STATUSES`, `cancel_requests`, `stop_series`). `clean_name`/`one_line` moved to `core/validation.py`. `make openapi` regenerated the contract and RTK client.
+- **Decisions (owner 2026-12-15):** archive with open requests → `409 client_has_open_requests` unless `cancel_open_requests`; counting rules above.
+- **Reviews:** code: a 200-character name in a 4-byte script made a cursor longer than the limit (limit now 1,200, tested per script); required PATCH fields sent as `null` now `422 not_nullable` instead of silently ignored; blank notes stored as NULL; archive body optional; unique-email detection by constraint name. Security: no Critical/High. Fixed: M1 archive now deactivates the client's recurring series; M2 `cancel_requests` documented as the single cancel path; L2 NUL/lone surrogates in `q` or the cursor gave 500 → 422; L3 `no-store` on every `/clients` response; L4 full-width/ideographic dots slipped past the link check in names (NFKC fold). **Open for the owner:** M3 no per-firm cap on client creation (demo/trial abuse of disk); L1 no audit entry for client email change or archive. Info for T8: Nginx must not log query strings for `/clients` (search terms).
+- **Tests:** `test_clients_api.py` (create/dedupe/validation, paging incl. same names, search, wildcards, archived filter, open counts, no-store, query validation, workspace progress/overdue in firm time zone, PATCH, null fields, conflicts, archive variants, series stop, cross-tenant 404 with row untouched), `test_pagination.py`, `test_request_rules.py`, link-check cases; authz matrix rows. `make check` green (1200 backend, 102 web).
+- **Next:** T3.4 Templates API.
+
+### 2026-12-15 — T3.2 seeds + provision firm
+- **Done:** `app/seed/doc_types.json` (17 codes; `p60`, `p11d`, `vat_return` marked `GB`) and `system_templates.json` (*UK MTD quarterly*, *UK year-end*, *General onboarding*), validated by `app/seed/catalog.py` (Pydantic, same limits as the column CHECKs, item doc types must exist, cached) and loaded in `create_app()`. `templates/service.py::copy_system_templates` runs in `provision_firm`, inside the sign-up transaction. `GET /api/v1/doc-types` (S). `make openapi` regenerated the contract and RTK client.
+- **Decisions:** owner 2026-12-15, D-32: seeds as JSON, not YAML (PyYAML is only a dev dependency via moto). My default, not yet confirmed by the owner: `/doc-types` returns the whole catalogue, not filtered by the firm's country.
+- **Reviews:** code: no Must fix; seed-validation tests isolated per rule, item-count limits tested. Security: no Critical/High/Medium; L1 a broken seed file would have made sign-up return 500 only for unregistered addresses, fixed by loading the catalogue at startup (test: the app refuses to start); L2 security.md §2 now says a new account writes about 20 more rows.
+- **Tests:** seed catalogue unit tests; new firm gets exactly the three templates with items in order, separate rows per firm; sign-up creates them; `/doc-types` in the authz matrix. `make check` green (1096 backend, 102 web).
+- **Next:** T3.3 Clients API.
+
+### 2026-12-15 — T3.1 core-domain migration (0005)
+- **Done:** migration 0005 (`20261215_1621_core_domain.py`): `clients`, `checklist_templates`, `template_items`, `request_series`, `document_requests`, `request_items`, `notifications`, all RLS enabled + forced; `pg_trgm` + GIN trigram index for client search; definer `due_recurrences(p_today, p_limit)` (definer now reads `request_series`). Models in new `clients`, `templates`, `requests`, `notifications` modules (models only). Factories for every new table.
+- **Decisions (owner 2026-12-15, D-31):** composite tenant FKs `(firm_id, x_id)` onto `UNIQUE (firm_id, id)` (`SET NULL (col)` keeps `firm_id`); assignee and notification recipient are FKs onto `memberships(firm_id, user_id)` (removal unassigns / deletes notifications); notifications are one row per recipient (no `user_id NULL`). Plan label "0002" corrected to 0005.
+- **From reviews (no Must fix/Critical/High):** strict allow-list for `notifications.link_path` (tab/newline/`\`/`%`/dot-segment bypasses); `UNIQUE (firm_id, series_id, period_start)` + series requests must have a period; `period_order` rejects an end without a start; `p_limit` on `due_recurrences`; length caps (client email/phone/ref, `secondary_names` ≤ 10, `kind`, `expected_doc_type`, payload ≤ 4 KB); `request_items` `UNIQUE (firm_id, id)` for P4 uploads; indexes for user FKs.
+- **Tests:** `test_core_domain_schema.py` (per-table RLS, cross-tenant FK matrix incl. non-member assignee/recipient, member removal, CHECK limits both sides, link_path bypasses, deferred positions, series idempotency, ON DELETE, `due_recurrences` live firms + limit); firm hard-delete covers every new table. `make check` green (1076 backend, 102 web); `make openapi` no drift.
+- **Open for later:** `due_recurrences` returns series of archived clients/templates (T5.4 decides); per-user notification filtering is service-only (T3.9 matrix); `secondary_names` element length is Pydantic-only.
+- **Dev DB:** volume recreated (D-27) and migrated to 0005 on 2026-12-15 (owner approved). Runs on the default ports; another local project (`semantic-gateway`) also binds 5432/6379, so stop it before `make dev` (owner stopped it 2026-12-15).
+- **Next:** T3.2.
 
 ### 2026-12-15 — P2 phase review (closed)
 - **Tasks:** T2.1–T2.7 all done.

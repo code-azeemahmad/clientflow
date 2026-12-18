@@ -29,9 +29,11 @@ UNREACHABLE_VALKEY = "redis://127.0.0.1:1/0"  # nothing listens on port 1
 
 
 def _reset_connection_caches() -> None:
-    """Drop the cached engine, session factory and Valkey client (they read settings)."""
+    """Drop the cached engine, session factory, Valkey and storage clients (they read
+    settings)."""
     from app.core.db import get_engine, get_sessionmaker  # noqa: PLC0415
     from app.core.valkey import get_valkey  # noqa: PLC0415
+    from app.integrations.storage import get_storage  # noqa: PLC0415
 
     if get_engine.cache_info().currsize:
         get_engine().dispose()
@@ -40,6 +42,7 @@ def _reset_connection_caches() -> None:
     if get_valkey.cache_info().currsize:
         get_valkey().close()
     get_valkey.cache_clear()
+    get_storage.cache_clear()
 
 
 @pytest.fixture(autouse=True)

@@ -6,7 +6,7 @@ Target: **$0/month**. One Oracle Cloud Always Free Arm VM behind Cloudflare. Ima
 
 | Env | Runs where | Data | Email | LLM | Storage |
 |---|---|---|---|---|---|
-| local | Docker Compose on your laptop | Local PG | Mailpit (`http://localhost:8025`) | `fake` (or Gemini key) | `fake` or dev R2 bucket `clientflow-dev` |
+| local | Docker Compose on your laptop | Local PG | Mailpit (`http://localhost:8025`) | `fake` (or Gemini key) | moto server (`storage` service, emptied on restart; D-39) |
 | test/CI | GitHub Actions | testcontainers | fake | fake | moto |
 | production | Oracle VM | PG container + nightly backups | Resend (demo firms suppressed) | Gemini free tier | R2 `clientflow-docs` |
 
@@ -28,7 +28,7 @@ make seed-dev   # optional: a dev firm with sample data
 
 > **Role script changed (T1.2, D-27):** clusters initialised before 2026-12-14 lack `clientflow_definer`. The init scripts only run on an empty volume, so recreate the dev database once: `make down && docker volume rm clientflow_pgdata && make dev` (dev data only). Check the volume name with `docker volume ls`.
 
-`compose.dev.yml` services: `postgres` (18; init runs `infra/scripts/create_db_roles.sql` and the dev-only `create_db_roles.dev.sql`, passwords from `infra/compose/.env`), `valkey`, `mailpit`, `api` (Dockerfile `dev` target, uvicorn --reload, `app/` mounted read-only), `web` (`node:24-slim`, `pnpm dev`, container-owned `node_modules`/`.next` volumes; `API_INTERNAL_URL=http://api:8000` makes `next dev` forward `/api/*` to the API, which Nginx does in production); `worker` (queues `default,emails`) and `beat` run the api image; they do not reload on code changes (`docker compose -f infra/compose/compose.dev.yml restart worker beat`), and `worker-ai` is added with the first `ai` task (P6); optional profile `scan` (clamav) and `monitoring` (prometheus, grafana). Ports bind to `127.0.0.1`; host ports are overridable via `*_HOST_PORT` in `infra/compose/.env`. Default `SCANNER_BACKEND=fake` to save RAM locally.
+`compose.dev.yml` services: `postgres` (18; init runs `infra/scripts/create_db_roles.sql` and the dev-only `create_db_roles.dev.sql`, passwords from `infra/compose/.env`), `valkey`, `mailpit`, `storage` (moto as an S3 server on port 9000, `STORAGE_HOST_PORT`; presigned URLs use `http://storage.localhost:9000`; files vanish on restart), `api` (Dockerfile `dev` target, uvicorn --reload, `app/` mounted read-only), `web` (`node:24-slim`, `pnpm dev`, container-owned `node_modules`/`.next` volumes; `API_INTERNAL_URL=http://api:8000` makes `next dev` forward `/api/*` to the API, which Nginx does in production); `worker` (queues `default,emails`) and `beat` run the api image; they do not reload on code changes (`docker compose -f infra/compose/compose.dev.yml restart worker beat`), and `worker-ai` is added with the first `ai` task (P6); optional profile `scan` (clamav) and `monitoring` (prometheus, grafana). Ports bind to `127.0.0.1`; host ports are overridable via `*_HOST_PORT` in `infra/compose/.env`. Default `SCANNER_BACKEND=fake` to save RAM locally.
 
 ## 3. Configuration (env vars)
 
@@ -62,7 +62,7 @@ Not read by the API:
 3. **Oracle networking:** VCN security list ingress 22 (your IP), 80, 443; reserve a public IP.
 4. **Provision VM:** `infra/scripts/provision_vm.sh` → creates `deploy` user, disables password SSH, installs Docker Engine + compose plugin, `ufw` (allow 22, 80/443 from Cloudflare ranges only), `unattended-upgrades`, Docker log rotation, `/opt/clientflow` layout, cron for backups.
 5. **Cloudflare:** DNS `A app → VM IP` (proxied); SSL/TLS "Full (strict)"; create Origin CA certificate → `/opt/clientflow/certs/`; Always Use HTTPS; WAF managed rules on; rate-limit rule for `/api/v1/auth/*` and `/api/v1/demo/start`; optional Cloudflare Access (free) on `/grafana`.
-6. **R2:** buckets `clientflow-docs`, `clientflow-backups`; API tokens (app: object read/write on docs; backup: write on backups); CORS from `infra/r2/cors.json` (PUT/GET from `https://app.clientflow.example`, header `Content-Type`); lifecycle: abort incomplete multipart after 1 day; backups expire after 14 days.
+6. **R2:** buckets `clientflow-docs`, `clientflow-backups`; API tokens (app: object read/write on docs; backup: write on backups); CORS from `infra/r2/cors.json` (PUT only, from the app origin — replace the placeholder `https://app.clientflow.example` with the real domain before configuring the bucket — header `Content-Type`; the browser sets Content-Length itself; S3 `PutBucketCors` JSON, accepted by the dashboard's CORS editor). `infra/r2/cors.dev.json` (`http://localhost:3000`) is for the dev bucket `clientflow-dev` only, never the production bucket; lifecycle: abort incomplete multipart after 1 day; backups expire after 14 days.
 7. **Resend:** add domain `mail.clientflow.example`; add SPF, DKIM records in Cloudflare; DMARC `v=DMARC1; p=none; rua=mailto:…` (Gmail sender rules).
 8. **Gemini:** API key in Google AI Studio.
 9. **Paddle sandbox:** account, products/prices for solo/practice/firm (monthly/yearly), webhook → `https://app.clientflow.example/api/v1/webhooks/paddle`, client-side token.
@@ -84,7 +84,7 @@ services:
   migrate:    { image: ghcr.io/<you>/clientflow-api:${TAG}, command: alembic upgrade head, profiles: ["migrate"] }
   postgres:   { image: postgres:18, volumes: [pgdata:/var/lib/postgresql/data] }
   valkey:     { image: valkey/valkey:9, command: valkey-server --appendonly yes }
-  clamav:     { image: clamav/clamav:<arm64-tag>, volumes: [clamdb:/var/lib/clamav] }
+  clamav:     { image: clamav/clamav-debian:1.5, volumes: [clamdb:/var/lib/clamav] }  # arm64 (clamav/clamav is amd64-only)
   prometheus: { image: prom/prometheus, volumes: [../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro] }
   grafana:    { image: grafana/grafana, environment: [GF_SERVER_ROOT_URL=https://app.clientflow.example/grafana/, GF_SERVER_SERVE_FROM_SUB_PATH=true] }
   node-exporter: { image: prom/node-exporter }
@@ -115,7 +115,7 @@ ai-eval.yml (manual): run evals with GEMINI_API_KEY secret, upload report artifa
 
 Build arm64 natively on GitHub's Arm Linux runners (`runs-on: ubuntu-24.04-arm`, available for public repos — verify) to avoid slow QEMU emulation.
 
-**`ci.yml` today (T0.6):** jobs `api`, `web`, `security` run on every PR, push to `main` and weekly (new advisories). They call the same Makefile targets as `make check`. `security` runs gitleaks (full history + tree, with a config written by the workflow; in-repo `.gitleaks.toml`, `.gitleaksignore` and `gitleaks:allow` are ignored so a PR cannot disable its own scan), `infra/scripts/check_forbidden_files.sh` (CI copy of the pre-commit file guards), pip-audit (runtime + dev deps, `--strict`) and `pnpm audit --audit-level high`. Actions are pinned by SHA; gitleaks is a checksum-verified binary; pnpm is the hash-pinned `packageManager` version. The other jobs above arrive with their phases (migrations/OpenAPI P1, e2e P4, images P8).
+**`ci.yml` today (T0.6):** jobs `api`, `web`, `security` run on every PR, push to `main` and weekly (new advisories). They call the same Makefile targets as `make check`. `security` runs gitleaks (full history + tree, with a config written by the workflow; in-repo `.gitleaks.toml`, `.gitleaksignore` and `gitleaks:allow` are ignored so a PR cannot disable its own scan), `infra/scripts/check_forbidden_files.sh` (CI copy of the pre-commit file guards), pip-audit (runtime + dev deps, `--strict`) and `pnpm audit --audit-level high`. Actions are pinned by SHA; gitleaks is a checksum-verified binary; pnpm is the hash-pinned `packageManager` version. The other jobs above arrive with their phases (migrations/OpenAPI P1, e2e P4, images P8). **T4.6:** job `clamav` (not a required check: it depends on ClamAV's signature mirror) starts `clamav/clamav-debian:1.5` with `infra/clamav/clamd.conf` after checkout, waits for `clamdcheck.sh`, and runs `tests/integration/test_clamd_live.py` (EICAR found, a clean PDF passes, a stream past `StreamMaxLength` gets no verdict); locally that file is skipped unless `CLAMD_TEST_HOST` is set.
 
 **Audit findings without a fix:** don't weaken the gate. Add the advisory ID to the job (`pip-audit --ignore-vuln <ID>` / `pnpm.auditConfig.ignoreGhsas` in `apps/web/package.json`) with a comment naming the reason and a review date, and note it in `progress.md`.
 

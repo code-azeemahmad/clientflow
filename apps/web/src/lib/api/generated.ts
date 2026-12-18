@@ -1,5 +1,16 @@
 import { baseApi as api } from "./baseApi";
-export const addTagTypes = ["auth", "firm", "ops"] as const;
+export const addTagTypes = [
+  "auth",
+  "clients",
+  "dashboard",
+  "templates",
+  "firm",
+  "ops",
+  "notifications",
+  "portal",
+  "requests",
+  "uploads",
+] as const;
 const injectedRtkApi = api
   .enhanceEndpoints({
     addTagTypes,
@@ -94,6 +105,61 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["auth"],
       }),
+      listClients: build.query<ListClientsApiResponse, ListClientsApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/clients`,
+          params: {
+            q: queryArg.q,
+            archived: queryArg.archived,
+            limit: queryArg.limit,
+            cursor: queryArg.cursor,
+          },
+        }),
+        providesTags: ["clients"],
+      }),
+      createClient: build.mutation<CreateClientApiResponse, CreateClientApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/api/v1/clients`,
+            method: "POST",
+            body: queryArg.clientCreate,
+          }),
+          invalidatesTags: ["clients"],
+        },
+      ),
+      getClient: build.query<GetClientApiResponse, GetClientApiArg>({
+        query: (queryArg) => ({ url: `/api/v1/clients/${queryArg.clientId}` }),
+        providesTags: ["clients"],
+      }),
+      updateClient: build.mutation<UpdateClientApiResponse, UpdateClientApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/api/v1/clients/${queryArg.clientId}`,
+            method: "PATCH",
+            body: queryArg.clientUpdate,
+          }),
+          invalidatesTags: ["clients"],
+        },
+      ),
+      archiveClient: build.mutation<
+        ArchiveClientApiResponse,
+        ArchiveClientApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/clients/${queryArg.clientId}/archive`,
+          method: "POST",
+          body: queryArg.body,
+        }),
+        invalidatesTags: ["clients"],
+      }),
+      getSummary: build.query<GetSummaryApiResponse, GetSummaryApiArg>({
+        query: () => ({ url: `/api/v1/dashboard/summary` }),
+        providesTags: ["dashboard"],
+      }),
+      listDocTypes: build.query<ListDocTypesApiResponse, ListDocTypesApiArg>({
+        query: () => ({ url: `/api/v1/doc-types` }),
+        providesTags: ["templates"],
+      }),
       getFirmSettings: build.query<
         GetFirmSettingsApiResponse,
         GetFirmSettingsApiArg
@@ -152,6 +218,278 @@ const injectedRtkApi = api
         query: () => ({ url: `/api/v1/healthz` }),
         providesTags: ["ops"],
       }),
+      listNotifications: build.query<
+        ListNotificationsApiResponse,
+        ListNotificationsApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/notifications`,
+          params: {
+            unread: queryArg.unread,
+            limit: queryArg.limit,
+            cursor: queryArg.cursor,
+          },
+        }),
+        providesTags: ["notifications"],
+      }),
+      markRead: build.mutation<MarkReadApiResponse, MarkReadApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/notifications/read`,
+          method: "POST",
+          body: queryArg.markRead,
+        }),
+        invalidatesTags: ["notifications"],
+      }),
+      proposeNotApplicable: build.mutation<
+        ProposeNotApplicableApiResponse,
+        ProposeNotApplicableApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/portal/items/${queryArg.itemId}/not-applicable`,
+          method: "POST",
+          body: queryArg.notApplicableIn,
+        }),
+        invalidatesTags: ["portal"],
+      }),
+      portalLogout: build.mutation<PortalLogoutApiResponse, PortalLogoutApiArg>(
+        {
+          query: () => ({ url: `/api/v1/portal/logout`, method: "POST" }),
+          invalidatesTags: ["portal"],
+        },
+      ),
+      getPortalRequest: build.query<
+        GetPortalRequestApiResponse,
+        GetPortalRequestApiArg
+      >({
+        query: () => ({ url: `/api/v1/portal/request` }),
+        providesTags: ["portal"],
+      }),
+      startPortalSession: build.mutation<
+        StartPortalSessionApiResponse,
+        StartPortalSessionApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/portal/session`,
+          method: "POST",
+          body: queryArg.sessionStart,
+        }),
+        invalidatesTags: ["portal"],
+      }),
+      createUpload: build.mutation<CreateUploadApiResponse, CreateUploadApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/api/v1/portal/uploads`,
+            method: "POST",
+            body: queryArg.uploadCreate,
+          }),
+          invalidatesTags: ["portal"],
+        },
+      ),
+      deleteUpload: build.mutation<DeleteUploadApiResponse, DeleteUploadApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/api/v1/portal/uploads/${queryArg.uploadId}`,
+            method: "DELETE",
+          }),
+          invalidatesTags: ["portal"],
+        },
+      ),
+      completeUpload: build.mutation<
+        CompleteUploadApiResponse,
+        CompleteUploadApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/portal/uploads/${queryArg.uploadId}/complete`,
+          method: "POST",
+        }),
+        invalidatesTags: ["portal"],
+      }),
+      listRequests: build.query<ListRequestsApiResponse, ListRequestsApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/requests`,
+          params: {
+            status: queryArg.status,
+            client_id: queryArg.clientId,
+            due_before: queryArg.dueBefore,
+            assigned_to: queryArg.assignedTo,
+            limit: queryArg.limit,
+            cursor: queryArg.cursor,
+          },
+        }),
+        providesTags: ["requests"],
+      }),
+      createRequest: build.mutation<
+        CreateRequestApiResponse,
+        CreateRequestApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/requests`,
+          method: "POST",
+          body: queryArg.requestCreate,
+        }),
+        invalidatesTags: ["requests"],
+      }),
+      getRequest: build.query<GetRequestApiResponse, GetRequestApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}`,
+        }),
+        providesTags: ["requests"],
+      }),
+      updateRequest: build.mutation<
+        UpdateRequestApiResponse,
+        UpdateRequestApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}`,
+          method: "PATCH",
+          body: queryArg.requestUpdate,
+        }),
+        invalidatesTags: ["requests"],
+      }),
+      cancelRequest: build.mutation<
+        CancelRequestApiResponse,
+        CancelRequestApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}/cancel`,
+          method: "POST",
+        }),
+        invalidatesTags: ["requests"],
+      }),
+      addItem: build.mutation<AddItemApiResponse, AddItemApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}/items`,
+          method: "POST",
+          body: queryArg.templateItemIn,
+        }),
+        invalidatesTags: ["requests"],
+      }),
+      deleteItem: build.mutation<DeleteItemApiResponse, DeleteItemApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}/items/${queryArg.itemId}`,
+          method: "DELETE",
+        }),
+        invalidatesTags: ["requests"],
+      }),
+      updateItem: build.mutation<UpdateItemApiResponse, UpdateItemApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}/items/${queryArg.itemId}`,
+          method: "PATCH",
+          body: queryArg.itemUpdate,
+        }),
+        invalidatesTags: ["requests"],
+      }),
+      rotatePortalLink: build.mutation<
+        RotatePortalLinkApiResponse,
+        RotatePortalLinkApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}/portal-link`,
+          method: "POST",
+        }),
+        invalidatesTags: ["requests"],
+      }),
+      previewPortal: build.mutation<
+        PreviewPortalApiResponse,
+        PreviewPortalApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}/preview-portal`,
+          method: "POST",
+        }),
+        invalidatesTags: ["requests"],
+      }),
+      sendRequest: build.mutation<SendRequestApiResponse, SendRequestApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}/send`,
+          method: "POST",
+        }),
+        invalidatesTags: ["requests"],
+      }),
+      listTemplates: build.query<ListTemplatesApiResponse, ListTemplatesApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/api/v1/templates`,
+            params: {
+              archived: queryArg.archived,
+            },
+          }),
+          providesTags: ["templates"],
+        },
+      ),
+      createTemplate: build.mutation<
+        CreateTemplateApiResponse,
+        CreateTemplateApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/templates`,
+          method: "POST",
+          body: queryArg.templateIn,
+        }),
+        invalidatesTags: ["templates"],
+      }),
+      archiveTemplate: build.mutation<
+        ArchiveTemplateApiResponse,
+        ArchiveTemplateApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/templates/${queryArg.templateId}`,
+          method: "DELETE",
+        }),
+        invalidatesTags: ["templates"],
+      }),
+      getTemplate: build.query<GetTemplateApiResponse, GetTemplateApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/templates/${queryArg.templateId}`,
+        }),
+        providesTags: ["templates"],
+      }),
+      replaceTemplate: build.mutation<
+        ReplaceTemplateApiResponse,
+        ReplaceTemplateApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/templates/${queryArg.templateId}`,
+          method: "PUT",
+          body: queryArg.templateIn,
+        }),
+        invalidatesTags: ["templates"],
+      }),
+      deleteRequestUpload: build.mutation<
+        DeleteRequestUploadApiResponse,
+        DeleteRequestUploadApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/uploads/${queryArg.uploadId}`,
+          method: "DELETE",
+        }),
+        invalidatesTags: ["uploads"],
+      }),
+      moveUpload: build.mutation<MoveUploadApiResponse, MoveUploadApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/uploads/${queryArg.uploadId}`,
+          method: "PATCH",
+          body: queryArg.uploadMove,
+        }),
+        invalidatesTags: ["uploads"],
+      }),
+      getDownloadUrl: build.query<
+        GetDownloadUrlApiResponse,
+        GetDownloadUrlApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/uploads/${queryArg.uploadId}/download-url`,
+        }),
+        providesTags: ["uploads"],
+      }),
+      getPreviewUrl: build.query<GetPreviewUrlApiResponse, GetPreviewUrlApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/api/v1/uploads/${queryArg.uploadId}/preview-url`,
+          }),
+          providesTags: ["uploads"],
+        },
+      ),
     }),
     overrideExisting: false,
   });
@@ -199,6 +537,42 @@ export type VerifyEmailApiResponse = unknown;
 export type VerifyEmailApiArg = {
   verifyEmailRequest: VerifyEmailRequestWrite;
 };
+export type ListClientsApiResponse =
+  /** status 200 Successful Response */ ClientPage;
+export type ListClientsApiArg = {
+  q?: string | null;
+  archived?: boolean;
+  limit?: number;
+  cursor?: string | null;
+};
+export type CreateClientApiResponse =
+  /** status 201 Successful Response */ ClientOut;
+export type CreateClientApiArg = {
+  clientCreate: ClientCreate;
+};
+export type GetClientApiResponse =
+  /** status 200 Successful Response */ ClientWorkspace;
+export type GetClientApiArg = {
+  clientId: string;
+};
+export type UpdateClientApiResponse =
+  /** status 200 Successful Response */ ClientOut;
+export type UpdateClientApiArg = {
+  clientId: string;
+  clientUpdate: ClientUpdate;
+};
+export type ArchiveClientApiResponse =
+  /** status 200 Successful Response */ ClientOut;
+export type ArchiveClientApiArg = {
+  clientId: string;
+  body: ArchiveRequest | null;
+};
+export type GetSummaryApiResponse =
+  /** status 200 Successful Response */ DashboardSummary;
+export type GetSummaryApiArg = void;
+export type ListDocTypesApiResponse =
+  /** status 200 Successful Response */ DocTypeList;
+export type ListDocTypesApiArg = void;
 export type GetFirmSettingsApiResponse =
   /** status 200 Successful Response */ FirmSettings;
 export type GetFirmSettingsApiArg = void;
@@ -229,6 +603,156 @@ export type RemoveMemberApiArg = {
 export type HealthzApiResponse =
   /** status 200 Successful Response */ HealthResponse;
 export type HealthzApiArg = void;
+export type ListNotificationsApiResponse =
+  /** status 200 Successful Response */ NotificationPage;
+export type ListNotificationsApiArg = {
+  unread?: boolean;
+  limit?: number;
+  cursor?: string | null;
+};
+export type MarkReadApiResponse = unknown;
+export type MarkReadApiArg = {
+  markRead: MarkRead;
+};
+export type ProposeNotApplicableApiResponse =
+  /** status 200 Successful Response */ PortalView;
+export type ProposeNotApplicableApiArg = {
+  itemId: string;
+  notApplicableIn: NotApplicableIn;
+};
+export type PortalLogoutApiResponse = unknown;
+export type PortalLogoutApiArg = void;
+export type GetPortalRequestApiResponse =
+  /** status 200 Successful Response */ PortalView;
+export type GetPortalRequestApiArg = void;
+export type StartPortalSessionApiResponse =
+  /** status 200 Successful Response */ SessionStarted;
+export type StartPortalSessionApiArg = {
+  sessionStart: SessionStart;
+};
+export type CreateUploadApiResponse =
+  /** status 201 Successful Response */ UploadCreated;
+export type CreateUploadApiArg = {
+  uploadCreate: UploadCreate;
+};
+export type DeleteUploadApiResponse = unknown;
+export type DeleteUploadApiArg = {
+  uploadId: string;
+};
+export type CompleteUploadApiResponse =
+  /** status 202 Successful Response */ UploadCompleted;
+export type CompleteUploadApiArg = {
+  uploadId: string;
+};
+export type ListRequestsApiResponse =
+  /** status 200 Successful Response */ RequestPage;
+export type ListRequestsApiArg = {
+  status?: ("draft" | "sent" | "in_progress" | "complete" | "cancelled") | null;
+  clientId?: string | null;
+  dueBefore?: string | null;
+  assignedTo?: string | null;
+  limit?: number;
+  cursor?: string | null;
+};
+export type CreateRequestApiResponse =
+  /** status 201 Successful Response */ RequestDetail;
+export type CreateRequestApiArg = {
+  requestCreate: RequestCreate;
+};
+export type GetRequestApiResponse =
+  /** status 200 Successful Response */ RequestDetail;
+export type GetRequestApiArg = {
+  requestId: string;
+};
+export type UpdateRequestApiResponse =
+  /** status 200 Successful Response */ RequestDetail;
+export type UpdateRequestApiArg = {
+  requestId: string;
+  requestUpdate: RequestUpdate;
+};
+export type CancelRequestApiResponse =
+  /** status 200 Successful Response */ RequestDetail;
+export type CancelRequestApiArg = {
+  requestId: string;
+};
+export type AddItemApiResponse =
+  /** status 201 Successful Response */ RequestDetail;
+export type AddItemApiArg = {
+  requestId: string;
+  templateItemIn: TemplateItemIn;
+};
+export type DeleteItemApiResponse = unknown;
+export type DeleteItemApiArg = {
+  requestId: string;
+  itemId: string;
+};
+export type UpdateItemApiResponse =
+  /** status 200 Successful Response */ RequestDetail;
+export type UpdateItemApiArg = {
+  requestId: string;
+  itemId: string;
+  itemUpdate: ItemUpdate;
+};
+export type RotatePortalLinkApiResponse =
+  /** status 200 Successful Response */ PortalLinkOut;
+export type RotatePortalLinkApiArg = {
+  requestId: string;
+};
+export type PreviewPortalApiResponse =
+  /** status 200 Successful Response */ PreviewOut;
+export type PreviewPortalApiArg = {
+  requestId: string;
+};
+export type SendRequestApiResponse =
+  /** status 200 Successful Response */ SendResult;
+export type SendRequestApiArg = {
+  requestId: string;
+};
+export type ListTemplatesApiResponse =
+  /** status 200 Successful Response */ TemplateList;
+export type ListTemplatesApiArg = {
+  archived?: boolean;
+};
+export type CreateTemplateApiResponse =
+  /** status 201 Successful Response */ TemplateOut;
+export type CreateTemplateApiArg = {
+  templateIn: TemplateIn;
+};
+export type ArchiveTemplateApiResponse = unknown;
+export type ArchiveTemplateApiArg = {
+  templateId: string;
+};
+export type GetTemplateApiResponse =
+  /** status 200 Successful Response */ TemplateOut;
+export type GetTemplateApiArg = {
+  templateId: string;
+};
+export type ReplaceTemplateApiResponse =
+  /** status 200 Successful Response */ TemplateOut;
+export type ReplaceTemplateApiArg = {
+  templateId: string;
+  templateIn: TemplateIn;
+};
+export type DeleteRequestUploadApiResponse = unknown;
+export type DeleteRequestUploadApiArg = {
+  uploadId: string;
+};
+export type MoveUploadApiResponse =
+  /** status 200 Successful Response */ RequestDetail;
+export type MoveUploadApiArg = {
+  uploadId: string;
+  uploadMove: UploadMove;
+};
+export type GetDownloadUrlApiResponse =
+  /** status 200 Successful Response */ DownloadUrlOut;
+export type GetDownloadUrlApiArg = {
+  uploadId: string;
+};
+export type GetPreviewUrlApiResponse =
+  /** status 200 Successful Response */ DownloadUrlOut;
+export type GetPreviewUrlApiArg = {
+  uploadId: string;
+};
 export type FieldError = {
   code: string;
   field: string;
@@ -330,6 +854,85 @@ export type VerifyEmailRequestWrite = {
   password: string;
   token: string;
 };
+export type ClientListItem = {
+  display_name: string;
+  email: string;
+  email_status: "ok" | "bounced" | "unsubscribed";
+  id: string;
+  open_requests: number;
+};
+export type ClientPage = {
+  items: ClientListItem[];
+  next_cursor: string | null;
+};
+export type ClientOut = {
+  archived_at: string | null;
+  created_at: string;
+  display_name: string;
+  email: string;
+  email_status: "ok" | "bounced" | "unsubscribed";
+  external_ref: string | null;
+  id: string;
+  notes: string | null;
+  phone: string | null;
+  secondary_names: string[];
+  updated_at: string;
+};
+export type ClientCreate = {
+  display_name: string;
+  email: string;
+  external_ref?: string | null;
+  notes?: string | null;
+  phone?: string | null;
+  secondary_names?: string[];
+};
+export type Progress = {
+  done: number;
+  total: number;
+};
+export type RequestSummary = {
+  due_date: string;
+  id: string;
+  overdue: boolean;
+  progress: Progress;
+  status: "draft" | "sent" | "in_progress" | "complete" | "cancelled";
+  title: string;
+};
+export type ClientWorkspace = {
+  client: ClientOut;
+  requests: RequestSummary[];
+};
+export type ClientUpdate = {
+  display_name?: string | null;
+  email?: string | null;
+  external_ref?: string | null;
+  notes?: string | null;
+  phone?: string | null;
+  secondary_names?: string[] | null;
+};
+export type ArchiveRequest = {
+  cancel_open_requests?: boolean;
+};
+export type DashboardSummary = {
+  /** Items of sent or in-progress requests waiting for staff: received or proposed as not applicable */
+  awaiting_review: number;
+  /** Done items (accepted or not applicable) of sent or in-progress requests, as a whole percent rounded down; null when they have no items */
+  completion_pct: number | null;
+  /** Sent or in-progress requests due today or in the next 7 days */
+  due_7d: number;
+  /** Requests in draft, sent or in progress */
+  open: number;
+  /** Sent or in-progress requests past their due date */
+  overdue: number;
+};
+export type DocTypeOut = {
+  code: string;
+  country: string | null;
+  label: string;
+};
+export type DocTypeList = {
+  items: DocTypeOut[];
+};
 export type FirmSettings = {
   ai_confidence_threshold: string;
   ai_enabled: boolean;
@@ -382,6 +985,272 @@ export type MemberList = {
 export type HealthResponse = {
   status: "ok";
 };
+export type NotificationOut = {
+  created_at: string;
+  id: string;
+  kind: string;
+  link_path: string | null;
+  payload: {
+    [key: string]: any;
+  };
+  read_at: string | null;
+  title: string;
+};
+export type NotificationPage = {
+  items: NotificationOut[];
+  next_cursor: string | null;
+};
+export type MarkRead = {
+  all?: boolean;
+  ids?: string[] | null;
+};
+export type PortalFirm = {
+  is_demo: boolean;
+  name: string;
+};
+export type PortalUpload = {
+  filename: string;
+  id: string;
+  state:
+    | "uploading"
+    | "checking"
+    | "looks_good"
+    | "warning"
+    | "rejected_by_staff"
+    | "accepted"
+    | "file_rejected";
+  warning?: string | null;
+};
+export type PortalItem = {
+  allow_multiple: boolean;
+  help_text: string | null;
+  id: string;
+  required: boolean;
+  status:
+    | "missing"
+    | "received"
+    | "accepted"
+    | "rejected"
+    | "not_applicable"
+    | "na_proposed";
+  status_note: string | null;
+  title: string;
+  uploads: PortalUpload[];
+};
+export type PortalRequest = {
+  due_date: string;
+  status: "draft" | "sent" | "in_progress" | "complete" | "cancelled";
+  title: string;
+};
+export type PortalView = {
+  firm: PortalFirm;
+  is_preview: boolean;
+  items: PortalItem[];
+  request: PortalRequest;
+};
+export type NotApplicableIn = {
+  note: string;
+};
+export type SessionStarted = {
+  firm_name: string;
+  request_title: string;
+};
+export type SessionStart = {
+  token: string;
+};
+export type UploadHeaders = {
+  "Content-Type": string;
+};
+export type UploadCreated = {
+  expires_at: string;
+  headers: UploadHeaders;
+  upload_id: string;
+  url: string;
+};
+export type UploadCreate = {
+  content_type: "application/pdf" | "image/jpeg" | "image/png";
+  filename: string;
+  item_id: string;
+  size_bytes: number;
+};
+export type UploadCompleted = {
+  state: "checking" | "file_rejected";
+};
+export type ClientRef = {
+  display_name: string;
+  id: string;
+};
+export type RequestListItem = {
+  assigned_user_id: string | null;
+  client: ClientRef;
+  due_date: string;
+  id: string;
+  overdue: boolean;
+  progress: Progress;
+  status: "draft" | "sent" | "in_progress" | "complete" | "cancelled";
+  title: string;
+};
+export type RequestPage = {
+  items: RequestListItem[];
+  next_cursor: string | null;
+};
+export type RequestItemOut = {
+  allow_multiple: boolean;
+  expected_doc_type: string;
+  help_text: string | null;
+  id: string;
+  position: number;
+  required: boolean;
+  reviewed_at: string | null;
+  reviewed_by: string | null;
+  status:
+    | "missing"
+    | "received"
+    | "accepted"
+    | "rejected"
+    | "not_applicable"
+    | "na_proposed";
+  status_note: string | null;
+  title: string;
+};
+export type Reminders = {
+  enabled?: boolean;
+  interval_days?: number;
+  max_reminders?: number;
+  overdue_interval_days?: number;
+  send_on_due_date?: boolean;
+};
+export type RequestOut = {
+  assigned_user_id: string | null;
+  cancelled_at: string | null;
+  client: ClientRef;
+  completed_at: string | null;
+  created_at: string;
+  created_by: string;
+  due_date: string;
+  id: string;
+  next_reminder_at: string | null;
+  overdue: boolean;
+  period_end: string | null;
+  period_start: string | null;
+  progress: Progress;
+  reminder_count: number;
+  reminders: Reminders;
+  sent_at: string | null;
+  status: "draft" | "sent" | "in_progress" | "complete" | "cancelled";
+  title: string;
+  updated_at: string;
+};
+export type UploadOut = {
+  content_type: string;
+  created_at: string;
+  filename: string;
+  id: string;
+  item_id: string | null;
+  page_count: number | null;
+  scanned_at: string | null;
+  size_bytes: number;
+  status:
+    "pending_upload" | "scanning" | "clean" | "infected" | "rejected_type";
+  uploaded_by_kind: "client" | "staff" | "seed";
+};
+export type RequestDetail = {
+  items: RequestItemOut[];
+  request: RequestOut;
+  uploads: UploadOut[];
+};
+export type TemplateItemIn = {
+  allow_multiple?: boolean;
+  expected_doc_type?: string;
+  help_text?: string | null;
+  required?: boolean;
+  title: string;
+};
+export type RequestCreate = {
+  assigned_user_id?: string | null;
+  client_id: string;
+  due_date: string;
+  items?: TemplateItemIn[] | null;
+  period_end?: string | null;
+  period_start?: string | null;
+  reminders?: Reminders;
+  template_id?: string | null;
+  title: string;
+};
+export type RemindersUpdate = {
+  enabled?: boolean | null;
+  interval_days?: number | null;
+  max_reminders?: number | null;
+  overdue_interval_days?: number | null;
+  send_on_due_date?: boolean | null;
+};
+export type RequestUpdate = {
+  assigned_user_id?: string | null;
+  due_date?: string | null;
+  reminders?: RemindersUpdate | null;
+  title?: string | null;
+};
+export type ItemUpdate = {
+  position?: number | null;
+  status?: ("accepted" | "rejected" | "not_applicable" | "missing") | null;
+  status_note?: string | null;
+};
+export type PortalLinkOut = {
+  expires_at: string;
+  url: string;
+};
+export type PreviewOut = {
+  redirect: "/p/preview";
+};
+export type SendResult = {
+  expires_at: string;
+  sent_at: string;
+  url: string;
+};
+export type TemplateSummary = {
+  default_recurrence: "none" | "monthly" | "quarterly" | "annual";
+  description: string | null;
+  id: string;
+  is_archived: boolean;
+  item_count: number;
+  name: string;
+  updated_at: string;
+};
+export type TemplateList = {
+  items: TemplateSummary[];
+};
+export type TemplateItemOut = {
+  allow_multiple: boolean;
+  expected_doc_type: string;
+  help_text: string | null;
+  id: string;
+  position: number;
+  required: boolean;
+  title: string;
+};
+export type TemplateOut = {
+  created_at: string;
+  default_recurrence: "none" | "monthly" | "quarterly" | "annual";
+  description: string | null;
+  id: string;
+  is_archived: boolean;
+  items: TemplateItemOut[];
+  name: string;
+  updated_at: string;
+};
+export type TemplateIn = {
+  default_recurrence?: "none" | "monthly" | "quarterly" | "annual";
+  description?: string | null;
+  items: TemplateItemIn[];
+  name: string;
+};
+export type UploadMove = {
+  item_id: string;
+};
+export type DownloadUrlOut = {
+  expires_at: string;
+  url: string;
+};
 export const {
   useCsrfQuery,
   useLazyCsrfQuery,
@@ -397,6 +1266,17 @@ export const {
   useResetPasswordMutation,
   useSignupMutation,
   useVerifyEmailMutation,
+  useListClientsQuery,
+  useLazyListClientsQuery,
+  useCreateClientMutation,
+  useGetClientQuery,
+  useLazyGetClientQuery,
+  useUpdateClientMutation,
+  useArchiveClientMutation,
+  useGetSummaryQuery,
+  useLazyGetSummaryQuery,
+  useListDocTypesQuery,
+  useLazyListDocTypesQuery,
   useGetFirmSettingsQuery,
   useLazyGetFirmSettingsQuery,
   useUpdateFirmSettingsMutation,
@@ -409,4 +1289,41 @@ export const {
   useRemoveMemberMutation,
   useHealthzQuery,
   useLazyHealthzQuery,
+  useListNotificationsQuery,
+  useLazyListNotificationsQuery,
+  useMarkReadMutation,
+  useProposeNotApplicableMutation,
+  usePortalLogoutMutation,
+  useGetPortalRequestQuery,
+  useLazyGetPortalRequestQuery,
+  useStartPortalSessionMutation,
+  useCreateUploadMutation,
+  useDeleteUploadMutation,
+  useCompleteUploadMutation,
+  useListRequestsQuery,
+  useLazyListRequestsQuery,
+  useCreateRequestMutation,
+  useGetRequestQuery,
+  useLazyGetRequestQuery,
+  useUpdateRequestMutation,
+  useCancelRequestMutation,
+  useAddItemMutation,
+  useDeleteItemMutation,
+  useUpdateItemMutation,
+  useRotatePortalLinkMutation,
+  usePreviewPortalMutation,
+  useSendRequestMutation,
+  useListTemplatesQuery,
+  useLazyListTemplatesQuery,
+  useCreateTemplateMutation,
+  useArchiveTemplateMutation,
+  useGetTemplateQuery,
+  useLazyGetTemplateQuery,
+  useReplaceTemplateMutation,
+  useDeleteRequestUploadMutation,
+  useMoveUploadMutation,
+  useGetDownloadUrlQuery,
+  useLazyGetDownloadUrlQuery,
+  useGetPreviewUrlQuery,
+  useLazyGetPreviewUrlQuery,
 } = injectedRtkApi;

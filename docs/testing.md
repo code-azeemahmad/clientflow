@@ -48,6 +48,7 @@ Coverage target: ≥ 80 % lines on `app/modules/*/service.py` and `app/core/`; d
 1. **staff-onboarding:** signup → open Mailpit → verify → login → MFA enrol (TOTP generated in test with the secret) → recovery codes → dashboard → settings → invite a colleague → the colleague accepts in a second browser context and signs in → the owner sees the member → sign out. Email links must point at the E2E base URL (`APP_BASE_URL`).
 2. **request-loop:** create client → request from *UK MTD quarterly* → send → read portal link from Mailpit → portal upload PDF → "Looks good" → staff accepts all → request complete → report CSV downloads.
 3. **reject-loop:** staff rejects with note → client email in Mailpit → client re-uploads → accepted.
+   **portal-upload** (T4.9, until P5 emails the link): staff open the preview and send → the client opens the link on a 360 px screen, uploads a PDF and a PNG ("Looks good" after the real worker's scan) and says they don't have the other document → staff see the bell, preview, download and review → "All done" in the portal.
 4. **mismatch-warning:** fake LLM returns wrong_type for filename `*-wrongtype.pdf` → portal warning visible.
 5. **demo:** landing → "Try the demo" → dashboard with seeded data → "Open as client" → portal preview banner → Outbox shows suppressed email.
 6. **a11y:** axe on landing, login, dashboard, request detail, portal (no serious/critical violations).
@@ -57,7 +58,7 @@ Coverage target: ≥ 80 % lines on `app/modules/*/service.py` and `app/core/`; d
 | Feature | Accepted when |
 |---|---|
 | Auth | E2E 1 passes; all P2 tests green; MFA cannot be bypassed on any S route (authz matrix) |
-| Tenant isolation | Cross-tenant matrix covers every `S` route with a foreign id → 404; RLS schema test green |
+| Tenant isolation | Cross-tenant matrix covers every `S`/`O` route with a foreign id in the path → 404 like a missing id, and every id in a body or query (listed from OpenAPI); RLS schema test green |
 | Request loop | E2E 2 and 3 pass; request status derived correctly in all table-driven cases |
 | Uploads | Only clean files downloadable; oversize and wrong-type files deleted; EICAR blocked (real clamd job) |
 | Reminders | Simulated 30-day timeline (freezegun) sends exactly the expected reminders, none in quiet hours, none after completion |
@@ -77,4 +78,6 @@ make check           # lint + typecheck + test + test-web (run before every PR)
 uv run python -m evals.run_eval --provider gemini   # manual AI eval
 ```
 
-Local E2E needs `FIELD_ENCRYPTION_KEY` in `apps/api/.env` (`make dev-key`) and the browser's system libraries (`pnpm exec playwright install --with-deps chromium`, which needs sudo). Without sudo, run the tests in the `mcr.microsoft.com/playwright` image with `--network host`. The signup and sign-in rate limits allow a few dozen runs an hour against one stack.
+Local E2E needs `FIELD_ENCRYPTION_KEY` in `apps/api/.env` (`make dev-key`) and the browser's system libraries (`pnpm exec playwright install --with-deps chromium`, which needs sudo). Without sudo, run them in the `mcr.microsoft.com/playwright` image: on the `clientflow_default` network with `MAILPIT_URL=http://mailpit:8025` and `E2E_HOST_RULES="MAP localhost:3000 web:3000, MAP storage.localhost:9000 storage:9000"` (the app keeps its public names), or with `--network host`. The signup and sign-in rate limits allow a few dozen runs an hour against one stack.
+
+Timing checks against seeded data carry `@pytest.mark.slow` (the dashboard p95 with 300 clients, NFR-04). They run with `make test`/`make check` and in CI; the limit has wide margin (78 ms measured against 300 ms). Skip them locally with `uv run pytest -m "not slow"`.

@@ -26,6 +26,7 @@ from app.modules.auth.models import AuthToken, User
 from app.modules.auth.schemas import SignupRequest
 from app.modules.auth.service import sign_up, verify_email
 from app.modules.firms.models import Firm, Membership
+from app.modules.templates.models import ChecklistTemplate
 from app.workers.celery_app import celery_app
 from app.workers.tasks import emails as email_tasks
 from tests.factories import make_firm, make_staff, make_user
@@ -128,6 +129,16 @@ def test_signup_creates_the_firm_and_its_unverified_owner(
     assert timedelta(days=13) < firm.trial_ends_at - datetime.now(UTC) <= timedelta(days=14)
     assert (membership.user_id, membership.role) == (user.id, "owner")
     assert _audit_actions(firm_id) == ["firm.created", "auth.signed_up"]
+
+
+def test_signup_gives_the_new_firm_the_three_system_templates(
+    api: TestClient, outbox: list[EmailMessage]
+) -> None:
+    _signup(api)
+
+    with tenant_session(_firm_of(_user().id)) as db:
+        names = set(db.execute(select(ChecklistTemplate.name)).scalars())
+    assert names == {"UK MTD quarterly", "UK year-end", "General onboarding"}
 
 
 def test_signup_emails_a_single_use_link_and_stores_only_its_hash(

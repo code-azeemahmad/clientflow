@@ -8,14 +8,22 @@ const VARIANTS = {
   danger: "bg-danger text-white hover:bg-danger/90",
 } as const;
 
+/** `touch`: the client portal's 44 px targets and 16 px text (docs/design.md §7, §8). */
+const SIZES = {
+  default: "min-h-10 text-sm",
+  touch: "min-h-11 text-base",
+} as const;
+
 type ButtonProps = ComponentProps<"button"> & {
   variant?: keyof typeof VARIANTS;
   loading?: boolean;
+  size?: keyof typeof SIZES;
 };
 
 export function Button({
   variant = "primary",
   loading = false,
+  size = "default",
   disabled,
   className = "",
   children,
@@ -27,7 +35,7 @@ export function Button({
       type={type}
       disabled={Boolean(disabled) || loading}
       aria-busy={loading || undefined}
-      className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-control px-4 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${VARIANTS[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-control px-4 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${SIZES[size]} ${VARIANTS[variant]} ${className}`}
       {...props}
     >
       {loading ? (

@@ -41,7 +41,7 @@ Versions were checked against npm/PyPI and official sites on **2026-12-13**. Pin
 | **Oracle Cloud Always Free** — Ampere A1 VM | **2 OCPU / 12 GB RAM** total since 2026-08-18 (previously 4/24); 200 GB block storage | Runs every container | Instances above the limit are terminated; Arm capacity often unavailable in popular regions (try another home region); card needed for verification; idle-reclaim policy unverified — keep light constant load (monitoring) |
 | PostgreSQL 18 (container) | — | System of record | PG 19 released 2026-11-19; stay on 18 for stability |
 | Valkey 9 (container) | — | Broker, rate limits, cache | Upstash free (500K commands/month) is **not** suitable for Celery polling |
-| ClamAV (`clamav/clamav` container) | — | Malware scanning | Needs ~1.5–3 GB RAM; **verify an arm64 image tag** (fallback: `clamav/clamav-debian`) |
+| ClamAV (`clamav/clamav-debian:1.5` container) | 1.5 | Malware scanning | Needs ~1.5–3 GB RAM; `clamav/clamav` is amd64-only, the `-debian` image has arm64 (verified 2026-12-16) |
 | Cloudflare R2 | 10 GB storage free, zero egress; standard storage price rises to $0.0185/GB-month from 2027 (irrelevant within free tier) | Documents bucket + backups bucket | No presigned POST → size verified after upload (see `decisions.md` D-04) |
 | Cloudflare Free | DNS, proxy, universal SSL, WAF | Edge | Needs your domain on Cloudflare |
 | Resend Free | 3,000 emails/month, **100/day** | Transactional + reminder email | Requires verified sending domain; demo firms never send |
@@ -77,6 +77,7 @@ Versions were checked against npm/PyPI and official sites on **2026-12-13**. Pin
 | ruff (lint + format, rules incl. `S`, `B`), mypy (strict on `app/`) | Python quality |
 | ESLint (Next config + typescript-eslint strict), Prettier (+ prettier-plugin-tailwindcss), `next typegen && tsc --noEmit` | TS quality |
 | pytest 9.x, testcontainers 4.x, httpx, moto, factory-boy, freezegun | Backend tests |
+| flask, flask-cors (dev only) | moto's server mode: the S3 stand-in of the local stack (`infra/dev-storage/serve.py`, D-39) |
 | Vitest 5.x, Testing Library (`@testing-library/react`, `/dom`, `/jest-dom`, `/user-event`), jsdom, Playwright 1.66.x | Frontend unit + E2E (D-26) |
 | pre-commit, gitleaks, pip-audit, `pnpm audit`, Trivy, OWASP ZAP baseline | Security gates |
 | Docker, Docker Compose (buildx for arm64) | Runtime |

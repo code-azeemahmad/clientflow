@@ -58,6 +58,8 @@ Status mapping (one source: `src/lib/status.ts`):
 | Item | na_proposed / not_applicable | Client doesn't have it / Not needed | warning / minus |
 | Request | overdue (derived) | Overdue | danger / alert |
 | Upload | scanning/validating | Checking… | info / spinner |
+| Upload (staff) | pending / clean / infected / rejected_type | Not finished / Safe to open / Blocked: malware / Not a valid file | muted / success / danger / danger |
+| Item (portal) | missing / received / rejected | Needed / Sent / Please replace | muted / info / danger |
 | AI | mismatch | Check this | warning / alert-triangle |
 
 ## 6. Page inventory
@@ -72,13 +74,14 @@ Status mapping (one source: `src/lib/status.ts`):
 | `/requests/[id]` | Request detail | Header (status, due, progress, actions: Send, Remind, Open as client, Rotate link, Report), items list with uploads, AI result chips, accept/reject inline, email timeline |
 | `/review` | Review queue | Split view: list left, preview + AI result + accept/reject right; keyboard `j/k`, `a` accept, `r` reject |
 | `/templates`, `/templates/[id]` | Templates | Drag-to-reorder items (keyboard alternative: up/down buttons) |
-| `/notifications` | All notifications | |
+| `/notifications` | All notifications | Newest first, "Unread only", "Mark all as read", "Load more"; opening one marks it read |
 | `/outbox` | Sent/suppressed emails (demo) | List + HTML preview in sandboxed iframe |
 | `/settings` | Firm, members, AI, reminders, retention | Tabs |
 | `/billing` | Plan & usage (sandbox) | Usage meters, plan cards, Paddle checkout overlay, "Sandbox — no real payments" banner |
 | `/audit` | Audit log (owner) | Filterable table |
-| `/p/[token]` | Portal landing | Firm name, "Open my request" button only |
-| `/p/request` | Portal request | Greeting, due date, progress, outstanding items first (cards with dropzone/"Take photo"), done items collapsed, "I don't have this" link, synthetic-data banner on demo |
+| `/p/[token]` | Portal landing | Neutral text ("Your accountant needs some documents from you") and the "Open my request" button only: the firm name shows after it, since no API names the firm before a session exists |
+| `/p/request` | Portal request | Firm name, due date, progress, outstanding items first (cards with dropzone/"Take a photo"), then sent ones, done items collapsed, "I don't have this" dialog, synthetic-data banner on demo, "Sign out on this device" |
+| `/p/preview` | "Open as client" | The same page read-only, with a preview banner and "Close preview" (back to the request) |
 
 ## 7. Portal UX rules
 

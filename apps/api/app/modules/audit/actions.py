@@ -27,14 +27,26 @@ class AuditAction(StrEnum):
     MEMBER_INVITE_CANCELLED = "member.invite_cancelled"
     MEMBER_JOINED = "member.joined"
     MEMBER_REMOVED = "member.removed"
-    # portal, uploads, review (P3-P4)
+    # sending, portal, uploads, review (P3-P4)
+    REQUEST_SENT = "request.sent"
+    PORTAL_LINK_ROTATED = "portal.link_rotated"
     PORTAL_SESSION_STARTED = "portal.session_started"
     PORTAL_PREVIEW_OPENED = "portal.preview_opened"
     UPLOAD_COMPLETED = "upload.completed"
     UPLOAD_DELETED = "upload.deleted"
+    UPLOAD_SCANNED = "upload.scanned"  # metadata: result (clean, infected, rejected_type)
+    UPLOAD_MOVED = "upload.moved"  # by staff; metadata: request_id, from, to (item ids)
     DOCUMENT_DOWNLOADED = "document.downloaded"
+    DOCUMENT_PREVIEWED = "document.previewed"  # opened in the browser by staff
     ITEM_ACCEPTED = "item.accepted"
     ITEM_REJECTED = "item.rejected"
+    ITEM_NOT_APPLICABLE = "item.not_applicable"
+    ITEM_NA_PROPOSED = "item.na_proposed"  # by the client, through the portal
+    ITEM_NOTE_CHANGED = "item.note_changed"
+    ITEM_REMOVED = "item.removed"
+    # clients (P3): where request emails and portal links go
+    CLIENT_EMAIL_CHANGED = "client.email_changed"
+    CLIENT_ARCHIVED = "client.archived"
     # billing, retention (P7)
     SUBSCRIPTION_CHANGED = "billing.subscription_changed"
     DOCUMENT_PURGED = "retention.document_purged"

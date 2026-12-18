@@ -1,0 +1,14 @@
+[
+  {
+    "AllowedOrigins": [
+      "https://app.clientflow.example"
+    ],
+    "AllowedMethods": [
+      "PUT"
+    ],
+    "AllowedHeaders": [
+      "Content-Type"
+    ],
+    "MaxAgeSeconds": 3600
+  }
+]

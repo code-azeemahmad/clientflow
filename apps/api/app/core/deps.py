@@ -1,7 +1,8 @@
 """FastAPI dependencies shared by routers: rate limits, request metadata and who is calling.
 
 Staff routes depend on `current_staff` (session and MFA) or `require_owner`; the few that must
-work before MFA (MFA itself, logout) depend on `current_session`.
+work before MFA (MFA itself, logout) depend on `current_session`. Client portal routes depend
+on `current_portal`.
 """
 
 import ipaddress
@@ -10,11 +11,14 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
+from app.core.cookies import PORTAL, SESSION, cookie_name
 from app.core.errors import ForbiddenError, MfaRequiredError, UnauthenticatedError
 from app.core.ratelimit import enforce, identity, parse_rate, validate_scope
 from app.core.request_context import RequestMeta
 from app.modules.auth import sessions
 from app.modules.auth.sessions import StaffContext
+from app.modules.portal import sessions as portal_sessions
+from app.modules.portal.sessions import PortalContext
 
 UNKNOWN_CLIENT = "unknown"
 SESSION_RATE = parse_rate("300/m")  # every authenticated call (docs/api.md §5)
@@ -85,7 +89,7 @@ def rate_limit(
 
 def current_session(request: Request) -> StaffContext:
     """Any live session, MFA passed or not. Fails open if only the rate limiter is down."""
-    token = request.cookies.get(sessions.SESSION_COOKIE)
+    token = request.cookies.get(cookie_name(SESSION))
     staff = sessions.resolve(token) if token else None
     if staff is None:
         raise UnauthenticatedError
@@ -103,3 +107,32 @@ def require_owner(staff: Annotated[StaffContext, Depends(current_staff)]) -> Sta
     if staff.role != "owner":
         raise ForbiddenError
     return staff
+
+
+def firm_write_limit(scope: str, rate: str) -> Callable[[StaffContext], StaffContext]:
+    """A dependency giving the signed-in staff member, after counting a write against `rate`
+    per firm (all of the firm's sessions share it). Fails open like the session limit."""
+    validate_scope(scope)
+    parsed = parse_rate(rate)
+
+    def dependency(staff: Annotated[StaffContext, Depends(current_staff)]) -> StaffContext:
+        enforce(scope, parsed, identity("firm", str(staff.firm_id)), fail_open=True)
+        return staff
+
+    dependency.__name__ = f"firm_write_limit_{scope.replace('.', '_')}"
+    return dependency
+
+
+class PortalSessionError(UnauthenticatedError):
+    default_detail = "Your session has ended. Open the link from your email again."
+
+
+def current_portal(request: Request) -> PortalContext:
+    """The client portal session (or staff preview) behind the `cf_portal` cookie. Every
+    failure gives the same `401`. Fails open if only the rate limiter is down."""
+    token = request.cookies.get(cookie_name(PORTAL))
+    portal = portal_sessions.resolve(token) if token else None
+    if portal is None:
+        raise PortalSessionError
+    enforce("portal.session", SESSION_RATE, identity(str(portal.session_id)), fail_open=True)
+    return portal

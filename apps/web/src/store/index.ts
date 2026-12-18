@@ -16,9 +16,44 @@ import { api } from "@/lib/api/generated";
  * `/auth/me` would race the "signed out" redirect, so MembersPanel refreshes it only for others.
  */
 const FIRM_AND_AUTH = ["firm", "auth"] as const;
+
+/**
+ * Request and item writes change the client workspace (progress, open requests) and the
+ * dashboard counts; the API drops its cached summary on the same writes. Creating, cancelling
+ * and archiving a client (which may cancel) also move the active-client usage in `/auth/me`.
+ */
+const REQUEST_WRITE = ["requests", "clients", "dashboard"] as const;
+const ACTIVE_CLIENTS_CHANGE = [...REQUEST_WRITE, "auth"] as const;
+
 api.enhanceEndpoints({
   endpoints: {
-    updateFirmSettings: { invalidatesTags: [...FIRM_AND_AUTH] },
+    // A new time zone moves "today": overdue flags and dashboard counts change.
+    updateFirmSettings: {
+      invalidatesTags: [...FIRM_AND_AUTH, ...REQUEST_WRITE],
+    },
+    // A request for a client with none open makes that client active (`/auth/me` usage).
+    createRequest: { invalidatesTags: [...ACTIVE_CLIENTS_CHANGE] },
+    updateRequest: { invalidatesTags: [...REQUEST_WRITE] },
+    cancelRequest: { invalidatesTags: [...ACTIVE_CLIENTS_CHANGE] },
+    addItem: { invalidatesTags: [...REQUEST_WRITE] },
+    updateItem: { invalidatesTags: [...REQUEST_WRITE] },
+    deleteItem: { invalidatesTags: [...REQUEST_WRITE] },
+    // Sending makes the client active (`/auth/me` usage).
+    sendRequest: { invalidatesTags: [...ACTIVE_CLIENTS_CHANGE] },
+    rotatePortalLink: { invalidatesTags: [] }, // nothing on the page changes
+    // Filing or deleting a file can change its item's status.
+    moveUpload: { invalidatesTags: [...REQUEST_WRITE] },
+    deleteRequestUpload: { invalidatesTags: [...REQUEST_WRITE] },
+    // One-off URLs: each call is audited, so never refetched by a tag and never kept.
+    getDownloadUrl: { providesTags: [], keepUnusedDataFor: 0 },
+    getPreviewUrl: { providesTags: [], keepUnusedDataFor: 0 },
+    // A preview opens another request in the portal pages: drop the one cached before.
+    previewPortal: { invalidatesTags: ["portal"] },
+    // Signing out replaces the page; refetching would only get a 401.
+    portalLogout: { invalidatesTags: [] },
+    // A renamed client shows in request lists too.
+    updateClient: { invalidatesTags: ["clients", "requests"] },
+    archiveClient: { invalidatesTags: [...ACTIVE_CLIENTS_CHANGE] },
     inviteMember: { invalidatesTags: [...FIRM_AND_AUTH] },
     cancelInvite: { invalidatesTags: [...FIRM_AND_AUTH] },
     // Sign-out ends in a full page load. Refetching /auth/me first would get a 401, and the

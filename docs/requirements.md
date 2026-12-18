@@ -57,7 +57,7 @@ IDs are stable: reference them in code comments, tests and commits (e.g. `test_f
 | FR-UPL-01 | Accepted types: `application/pdf`, `image/jpeg`, `image/png`; magic bytes must match declared type. | M |
 | FR-UPL-02 | Max size 25 MB (demo firms: 5 MB). Enforced at presign, verified with HeadObject after upload; oversize objects are deleted. | M |
 | FR-UPL-03 | Every upload is malware-scanned (ClamAV); only `clean` uploads can be downloaded or AI-checked. Infected files are deleted and staff + client are told. | M |
-| FR-UPL-04 | Staff download via 60-second presigned GET with `Content-Disposition: attachment`; every download is audit-logged. | M |
+| FR-UPL-04 | Staff download via 60-second presigned GET with `Content-Disposition: attachment`; every download is audit-logged. Preview (photos in the page, PDFs in a new tab) through a separate 60-second `inline` URL with the same checks and its own audit event. | M |
 | FR-UPL-05 | Abandoned `pending_upload` rows older than 1 h are marked `abandoned` and any stray object deleted. | M |
 | FR-UPL-06 | Staff upload on client's behalf; ZIP export of a request. | V1 |
 
@@ -84,7 +84,7 @@ IDs are stable: reference them in code comments, tests and commits (e.g. `test_f
 | FR-REM-01 | Reminder policy per request: interval days (1–30, default 3), max reminders (≤ 20, default 6), send on due date (default on), overdue interval (default 2), quiet hours (send only 09:00–17:00 Mon–Fri firm time). | M |
 | FR-REM-02 | Reminders list only `missing`/`rejected` items and stop automatically when the request completes or is cancelled. | M |
 | FR-REM-03 | Manual nudge, max one per hour per request. | M |
-| FR-NOT-01 | In-app notifications: upload received, AI mismatch, item marked N/A, request complete, infected file. Unread count polled every 30 s. | M |
+| FR-NOT-01 | In-app notifications: upload received, AI mismatch, item marked N/A, request complete, infected file. Unread count polled every 30 s. Sent to the request's assignee, or to every member when nobody is assigned, never to the staff member who caused it. | M |
 | FR-NOT-02 | Daily digest email to staff at 08:00 firm time. | V1 |
 
 ### 1.7 Reports, audit, billing, retention, demo (FR-REP, FR-AUD, FR-BIL, FR-RET, FR-DEMO)
@@ -92,7 +92,7 @@ IDs are stable: reference them in code comments, tests and commits (e.g. `test_f
 | ID | Requirement | Pri |
 |---|---|---|
 | FR-REP-01 | Completion report per request as CSV and print-friendly HTML (item, status, files, uploaded at, reviewed by/at, AI decision). | M |
-| FR-AUD-01 | Append-only audit log of security-relevant actions (login, MFA, member changes, upload, download, accept/reject, settings, billing, portal session). Owner can view and filter. | M |
+| FR-AUD-01 | Append-only audit log of security-relevant actions (login, MFA, member changes, upload, download, accept/reject, item not applicable/note changed/removed, client email changed/archived, settings, billing, portal session). Owner can view and filter. | M |
 | FR-BIL-01 | Plans (`trial`, `solo`, `practice`, `firm`) with limits on active clients, staff users and storage, defined in code. | M |
 | FR-BIL-02 | Paddle **sandbox** checkout and customer portal; webhooks update `subscriptions`; limits enforced with HTTP 402 `plan_limit_exceeded`. | M |
 | FR-RET-01 | Documents of completed/cancelled requests are hard-deleted after the firm's retention period (S3 object + row marked `deleted`), with audit entries. | M |

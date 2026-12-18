@@ -4,6 +4,39 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-18  (P4 Portal & uploads)
+
+### Fixed
+- Staff can no longer accept a checklist item, or mark it not needed, while one of its files is still being scanned.
+- A removed file (deleted, infected or rejected) whose removal from storage failed is now removed by the hourly cleanup.
+
+### Added
+- Client portal pages: the client opens their link, presses a button and sees what is still needed first, with the due date and progress. They choose, drop or photograph a file, watch it being sent and checked, remove it, or say "I don't have this". Works on a 360 px phone screen; when everything is in, the page says so.
+- Staff review pages: each checklist item lists its files with their scan state; staff preview photos in the page and PDFs in a separate tab, download, move and delete files, send a request, get a new client link and open the portal as the client sees it.
+- Notification bell with an unread count (refreshed every 30 seconds) and a notifications page.
+- Sending requests (API): staff send a draft request and get its client portal link to pass on (shown once, never stored), replace the link when it may have leaked, and open the portal as the client would see it. Cancelling a request, archiving the client or changing the client's email address switches old links off at once.
+- Client portal (API): a client opens their link and presses a button to see their checklist with the state of each document; opening the link alone never signs them in (email scanners), the session lasts 2 hours from the last use (12 hours at most), and expired sessions are deleted every hour. Staff previews end when they sign out or reset their password.
+- Client uploads (API): clients upload PDFs and photos (up to 25 MB, 5 MB on demo accounts) straight to storage, remove their own files until a document is accepted, and say "I don't have this" with a short note. A file must match what the browser announced and cannot be swapped after it is checked, and only then is it counted against the practice's storage and queued for a malware scan. Staff previews cannot upload.
+- Staff file actions (API): the request detail lists each request's files with their scan state; staff download a file that passed the malware scan through a link valid for 60 seconds (every download is in the audit log), move a file to the right checklist item, and delete a file. Files of an accepted item stay put until the item is reopened.
+- Malware scanning: every uploaded file is scanned with ClamAV before staff can open it. Infected files, and files that are not really the PDF or photo they claim to be, are deleted and shown to the client as rejected; a clean file marks its checklist item as received. Uploads that never finished are cleaned up every hour.
+- Staff notifications (API): the person assigned to a request (or everyone, when nobody is) is told when a document arrives, a file was infected, a client says they don't have a document, or a request is complete, with an unread count and mark-as-read.
+
+## [0.3.0] - 2026-12-16  (P3 Core domain)
+
+### Security
+- Over https the session and CSRF cookies use the `__Host-` prefix, so no other subdomain can set or replace them; signing out also replaces the CSRF token.
+- Staff pages are never cached: after signing out, Back no longer shows a firm's data.
+
+### Added
+- Staff pages: a dashboard with overdue, due-this-week and to-review counts and the requests that need chasing; clients (search, add, edit, archive, workspace); checklist templates (create, edit with keyboard reordering, archive); a step-by-step "New request" wizard; and a request page where staff accept or reject documents (with a note for the client), mark items not needed, reorder, add and remove items, edit or cancel the request.
+- Dashboard summary (API): open, overdue and due-this-week requests, documents waiting for review and overall completion, refreshed as soon as staff change a request.
+- Safety limits: request bodies over 256 KB are refused; each practice has caps on clients, templates and requests per day (much lower for demo accounts) and on how fast clients, templates and checklist items change; the audit log also records items marked not applicable, edited rejection notes, removed items, client email changes and archived clients.
+- Reviewing documents (API): staff accept a received document, reject it with a note for the client, mark an item not applicable or back to missing, reorder, add and remove checklist items; the request completes on its own when everything required is in.
+- Document requests (API): staff create a request for a client from a template or their own checklist, list and filter requests by status, client, due date and assignee, edit them and cancel them. Requests complete on their own once every required document is accepted or marked not applicable, and each plan limits how many clients can be chased at once.
+- Checklist templates (API): staff list, create, edit (the whole checklist is replaced in one step) and archive their practice's templates; each item asks for a document type from the catalogue.
+- Clients (API): staff add, search, page through, edit and archive clients, and open a client's workspace with each request's progress and whether it is overdue. Archiving a client with open requests needs explicit confirmation, which cancels them.
+- Starter checklists (API): every new practice starts with its own editable copies of *UK MTD quarterly*, *UK year-end* and *General onboarding*, and `GET /doc-types` lists the document types a checklist item can ask for.
+
 ## [0.2.0] - 2026-12-15  (P2 Auth & firm)
 
 ### Added

@@ -8,8 +8,8 @@ The **generated** OpenAPI document (`contracts/openapi.json`) is the machine con
 - OpenAPI `operationId` = the route function name (e.g. `healthz`), so generated RTK Query hooks get clean names; keep route function names unique and descriptive.
 - `snake_case` fields. UUID ids. ISO 8601 UTC timestamps; dates `YYYY-MM-DD`.
 - Lists: cursor pagination `?limit=50&cursor=…` (max 100) → `{ "items": [...], "next_cursor": "…" | null }`.
-- Mutations require header `X-CSRF-Token` equal to cookie `cf_csrf` (set on login / portal session / first GET of `/auth/csrf`).
-- Request bodies ≤ 1 MB (Nginx + FastAPI). Files never go through the API.
+- Mutations require header `X-CSRF-Token` equal to cookie `cf_csrf` (set on login / portal session / first GET of `/auth/csrf`). Cookie names: when the site is served over https (always in production) the session and CSRF cookies are `__Host-cf_session` and `__Host-cf_csrf`, and only those names are accepted; on local http they are `cf_session` and `cf_csrf` (D-34). This page writes the plain names.
+- Request bodies ≤ 256 KB (`BodySizeLimitMiddleware`, owner 2026-12-15; Nginx gets the same limit in T8) → `413 body_too_large`, checked on `Content-Length` and on chunked bodies. Files never go through the API (presigned PUT straight to storage).
 - Rate limits (Valkey sliding window): see §5. Over limit → `429` + `Retry-After`.
 - Idempotent creates accept optional `Idempotency-Key` header (V1; not required in MVP).
 - After changing any route or schema, run `make openapi`.
@@ -66,8 +66,8 @@ Every non-2xx response is `Content-Type: application/problem+json` with this sha
 | POST | `/auth/mfa/enroll` | PM | Start TOTP enrolment (new secret each call) | → `200 {otpauth_uri, qr_svg}` (`qr_svg` is a `data:` URI for an `<img src>`), `no-store`; `409` once MFA is enabled |
 | POST | `/auth/mfa/verify` | PM | Verify TOTP; first time returns recovery codes | `{code}` → `200 {recovery_codes: string[10] \| null}`, `no-store`, new `cf_session` and `cf_csrf` |
 | POST | `/auth/mfa/recover` | PM | Use recovery code (single use) | `{code}` → `204`, new `cf_session` and `cf_csrf` |
-| POST | `/auth/logout` | PM | Revoke session (also before MFA) | → `204` |
-| GET | `/auth/me` | S | Current user, firm, role, plan, usage, `is_demo` | → `{user:{id, email, full_name}, firm:{id, name, slug, country, timezone}, role, plan, usage:{active_clients, staff_users, storage_bytes}, is_demo}`, `Cache-Control: no-store`; `active_clients` is 0 until clients exist (T3.1) |
+| POST | `/auth/logout` | PM | Revoke session (also before MFA) | → `204`; clears the session cookie and sets a new `cf_csrf` |
+| GET | `/auth/me` | S | Current user, firm, role, plan, usage, `is_demo` | → `{user:{id, email, full_name}, firm:{id, name, slug, country, timezone}, role, plan, usage:{active_clients, staff_users, storage_bytes}, is_demo}`, `Cache-Control: no-store`; `active_clients` counts clients with a request `sent` or `in_progress` (§6) |
 | POST | `/auth/password/forgot` | P | Send reset link (30 min) | `{email}` → `202` with no body for any address |
 | POST | `/auth/password/reset` | P | Reset, verify the email, revoke all sessions and links, lift the lockout; MFA stays | `{token, new_password}` → `204`; unknown, used or expired link → `422` on `token` (`invalid_or_expired`; a token that is not 43 URL-safe characters gets the generic validation error instead); password problems → `422` on `new_password`, link stays usable |
 | POST | `/auth/invites/accept` | P | Create the account and join the firm (verified; not signed in) | `{token, full_name, password}` → `204`; bad link → `422` on `token` (`invalid_or_expired`); password problems → `422` on `password`; `409` the address already has an account (one firm per account for now, D-30); `402` no free seat. The link stays usable after `409`/`402`/`422` |
@@ -101,52 +101,63 @@ Every non-2xx response is `Content-Type: application/problem+json` with this sha
 ### Clients
 | Method | Route | Auth | Purpose | Request → Response |
 |---|---|---|---|---|
-| GET | `/clients` | S | Search/list | `?q=&archived=false&cursor=` → page `{id, display_name, email, open_requests, email_status}` |
-| POST | `/clients` | S | Create | `{display_name, email, secondary_names?, phone?, external_ref?, notes?}` → `201 {client}` |
-| GET | `/clients/{id}` | S | Workspace | → `{client, requests:[summary]}` |
-| PATCH | `/clients/{id}` | S | Edit | partial → `200 {client}` |
-| POST | `/clients/{id}/archive` | S | Archive | `{cancel_open_requests: bool}` → `200` |
+| GET | `/clients` | S | Search/list, by name then id; `no-store` | `?q=&archived=false&limit=50&cursor=` → page `{id, display_name, email, open_requests, email_status}`; `q` (≤ 100, one line) matches part of the name or email, wildcards literal; a bad `cursor` → `422` field `cursor` code `invalid_cursor`; unknown query parameters → `422` |
+| POST | `/clients` | S | Create (every `/clients` response is `no-store`); `409 client_limit_reached` past the firm's cap (§6) | `{display_name, email, secondary_names?, phone?, external_ref?, notes?}` → `201 {client}`; `409 client_email_taken` when a live client of this firm uses the email (any case) |
+| GET | `/clients/{id}` | S | Workspace; `no-store` | → `{client, requests:[{id, title, due_date, status, progress:{done,total}, overdue}]}`, newest first; `404` missing or another firm's |
+| PATCH | `/clients/{id}` | S | Edit | partial → `200 {client}`; `null` clears `phone`/`external_ref`/`notes` (blank notes are stored as `null`); `null` for `display_name`/`email`/`secondary_names` → `422 not_nullable`; `409 client_email_taken`; `409 client_archived`. A changed email (ignoring case) is audited and revokes the portal links of all the client's requests: links went to the old address, so staff issue new ones |
+| POST | `/clients/{id}/archive` | S | Archive (frees the email address; archiving again changes nothing) | optional `{cancel_open_requests: bool}` (default false) → `200 {client}`; open requests (draft, sent, in progress) → `409 client_has_open_requests` unless `cancel_open_requests`, which cancels them and stops their reminders; the client's recurring series stop |
+
+**Client fields.** `display_name` 1–200 and each of ≤ 10 `secondary_names`: one line, no control characters, nothing a mail client would show as a link (they appear in emails). `email`: as for sign-up. `phone`: digits, spaces, `+ ( ) . -`, 3–40. `external_ref` ≤ 100, one line. `notes` ≤ 2000, may span lines.
+
+**Request rules (owner 2026-12-15).** Open = `draft`, `sent` or `in_progress`. Progress = items `accepted` or `not_applicable` out of all items. Overdue = past `due_date` in the firm's time zone while `sent` or `in_progress`.
 
 ### Templates and doc types
 | Method | Route | Auth | Purpose | Request → Response |
 |---|---|---|---|---|
-| GET | `/doc-types` | S | Allowed doc types | → `{items:[{code, label, country}]}` |
-| GET | `/templates` | S | List | → `{items:[…]}` |
-| POST | `/templates` | S | Create with items | `{name, description?, default_recurrence, items:[{title, help_text?, expected_doc_type, required, allow_multiple}]}` → `201` |
-| GET / PUT / DELETE | `/templates/{id}` | S | Read / replace incl. items / archive | PUT full body → `200`; DELETE → `204` |
+| GET | `/doc-types` | S | Allowed doc types (catalogue order, same for every firm) | → `{items:[{code, label, country}]}`; `country` is `GB` for UK-only types, `null` for any |
+| GET | `/templates` | S | List by name | `?archived=false` → `{items:[{id, name, description, default_recurrence, item_count, is_archived, updated_at}]}` (not paged: at most 200 per firm); unknown query parameters → `422` |
+| POST | `/templates` | S | Create with items | `{name, description?, default_recurrence?, items:[{title, help_text?, expected_doc_type?, required?, allow_multiple?}]}` (1–50 items, kept in the order sent) → `201 {template}`; `expected_doc_type` (default `other`) must be a code from `/doc-types`, else `422` field `items.N.expected_doc_type` code `unknown_doc_type`; `409 template_name_taken` (names are unique per firm, archived templates included); `409 template_limit_reached` (200 per firm, 20 for demo firms, archived included) |
+| GET | `/templates/{id}` | S | Read | → `{id, name, description, default_recurrence, is_archived, created_at, updated_at, items:[{id, title, help_text, expected_doc_type, required, allow_multiple, position}]}` |
+| PUT | `/templates/{id}` | S | Replace, items included | same body as `POST` (fields left out take their defaults) → `200 {template}`; items are replaced in one transaction and get new ids; requests already made from the template keep their own copies; `409 template_name_taken`, `409 template_archived` |
+| DELETE | `/templates/{id}` | S | Archive (never deleted; archiving again changes nothing) | → `204` |
+
+Template names and item titles reach clients (portal, emails): one line, no links (same rule as client names), so a title such as `P60.pdf` is refused (write `P60`). The list is ordered by name, then id; `?archived=true` lists only archived templates. Descriptions and help text may span lines; blank ones are stored as `null`. Another firm's template is `404`.
 
 ### Requests and items
 | Method | Route | Auth | Purpose | Request → Response |
 |---|---|---|---|---|
-| GET | `/dashboard/summary` | S | Counts (cached 30 s in Valkey per firm) | → `{open, overdue, due_7d, awaiting_review, completion_pct}` |
-| GET | `/requests` | S | List | `?status=&client_id=&due_before=&assigned_to=&cursor=` → page `{id, client, title, due_date, status, progress:{done,total}, overdue}` |
-| POST | `/requests` | S | Create from template/ad hoc, optional recurrence | `{client_id, template_id?, title, period_start?, period_end?, due_date, items?, recurrence?:{rule, due_offset_days, lead_days}, reminders?:{…}, send_now}` → `201 {request}`; `402` active-client limit |
-| GET | `/requests/{id}` | S | Full detail | → `{request, items:[{…, uploads:[{…, classification}]}], emails:[…]}` |
-| PATCH | `/requests/{id}` | S | Edit title, due date, reminders, assignee | partial → `200` |
-| POST | `/requests/{id}/send` | S | Send initial email, create portal link | → `200 {sent_at}` |
+| GET | `/dashboard/summary` | S | Counts for the firm, cached 30 s in Valkey per firm and dropped after every request/item write (create, edit, cancel, item add/review/remove, client archive) and firm settings change (time zone); `no-store` | → `{open, overdue, due_7d, awaiting_review, completion_pct}`: `open` = draft, sent or in progress; `overdue` = sent or in progress and due before today; `due_7d` = sent or in progress and due today to today + 7 (today in the firm's time zone); `awaiting_review` = items received or proposed not applicable, of sent or in-progress requests; `completion_pct` = accepted or not-applicable items of sent or in-progress requests, whole percent rounded down (100 only when all are done), `null` when they have no items |
+| GET | `/requests` | S | List by due date (soonest first), then id; `no-store` | `?status=&client_id=&due_before=&assigned_to=&limit=50&cursor=` (filters combine; `due_before` is inclusive) → page `{items:[{id, client:{id, display_name}, title, due_date, status, progress:{done,total}, overdue, assigned_user_id}], next_cursor}`; unknown query parameters → `422` |
+| POST | `/requests` | S | Create a draft from a template or ad hoc items | `{client_id, template_id? \| items?, title, period_start?, period_end?, due_date, assigned_user_id?, reminders?:{enabled, interval_days, overdue_interval_days, send_on_due_date, max_reminders}}` → `201 {request, items}`. Exactly one of `template_id` (its items are copied; later template edits never change the request) or `items` (1–50, as in templates), else `422 template_or_items`; `title` is one line with no links (as template item titles); `period_end` needs a `period_start` on or before it (`422 period_order`), and periods fall in 2000–2100 (`422 period_out_of_range`); `due_date` today or later in the firm's time zone and at most 2 years ahead (`422 due_date_in_past`, `due_date_too_far`: portal links live until the due date + 14 days); assignee must be a member (`422 not_a_member`); `404` for a missing or another firm's client/template; `409 client_archived`, `409 template_archived`; `402 plan_limit_exceeded` when the client is not already active and the plan's active clients are used; `429 rate_limited` (`Retry-After: 3600`) past 500 requests created in 24 h per firm (50 for demo firms). `send_now` arrives with the request emails (P5) and `recurrence` with T5.4: until then they are unknown fields (`422 extra_forbidden`) |
+| GET | `/requests/{id}` | S | Full detail; `no-store` | → `{request:{id, client, title, period_start, period_end, due_date, status, overdue, progress, assigned_user_id, created_by, reminders, reminder_count, next_reminder_at, sent_at, completed_at, cancelled_at, created_at, updated_at}, items:[{id, title, help_text, expected_doc_type, required, allow_multiple, position, status, status_note, reviewed_by, reviewed_at}], uploads:[{id, item_id, filename, status, content_type, size_bytes, page_count, uploaded_by_kind, created_at, scanned_at}]}`; `uploads` are the request's files oldest first, without deleted or abandoned ones (`status`: `pending_upload`, `scanning`, `clean`, `infected`, `rejected_type`; `item_id` is null once its item was removed; `content_type` is the verified type once scanned; `filename` is display only); emails (P5) join it later |
+| PATCH | `/requests/{id}` | S | Edit title, due date, reminders, assignee | partial → `200 {request, items}`; `reminders` fields change one by one; `null` unassigns and is `422 not_nullable` elsewhere; a changed due date must be today or later and moves the live portal link's expiry with it; `409 request_closed` once complete or cancelled |
+| POST | `/requests/{id}/send` | S | Send a draft: status `sent`, new portal link (P5 also emails it) | → `200 {sent_at, url, expires_at}`; `url` is `/p/{token}` on the app origin, returned this once and never stored or logged (only the token's SHA-256 is): until P5 emails it, staff copy it to the client; `expires_at` is the end of the day 14 days after the due date (or after today, if the due date has passed) in the firm's time zone. `409 request_already_sent`, `409 request_closed`, `409 client_archived`, `422 due_date_in_past` (a draft that sat past its due date: change it first), `402 plan_limit_exceeded` when the client is not already active and the plan's active clients are used. Audited (`request.sent`); 30 link writes (send, rotate, preview) a minute per firm |
 | POST | `/requests/{id}/remind` | S | Manual nudge (1/h) | → `202`; `429` |
-| POST | `/requests/{id}/cancel` | S | Cancel | → `200` |
-| POST | `/requests/{id}/portal-link` | S | Rotate link | → `200 {url, expires_at}` |
-| POST | `/requests/{id}/preview-portal` | S | "Open as client": creates staff-flagged portal session cookie | → `200 {redirect: "/p/preview"}` (audited) |
+| POST | `/requests/{id}/cancel` | S | Cancel (reminders stop, portal link revoked; cancelling again changes nothing) | → `200 {request, items}`; `409 request_closed` when complete |
+| POST | `/requests/{id}/portal-link` | S | Rotate link: the old link and every portal session made from it stop working at once | → `200 {url, expires_at}` (as for send); for sent, in-progress and complete requests; `409 request_not_sent` for a draft, `409 request_closed` once cancelled, `409 client_archived`, `409 link_conflict` if another rotate raced it. Audited (`portal.link_rotated`) |
+| POST | `/requests/{id}/preview-portal` | S | "Open as client": creates staff-flagged portal session cookie (a portal session already in the browser is ended) | → `200 {redirect: "/p/preview"}` and `cf_portal` cookie (`__Host-cf_portal` over https; HttpOnly, Secure, SameSite=Lax, 2 h, no sliding; read-only portal); drafts included, `409 request_closed` once cancelled, `409 client_archived`; creates no link. Audited (`portal.preview_opened`) |
 | GET | `/requests/{id}/report` | S | Completion report | `?format=csv|html` |
-| POST | `/requests/{id}/items` | S | Add item | `{title, expected_doc_type, required, allow_multiple, help_text?}` → `201` |
-| PATCH | `/requests/{id}/items/{item_id}` | S | accept / reject (note required) / not_applicable / missing / reorder | `{status?, status_note?, position?}` → `200` |
-| DELETE | `/requests/{id}/items/{item_id}` | S | Remove (`409` if accepted uploads) | → `204` |
+| POST | `/requests/{id}/items` | S | Add item (appended, `missing`) | `{title, help_text?, expected_doc_type?, required?, allow_multiple?}` (as template items) → `201 {request, items}`; `422 unknown_doc_type` on `expected_doc_type`; `409 item_limit_reached` (50) |
+| PATCH | `/requests/{id}/items/{item_id}` | S | accept / reject (note required) / not_applicable / missing / reorder | `{status?, status_note?, position?}` → `200 {request, items}`; staff moves: `accepted` ← `received` (`409 upload_checking`, here and for `not_applicable`, while a file of the item is being completed or scanned); `rejected` ← `received`, `accepted` (`status_note` required, `422 note_required`; shown to the client and later in the `item_rejected` email (P5), so it is ≤ 1000 characters, at most one blank line in a row and no web addresses); `not_applicable` ← `missing`, `na_proposed`, `rejected` (note optional); `missing` ← `na_proposed`, `not_applicable`. Any other move → `409 invalid_item_transition`; the same status again only replaces the note. `status_note` with another status → `422 note_not_allowed`; `{}` → `422 empty_update`; `position` (0-based) moves the item and shifts the others (`422 position_out_of_range` past the end). `received` and `na_proposed` are set by the client (P4), never by staff (`422`). A review sets `reviewed_by`/`reviewed_at`; status and position in one call apply together or not at all. Accept and reject are audited; the request's status follows the items (§6): leaving `missing` moves a `sent` request to `in_progress`, and all done completes it |
+| DELETE | `/requests/{id}/items/{item_id}` | S | Remove (the others close the gap) | → `204` (no body: deleting can complete the request, so clients refetch it); `409 item_has_accepted_uploads` (an accepted item with a clean file; its other files stay, without an item), `409 last_item` |
+
+Item changes need an open request (`409 request_closed` once complete or cancelled); a draft's checklist can be edited freely and stays a draft. An item of another request or firm is `404`; a member removed mid-session gets `403`. The doc-type error field is `expected_doc_type` here (`items.N.expected_doc_type` on templates and request create).
 
 ### Uploads and review
 | Method | Route | Auth | Purpose | Request → Response |
 |---|---|---|---|---|
-| GET | `/uploads/{id}/download-url` | S | 60 s presigned GET, clean only, audited | → `{url, expires_at}` |
-| PATCH | `/uploads/{id}` | S | Move to another item | `{item_id}` → `200` |
-| DELETE | `/uploads/{id}` | S | Delete object + mark deleted | → `204` |
+| GET | `/uploads/{id}/download-url` | S | 60 s presigned GET, clean only, audited | → `{url, expires_at}` (`no-store`). The URL downloads the file as an attachment named after the client's file with the extension of its verified type, never cached; it is never logged or audited (the audit event `document.downloaded` has ids only). Works on closed requests too. `409 upload_not_clean` unless `clean`; `404` for a deleted, abandoned or unknown file or another firm's |
+| GET | `/uploads/{id}/preview-url` | S | 60 s presigned GET that shows the file in the browser, clean only, audited | As `download-url`, but the file is served `inline` (D-39), always with its verified type (PDF, JPEG or PNG). Audited as `document.previewed`; same errors |
+| PATCH | `/uploads/{id}` | S | Move to another item | `{item_id}` → `200 {request, items, uploads}` (the request detail). Only a `clean` file (`409 upload_not_clean`), only to an item of the same request (`404` otherwise). The target item becomes `received` (from `missing`, `rejected` (note cleared) or `na_proposed`); the old item goes back to `missing` if it has no clean file left; a file whose item was removed can be filed this way. `409 item_closed` when either item is accepted or the target is not applicable; `409 item_has_upload` / `item_upload_limit` as for client uploads; `409 request_closed` once complete or cancelled. The same item again changes nothing; `409 upload_moved` when someone moved it meanwhile (reload). Audited (`upload.moved`, from/to item ids) |
+| DELETE | `/uploads/{id}` | S | Delete object + mark deleted | → `204`. Any live file of an open request (`409 request_closed` otherwise), whatever its scan state; marks it `deleted`, frees its counted size, puts an item left with no clean file back to `missing`, then deletes the object. `409 item_closed` for a file of an accepted item (reject or reopen the item first), `409 upload_completing` while the client's `/complete` copies it, `409 upload_moved` when someone moved it meanwhile. Audited (`upload.deleted`) |
 | POST | `/uploads/{id}/revalidate` | S | Re-run AI | → `202` |
 | GET | `/review-queue` | S | Mismatch/needs_review/received | → page |
 
 ### Notifications, audit, billing
 | Method | Route | Auth | Purpose | Request → Response |
 |---|---|---|---|---|
-| GET | `/notifications` | S | List | `?unread=true&cursor=` → page; header `X-Unread-Count` |
-| POST | `/notifications/read` | S | Mark read | `{ids:[…]} | {all:true}` → `204` |
+| GET | `/notifications` | S | The caller's own notifications, newest first; `no-store` | `?unread=false&limit=50&cursor=` → page `{id, kind, title, link_path, payload, read_at, created_at}`; header `X-Unread-Count` counts all the caller's unread ones, whatever the filter or page. `kind`: `upload_received`, `upload_infected`, `item_na_proposed`, `request_complete`; `payload` holds ids only (`request_id`, and `upload_id` or `item_id`). The same unread news again (e.g. a second file for an item) moves its one row to the top with a new `created_at`. A bad `cursor` → `422 invalid_cursor`; unknown query parameters → `422` |
+| POST | `/notifications/read` | S | Mark read | `{ids:[…]}` (1-100) or `{all:true}`, not both → `204`; ids that are not the caller's are ignored |
 | GET | `/audit-events` | O | Audit log | `?action=&entity_type=&entity_id=&cursor=` → page |
 | GET | `/billing/subscription` | O | Plan, status, usage vs limits | → `{…}` |
 | POST | `/billing/checkout` | O | Paddle sandbox checkout params | `{plan_code, interval}` → `{price_id, customer_email, custom_data:{firm_id}, client_token}` |
@@ -155,13 +166,15 @@ Every non-2xx response is `Content-Type: application/problem+json` with this sha
 ### Client portal
 | Method | Route | Auth | Purpose | Request → Response |
 |---|---|---|---|---|
-| POST | `/portal/session` | P (10/min/IP) | Exchange link token for `cf_portal` | `{token}` → `200 {firm_name, request_title}`; generic `404` |
-| GET | `/portal/request` | C | Client view | → `{firm:{name}, request:{title, due_date, status}, items:[{id, title, help_text, status, status_note, uploads:[{id, filename, state, warning?}]}], is_preview}` |
-| POST | `/portal/uploads` | C | Presign | `{item_id, filename, content_type, size_bytes}` → `201 {upload_id, url, headers:{Content-Type}, expires_at}` |
-| POST | `/portal/uploads/{id}/complete` | C | Confirm | → `202 {state:"scanning"}` |
-| DELETE | `/portal/uploads/{id}` | C | Remove own upload (item not accepted) | → `204` |
-| POST | `/portal/items/{id}/not-applicable` | C | "I don't have this" | `{note}` → `200` |
-| POST | `/portal/logout` | C | End session | → `204` |
+| POST | `/portal/session` | P (10/min/IP) | Exchange link token for `cf_portal` (only this POST does; opening `/p/{token}` never starts a session) | `{token}` (≤ 100 chars, else `422`; nothing is echoed) → `200 {firm_name, request_title}` and the `cf_portal` cookie (`__Host-cf_portal` over https; HttpOnly, Secure, SameSite=Lax, Max-Age 12 h); the same `404 not_found` for an unknown, malformed, revoked or expired link and for a draft or cancelled request or an archived client. A portal cookie already in the browser (another link, a preview) is ended and replaced. Counts the link's use; audited (`portal.session_started`, actor the client) |
+| GET | `/portal/request` | C | Client view; `no-store` | → `{firm:{name, is_demo}, request:{title, due_date, status}, items:[{id, title, help_text, required, allow_multiple, status, status_note, uploads:[{id, filename, state, warning}]}], is_preview}`; items in checklist order; `status_note` only for `rejected` (the reviewer's note) and `na_proposed` (the client's own note); uploads are the client's own (and demo seed files), oldest first, without deleted or abandoned ones; `warning` is `null` until AI checks (P6) |
+| POST | `/portal/uploads` | C | Presign a PUT (D-36: to a staging key, never the final one) | `{item_id, filename (≤ 255; only the last path part is kept, display only), content_type (pdf, jpeg, png), size_bytes (1…25 MB; 5 MB on a demo, `422 file_too_large`)}` → `201 {upload_id, url, headers:{Content-Type}, expires_at}` (`no-store`; the URL lasts 5 min, signs the declared type and size, and is never logged). `403 preview_read_only` in a preview; `404` for an item of another request or firm; `409 request_closed` unless the request is sent or in progress; `409 item_closed` for an accepted or not-applicable item; `409 item_has_upload` when a single-file item already has a live file (a rejected item takes a new one); `409 item_upload_limit` at 20 live files per item; `402 plan_limit_exceeded` when the firm's storage would pass its plan limit (counting the declared size of uploads presigned in the last 15 minutes and not yet counted, whose staged file may still land) or a demo has started 20 uploads |
+| POST | `/portal/uploads/{id}/complete` | C | Confirm the PUT: checks the staged object (HEAD: size, type), copies it to the final key only if unchanged (ETag), deletes the staged one, counts it in the firm's storage and queues the malware scan | → `202 {state:"checking"}`, or `202 {state:"file_rejected"}` when the object is not what was declared or changed while being checked (both objects deleted). `409 upload_not_received` before the PUT has landed and `503 upstream_unavailable` when storage is down (both can be retried); `409 upload_not_pending` once completed (or deleted meanwhile); `402 plan_limit_exceeded` when the storage filled up since the presign, and `409 item_closed` / `409 request_closed` when the item or request closed meanwhile (checked before the copy and again when counting; the upload is then abandoned and its copy deleted); `404` for another link's upload; `403 preview_read_only`. Audited (`upload.completed`) |
+| DELETE | `/portal/uploads/{id}` | C | Remove own upload (one made through this session's link) while its item is not accepted | → `204`; storage freed once counted; an item left with no clean file goes back to `missing`. `409 item_closed` for an accepted item, `409 upload_completing` while a `/complete` is copying it, `409 upload_moved` when staff moved it meanwhile (reload), `409 request_closed`, `404`, `403 preview_read_only`. Audited (`upload.deleted`) |
+| POST | `/portal/items/{id}/not-applicable` | C | "I don't have this" | `{note}` (required, ≤ 1000, no links: `422 note_required`) → `200` the portal view; the item becomes `na_proposed` for staff review and a sent request `in_progress`. Only from `missing` or `rejected` (`409 invalid_item_transition`); `409 request_closed`; `403 preview_read_only`. The client's note replaces a staff rejection note on that item. Audited (`item.na_proposed`, with the previous status; notes stay out of the audit log) |
+| POST | `/portal/logout` | C | End session (or preview) | → `204`, session deleted and cookie cleared |
+
+`C` routes need the `cf_portal` cookie of a live session: a client session slides to 2 h after each use, never past 12 h from its start; a staff preview never slides. Every failure (no cookie, expired, link revoked or expired, request cancelled, client archived, a staff cookie instead) gives the same `401 unauthenticated`. Expired sessions are deleted hourly (`portal.purge_expired_sessions`). Staff logout and password reset delete that user's previews.
 
 Portal `state` values shown to clients: `uploading`, `checking` (scanning or validating), `looks_good`, `warning` (with friendly message), `rejected_by_staff`, `accepted`, `file_rejected` (infected/wrong type).
 
@@ -207,9 +220,17 @@ Responses and failures:
 | `POST /auth/mfa/*` | 30 / 15 min per IP; verify and recover also 10 / 15 min per account |
 | `POST /demo/start` | 5 / day per IP; 200 active demo firms global |
 | `POST /portal/session` | 10 / min per IP |
-| `POST /portal/uploads` | 30 / hour per portal session |
+| `POST /portal/uploads` | 30 / hour per portal link (a new session does not reset it); fails closed |
 | Authenticated API (default) | 300 / min per session |
 | `POST /requests/{id}/remind` | 1 / hour per request |
+| `POST /requests` | 500 created / 24 h per firm (demo: 50), counted in Postgres under the firm lock |
+| Client writes (`POST /clients`, `PATCH /clients/{id}`, `POST /clients/{id}/archive`) | 60 / min per firm (fail-open) |
+| Template writes (`POST`, `PUT`, `DELETE /templates…`) | 60 / min per firm, all its sessions together (fail-open) |
+| Item writes (`POST`, `PATCH`, `DELETE /requests/{id}/items…`; `PATCH`, `DELETE /uploads/{id}`) | 120 / min per firm, shared (fail-open) |
+| `GET /uploads/{id}/download-url`, `/preview-url` | 120 / min per firm, shared (fail-open; each one writes an audit event) |
+| Link writes (`POST /requests/{id}/send`, `/portal-link`, `/preview-portal`) | 30 / min per firm (fail-open) |
+| Portal routes (`C`) | 300 / min per portal session (fail-open) |
+| `GET /dashboard/summary` | Default session limit; answers come from the 30 s per-firm cache, so only a write or an expired entry reaches Postgres (one firm-bounded query; while Valkey is down every call does) |
 
 ## 6. Plans (in `app/core/plans.py`)
 
@@ -221,4 +242,8 @@ Responses and failures:
 | firm | 300 | unlimited | 150 GB | £99/mo |
 | demo | 10 | 1 | 100 MB | 24 h, 20 uploads, 10 AI checks |
 
-"Active client" = client with ≥ 1 request in `sent`/`in_progress` in the current billing period.
+Row caps (abuse caps, not plan features; archived rows count): clients 5,000 per firm (demo 50) → `409 client_limit_reached`; templates 200 (demo 20) → `409 template_limit_reached`.
+
+"Active client" = client with ≥ 1 request in `sent`/`in_progress` in the current billing period. Until billing periods exist (P7) it is counted as of now. The limit is checked when a request is created (owner 2026-12-15) and again when one is sent (P4).
+
+Request status machine (FR-REQ-02, `requests/status.py`): `draft → sent → in_progress → complete`, and any open status → `cancelled`. `sent` becomes `in_progress` when any item leaves `missing`; `sent`/`in_progress` becomes `complete` on its own once every required item is accepted or not applicable (a request with only optional items completes once all of them are done). `complete` and `cancelled` are final.

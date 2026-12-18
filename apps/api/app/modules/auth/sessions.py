@@ -1,9 +1,9 @@
 """Staff sessions (docs/security.md §2). Never imports FastAPI.
 
-The raw token lives only in the `cf_session` cookie; the table holds its SHA-256. A session
-ends 7 days after it starts, after 12 idle hours, when revoked, or when the user stops being a
-member of the firm (`resolve_session` checks the last two). One that has not passed MFA ends 15
-minutes after it starts: a stolen password alone buys a short session.
+The raw token lives only in the session cookie (`app.core.cookies`); the table holds its
+SHA-256. A session ends 7 days after it starts, after 12 idle hours, when revoked, or when the
+user stops being a member of the firm (`resolve_session` checks the last two). One that has not
+passed MFA ends 15 minutes after it starts: a stolen password alone buys a short session.
 """
 
 from dataclasses import dataclass
@@ -20,7 +20,6 @@ from app.modules.auth.models import StaffSession
 from app.modules.firms import service as firms_service
 from app.modules.firms.models import MemberRole
 
-SESSION_COOKIE = "cf_session"
 ABSOLUTE_LIFETIME = timedelta(days=7)
 IDLE_TIMEOUT = timedelta(hours=12)
 PRE_MFA_LIFETIME = timedelta(minutes=15)  # from the start, however busy

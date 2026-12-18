@@ -1,8 +1,8 @@
 "use client";
 
-import { Bell } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { useMeQuery } from "@/lib/api/generated";
 
 import { Sidebar } from "./Sidebar";
@@ -27,16 +27,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
             {me.firm.name}
           </p>
           <div className="flex items-center gap-2">
-            {/* Placeholder until notifications exist (P5). */}
-            <button
-              type="button"
-              disabled
-              title="Notifications arrive in a later release"
-              className="flex size-10 items-center justify-center rounded-control text-muted disabled:opacity-60"
-            >
-              <Bell aria-hidden className="size-4" />
-              <span className="sr-only">Notifications (not available yet)</span>
-            </button>
+            <NotificationBell />
             <UserMenu me={me} />
           </div>
         </header>

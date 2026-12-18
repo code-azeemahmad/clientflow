@@ -18,7 +18,7 @@ Enforced by tools wherever possible (`make lint`, `make typecheck`, pre-commit, 
 | Types | Full type hints; mypy `--strict` on `app/` |
 | Layers | `router` → `service` → `models`/`integrations`. Routers never touch the ORM; services never import FastAPI |
 | Sessions | `with tenant_session(firm_id) as db:` — never create `Session()` directly |
-| Endpoints | `def` (sync) endpoints; never block on external I/O in a request except storage presign/HEAD (fast) |
+| Endpoints | `def` (sync) endpoints; never block on external I/O in a request except storage presign/HEAD (fast) and, in upload `/complete`, the server-side copy and delete of D-36 (no DB lock held across them) |
 | Schemas | Pydantic v2, `model_config = ConfigDict(extra="forbid")`; string length caps; enums as `Literal`/`StrEnum` |
 | Errors | Raise domain exceptions from `core/errors.py` (`NotFoundError`, `ForbiddenError`, `ConflictError`, `PlanLimitExceededError`, `ValidationFailedError`, `UpstreamUnavailableError`, … one per `code` in `api.md` §2; ruff `N818` requires the `Error` suffix); never `HTTPException` inside services |
 | Time | `datetime.now(UTC)` only; tz-aware everywhere; `zoneinfo` for firm timezones |

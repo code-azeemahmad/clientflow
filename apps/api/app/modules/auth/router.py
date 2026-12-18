@@ -5,6 +5,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, Response
 
+from app.core.cookies import SESSION, cookie_name
 from app.core.csrf import set_csrf_cookie
 from app.core.deps import (
     client_ip,
@@ -52,7 +53,7 @@ auth_router = APIRouter(prefix="/auth", tags=["auth"], responses=_PUBLIC_ERRORS)
 
 def _set_session_cookie(response: Response, token: str) -> None:
     response.set_cookie(
-        sessions.SESSION_COOKIE,
+        cookie_name(SESSION),
         token,
         max_age=int(sessions.ABSOLUTE_LIFETIME.total_seconds()),
         path="/",
@@ -64,7 +65,7 @@ def _set_session_cookie(response: Response, token: str) -> None:
 
 @auth_router.get("/csrf", status_code=HTTPStatus.NO_CONTENT, response_class=Response)
 def csrf(response: Response) -> None:
-    """Set the `cf_csrf` cookie that every state-changing request must echo."""
+    """Set the CSRF cookie that every state-changing request must echo."""
     set_csrf_cookie(response)
 
 
@@ -79,7 +80,7 @@ def login(body: LoginRequest, request: Request, response: Response) -> LoginResp
         body,
         request_meta(request),
         client=client_ip(request),
-        previous_token=request.cookies.get(sessions.SESSION_COOKIE),
+        previous_token=request.cookies.get(cookie_name(SESSION)),
     )
     _set_session_cookie(response, result.token)
     set_csrf_cookie(response)
@@ -140,11 +141,14 @@ def logout(
     response: Response,
     staff: Annotated[StaffContext, Depends(current_session)],
 ) -> None:
-    """Revoke this session. Works before MFA too, so nobody is stuck on that step."""
+    """Revoke this session. Works before MFA too, so nobody is stuck on that step. The CSRF
+    token is replaced too, so the next person on this browser does not inherit it."""
     login_service.log_out(staff, request_meta(request))
+    # Same attributes as when it was set (a Secure deletion also works on http://localhost).
     response.delete_cookie(
-        sessions.SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="lax"
+        cookie_name(SESSION), path="/", secure=True, httponly=True, samesite="lax"
     )
+    set_csrf_cookie(response)
 
 
 @auth_router.get("/me", responses=_UNAUTHENTICATED)

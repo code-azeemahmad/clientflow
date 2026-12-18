@@ -30,6 +30,8 @@ dependencies = [
 [dependency-groups]
 dev = [
     "factory-boy>=3.3.3",
+    "flask>=3.1.3",
+    "flask-cors>=6.0.5",
     "freezegun>=1.5.5",
     "httpx>=0.29.0",
     "moto>=5.2.7",
@@ -69,9 +71,13 @@ files = ["app", "alembic/helpers"]
 mypy_path = "alembic"
 plugins = ["pydantic.mypy"]
 
-# Celery and kombu ship no type hints (celery-types would be a new dependency).
+# Celery, kombu, boto3, botocore and filetype ship no type hints (celery-types / boto3-stubs
+# would be new dependencies); their values are typed at our adapter boundaries instead.
 [[tool.mypy.overrides]]
-module = ["celery", "celery.*", "kombu", "kombu.*"]
+module = [
+    "celery", "celery.*", "kombu", "kombu.*", "boto3", "boto3.*", "botocore", "botocore.*",
+    "filetype",
+]
 ignore_missing_imports = true
 
 [tool.pydantic-mypy]
@@ -83,5 +89,6 @@ warn_required_dynamic_aliases = true
 addopts = "-q -ra --strict-markers --strict-config"
 filterwarnings = ["error"]
 testpaths = ["tests"]
+markers = ["slow: timing checks against seeded data (run with the rest; deselect with -m 'not slow')"]
 # "alembic" exposes alembic/helpers as `helpers` (as alembic/env.py does for migrations).
 pythonpath = [".", "alembic"]

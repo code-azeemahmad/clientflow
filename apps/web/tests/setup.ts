@@ -6,6 +6,16 @@ import { afterEach } from "vitest";
 // on a loaded machine (e.g. `make check` next to `next dev`). Same assertions, more time.
 configure({ asyncUtilTimeout: 3_000 });
 
+// jsdom has <dialog> but not its modal methods. Some suites run without a DOM at all.
+if (typeof HTMLDialogElement !== "undefined") {
+  HTMLDialogElement.prototype.showModal ??= function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function () {
+    this.open = false;
+  };
+}
+
 afterEach(() => {
   cleanup();
 });

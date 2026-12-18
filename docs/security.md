@@ -12,7 +12,7 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
 | Uploads | Malware, oversized/disguised files | ClamAV, magic bytes, size verification, download only when `clean` |
 | AI pipeline | Prompt injection inside documents | Document treated as untrusted data; output schema-validated enum; AI cannot accept items or call tools |
 | Webhooks | Forged billing events | Signature verification, idempotency table, reconcile |
-| Demo mode | Abuse (storage, AI quota, spam) | Per-IP/global caps, 5 MB files, no outbound email, 24 h expiry |
+| Demo mode | Abuse (storage, AI quota, spam) | Per-IP/global caps, 5 MB files, no outbound email, 24 h expiry; row caps (50 clients, 20 templates, 50 requests a day) and per-firm write rates |
 | Secrets | Leak via git/logs | gitleaks, `.env` ignored, structured logs with scrubbing |
 
 ## 2. Authentication
@@ -61,12 +61,14 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
   - Recovery codes are 80 random bits, shown once, single use; case, spaces and hyphens are ignored. Stored as HMAC-SHA256 under a key derived from `SECRET_KEY`, so rotating that key invalidates them (users then need their authenticator).
   - Wrong codes (audited `auth.mfa_failed`) count toward the same lockout as wrong passwords; a locked account is refused even with a right code.
   - Limits: someone who already has the password gets at most 20 code guesses a day (roughly 0.006% per day: TOTP only, 3 valid steps per guess), and the user is emailed when they are used up. Someone who also controls the mailbox gets at most about 40 a day (one lock-lifting reset a day), and the warning email goes to that mailbox. The same person can keep the account locked for 24 hours at a time; the first reset in a day ends that. Whoever has the password can enrol first on an account that has no MFA yet. A user who loses both the authenticator and the recovery codes has no self-service way back.
-- Sessions (`modules/auth/sessions.py`; dependencies `current_session`, `current_staff`, `require_owner` in `core/deps.py`): random 256-bit token in `cf_session` (HttpOnly, Secure, SameSite=Lax, Path=/); only SHA-256 stored; 12 h idle, 7 d absolute; a session that has not passed MFA ends 15 minutes after it starts, however busy (`PRE_MFA_LIFETIME`, checked in `resolve` and again in `rotate_after_mfa`) (`last_seen_at` is written at most once a minute); rotate token on MFA verify and privilege change; revoke all on password reset/member removal (the schema does not tie a session to a membership: `remove_member` must revoke that user's sessions for the firm in the same transaction). `resolve_session` also ignores revoked and expired sessions, sessions of deleted or expired-demo firms and of users no longer members (defence in depth).
+- Sessions (`modules/auth/sessions.py`; dependencies `current_session`, `current_staff`, `require_owner` in `core/deps.py`): random 256-bit token in the session cookie (HttpOnly, Secure, SameSite=Lax, Path=/, no Domain; named `__Host-cf_session` when `APP_BASE_URL` is https, which production enforces, and `cf_session` on local http: `core/cookies.py`, D-34); only SHA-256 stored; 12 h idle, 7 d absolute; a session that has not passed MFA ends 15 minutes after it starts, however busy (`PRE_MFA_LIFETIME`, checked in `resolve` and again in `rotate_after_mfa`) (`last_seen_at` is written at most once a minute); rotate token on MFA verify and privilege change; revoke all on password reset/member removal (the schema does not tie a session to a membership: `remove_member` must revoke that user's sessions for the firm in the same transaction). `resolve_session` also ignores revoked and expired sessions, sessions of deleted or expired-demo firms and of users no longer members (defence in depth).
 - Audit trail: written only through `app/modules/audit/service.py::record(db, firm_id, actor, action, entity, *, metadata, request_meta)` inside the same `tenant_session` as the change (it refuses a session for another firm, and RLS rejects one too). Actions are `AuditAction` constants (`modules/audit/actions.py`). Metadata carries ids and field names, never secrets:
   - secret-looking keys are stored as `[redacted]`;
   - URL query strings, DSN passwords and `token=`-style values inside strings are redacted;
   - emails are kept, so the owner sees who was invited or removed;
   - the JSON is capped at 4 KB.
+
+  Besides the P2 auth and member events, these are audited (owner 2026-12-15): item accepted, rejected, not applicable, note changed and removed (ids and statuses only, never the note); client email changed (old and new address) and client archived (the request ids it cancelled). Each can close a request or redirect where a client's emails and links go.
 
   IP and user agent come from `deps.request_meta`. The user agent is stripped of control characters and cut to 512.
 - `clientflow_app` cannot UPDATE/DELETE `audit_events` or draw ids from its sequence. The app cannot DELETE `firms` either (D-28), because a firm delete cascades its audit rows (FK cascades run as the table owner); firms are soft-deleted and hard deletes need the P7 maintenance path. Limit: an INSERT may still supply explicit ids (`OVERRIDING SYSTEM VALUE`), so ids are not tamper-evident.
@@ -77,7 +79,7 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
   - With the broker unreachable, `enqueue_auth_email` returns False instead of raising, so the response does not differ for addresses that would get an email.
   - The queued context is validated again before sending: one recipient, known fields, names on one line, and a link whose scheme and host are those of `APP_BASE_URL`.
 - Sign-up (`modules/auth/service.py`) does not reveal whether an address is registered:
-  - same `202` and no body; the password is hashed before the lookup, so both paths cost about the same (not identical: a new account writes a few more rows);
+  - same `202` and no body; the password is hashed before the lookup, so both paths cost about the same (not identical: a new account also writes its firm, membership, token and the copied system templates, about 20 rows; argon2 dominates);
   - an existing account is never modified, so nobody can change another person's password or names by signing up with their address. Unverified: a new verification link (older links stay valid until one is used). Verified: a "you already have an account" email. Demo: nothing;
   - 3 sign-ups per hour per address, on top of 5 per IP;
   - the verification email carries no firm or person name, because anyone can sign up with someone else's address;
@@ -90,9 +92,12 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
 
 - Token: `secrets.token_urlsafe(32)`; stored as SHA-256 in `portal_links.token_hash`; URL `/p/{token}`.
 - Landing page sets `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, contains no request data until the button POST succeeds.
-- Link validity: until due date + 14 days; reusable within window (mail scanners prefetch) but a GET never creates a session.
-- Portal session: separate cookie `cf_portal`, 2 h sliding, scoped to one request; can only list that request, presign/complete/delete own uploads, mark N/A.
-- Staff "Open as client" creates a portal session with `created_by_staff` set and an audit event; the portal shows a "Preview" banner.
+- Link validity: until the end of the day 14 days after the due date (after today, for a link issued once the due date has passed), in the firm's time zone; a due-date change moves the live link's expiry. Reusable within window (mail scanners prefetch) but a GET never creates a session.
+- The raw token exists only in the URL: until P5 emails it, `send` and rotate return it once (`no-store`) for staff to copy; it is never stored or logged.
+- Portal session: separate cookie `cf_portal`, 2 h sliding within an absolute cap (12 h; database CHECK), scoped to one request; can only list that request, presign/complete/delete own uploads (`uploads.link_id` = the session's link), mark N/A.
+- `/p/{token}` keeps the token in the address bar until the button is pressed (a client can refresh, or open it in another browser); `replace` then takes it out of Back. The browser's global history keeps the visit and the link is reusable until it expires, so signing out does not protect a shared computer: the signed-out page says to clear the history, and staff can replace the link. Accepted risk (T4.9).
+- Staff "Open as client" creates a portal session with `created_by_staff` set and an audit event; the portal shows a "Preview" banner. Previews are read-only (no upload, delete or N/A), last at most 2 h without sliding, and end when the member is removed; staff logout and password reset also delete that user's previews.
+- Portal access ends when the link is revoked or expires, the request is cancelled, or the client is archived (checked in `resolve_portal_token` / `resolve_portal_session`). Rotating, cancelling and changing the client's email revoke every live link of the request (email change: all of the client's requests).
 
 ## 4. Authorization and tenancy
 
@@ -104,20 +109,22 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
 
 ## 5. CSRF, CORS, headers
 
-- Double-submit: `cf_csrf` cookie (not HttpOnly) + `X-CSRF-Token` header on every non-GET; plus SameSite=Lax. `create_app` applies `core/csrf.py::csrf_protect` to every route, so new routes are covered by default. A new token is set by `GET /auth/csrf` and on login.
+- Double-submit: CSRF cookie (`__Host-cf_csrf` over https, `cf_csrf` on local http; not HttpOnly) + `X-CSRF-Token` header on every non-GET; plus SameSite=Lax. `create_app` applies `core/csrf.py::csrf_protect` to every route, so new routes are covered by default. A new token is set by `GET /auth/csrf`, on login, after MFA and on logout. Over https only the prefixed names are read, by the API and by the web app, so a cookie planted under the plain name by another subdomain is ignored.
 - No CORS for the app (same origin). Webhook routes exempt from CSRF (signature instead).
 - Nginx headers: `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` (portal landing: `no-referrer`), `Permissions-Policy: camera=(), microphone=(), geolocation=()`, `X-Frame-Options: DENY`.
-- CSP (set by Next.js): `default-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://<account>.r2.cloudflarestorage.com https://*.paddle.com; frame-src https://*.paddle.com; script-src 'self' 'nonce-…' https://cdn.paddle.com; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`. Verify the Paddle.js domains in Paddle's docs.
+- CSP (set by Next.js): `default-src 'self'; img-src 'self' data: blob: https://<account>.r2.cloudflarestorage.com; connect-src 'self' https://<account>.r2.cloudflarestorage.com https://*.paddle.com; frame-src https://*.paddle.com; script-src 'self' 'nonce-…' https://cdn.paddle.com; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`. Verify the Paddle.js domains in Paddle's docs.
 
 ## 6. File handling
 
 - Allowed types: PDF, JPEG, PNG. Declared type must be in allow-list; magic bytes (`filetype`) must match after upload; mismatch → delete, `rejected_type`.
-- Size: ≤ 25 MB (demo 5 MB). Presign signs Content-Type (and Content-Length if R2 honours it — **verify in Phase 4**); HeadObject after upload is the authoritative check; oversize → delete.
+- Size: ≤ 25 MB (demo 5 MB). Presign signs Content-Type and Content-Length (whether R2 enforces the length: `scripts/r2_content_length_check.py`, see decisions.md); HeadObject after upload is the authoritative check; oversize → delete. Presigned URLs are path-style on the account host (the CSP `connect-src`), live at most 1 h (adapter guard) and are never logged.
 - Object keys are server-generated (`firms/{firm_id}/req/{request_id}/{upload_id}`); original filenames are stored as metadata only and never used in paths.
-- Malware: every upload scanned by clamd (`INSTREAM`, `StreamMaxLength 30M`); `infected` → delete; EICAR test in CI.
+- Malware: every upload scanned by clamd (`INSTREAM`, `StreamMaxLength 30M`, `infra/clamav/clamd.conf`); only an explicit `OK` is clean (an `ERROR`, a timeout or no answer leaves the upload `scanning`, never downloadable, and the scan is retried); `infected` → the row marked first, then the object deleted (a failed delete is retried); the magic bytes must match the declared type (else deleted, `rejected_type`); EICAR tested against the real clamd in the `clamav` CI job. clamd sees bytes only, never names or keys.
 - Encrypted PDFs → `unreadable`, client asked for an unprotected copy.
-- Downloads: 60 s presigned GET with `response-content-disposition=attachment`; status must be `clean`; audited.
-- Bucket: private, no public access, CORS allows `PUT` from the app origin only, lifecycle rule deletes incomplete multipart uploads after 1 day.
+- Uploads go to a staging key (`{object_key}.incoming`); `/complete` copies the checked version (ETag-pinned, re-checked on the copy result) to the final key, which no presigned URL ever targets, so a reused PUT URL cannot swap a file after its checks or scan (D-36). Storage keys must match the server format exactly (adapter guard); bulk deletes only take a firm's or a request's folder.
+- Downloads: 60 s presigned GET of the final key with `response-content-disposition=attachment` (the client's name with the extension of the verified type: `statement.html` that is a PDF downloads as `statement.pdf`), `response-content-type` = verified type, `response-cache-control: private, no-store`; status must be `clean`; audited.
+- Staff previews (D-39): the same rules through a separate endpoint, with `inline` instead of `attachment` and the audit event `document.previewed`. Photos show in an `<img>` with `no-referrer`; PDFs open in their own tab with `opener` removed, **never in a frame** of ours: a link inside a framed PDF navigates the whole tab, and neither `frame-src` nor the malware scan stops it. The signed PDF/JPEG/PNG response type keeps active content out. Clients have no download or preview.
+- Bucket: private, no public access, CORS allows `PUT` (header `Content-Type`) from the app origin only (`infra/r2/cors.json`; downloads are navigations and need none), lifecycle rule deletes incomplete multipart uploads after 1 day.
 
 ## 7. AI safety
 
@@ -153,8 +160,9 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
   - Behind Nginx this is the real client IP only if uvicorn trusts the Nginx container. `--proxy-headers` alone trusts only 127.0.0.1, so prod also needs `--forwarded-allow-ips` set to the Nginx address only (never `*`) (T8). Nginx sets `X-Forwarded-For` from `$remote_addr`, which `real_ip_header CF-Connecting-IP` with `set_real_ip_from` limited to Cloudflare ranges has already resolved.
   - Without this, every client shares one bucket.
   - Identities are HMAC'd (key derived from `SECRET_KEY`) before reaching Valkey.
-  - Limits fail closed (503), except the default per-session limit.
+  - Limits fail closed (503), except the default per-session limit and the per-firm write rates (clients, templates, items: D-33), which fail open; the row caps in Postgres still hold while Valkey is down.
   - T8: Valkey `maxmemory-policy noeviction`, because eviction would silently drop `rl:` keys and Celery data.
+- Request bodies are capped at 256 KB in the app (`app/core/middleware.py::BodySizeLimitMiddleware`, `413`); T8 sets Nginx `client_max_body_size 256k` for `/api/` too, so oversized bodies stop at the edge.
 - T8, before the first deploy: Valkey needs a password or ACL and must be off the `web`/`nginx` network. Its queue holds live email-link tokens, and anyone who can publish to it can send mail from our domain.
 - JSON cache (`app/core/cache.py`):
   - It fails open.

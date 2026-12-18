@@ -86,15 +86,15 @@ Legend: 📁 files · ✅ done when.
 
 ## P3 — Core domain
 
-**T3.1 Migration 0002** — `clients, checklist_templates, template_items, request_series, document_requests, request_items, notifications` + RLS + indexes; functions `due_recurrences`. ✅ migration tests + RLS schema test still green.
+**T3.1 Migration 0005** — `clients, checklist_templates, template_items, request_series, document_requests, request_items, notifications` + RLS + indexes + composite tenant FKs (D-31); functions `due_recurrences`. ✅ migration tests + RLS schema test still green.
 
-**T3.2 Seeds** — `seed/doc_types.yaml`, `seed/system_templates.yaml`; `firms/service.py::provision_firm()` copies templates (called from signup); `GET /doc-types`. ✅ new firm has 3 templates.
+**T3.2 Seeds** — `seed/doc_types.json`, `seed/system_templates.json`; `firms/service.py::provision_firm()` copies templates (called from signup); `GET /doc-types`. ✅ new firm has 3 templates.
 
 **T3.3 Clients** — service + router per `api.md` (search uses `ILIKE` + trigram index, cursor on `(display_name, id)`); archive with optional cancel. ✅ CRUD, uniqueness, pagination tests.
 
 **T3.4 Templates** — CRUD with full-replace PUT of items in one transaction; validate doc types. ✅ tests.
 
-**T3.5 Requests** — create (from template copies items; ad hoc items; reminder overrides; `send_now` flag stored for P4/P5), list with filters + `overdue` derived, detail, patch, cancel; `plans.py` active-client limit → 402; status machine in `requests/service.py` with `recompute_status()`. ✅ table-driven transition tests.
+**T3.5 Requests** — create (from template copies items; ad hoc items; reminder overrides; `send_now` arrives with send in P4, `recurrence` with T5.4: owner 2026-12-15), list with filters + `overdue` derived, detail, patch, cancel; `plans.py` active-client limit → 402 at create (re-checked at send); status machine in `requests/status.py` with `recompute_status()`. ✅ table-driven transition tests.
 
 **T3.6 Items** — add, patch (review: accept/reject-note-required/not_applicable/missing/reorder with deferrable unique), delete (409 if accepted uploads — uploads arrive in P4, keep the check behind a function). Recompute request status after each change; audit. ✅ tests.
 
@@ -124,7 +124,7 @@ Legend: 📁 files · ✅ done when.
 
 **T4.8 Notifications** — service `notify(firm_id, kind, title, link, user_id=None)`; API list/read with `X-Unread-Count`; create on upload received, infected, N/A proposed, request complete. ✅ tests.
 
-**T4.9 Web** — portal `p/[token]` (button → POST → redirect `/p/request`), `/p/request` (cards, `lib/upload.ts` XHR PUT with progress, polling every 5 s while checking, N/A dialog, all-done state); staff request detail: uploads list with state, preview (PDF in `<iframe>` from presigned URL with sandbox; images `<img>`), accept/reject dialog; bell with unread polling 30 s. ✅ Playwright portal upload (fake scanner) locally.
+**T4.9 Web** — portal `p/[token]` (button → POST → redirect `/p/request`), `/p/request` (cards, `lib/upload.ts` XHR PUT with progress, polling every 5 s while checking, N/A dialog, all-done state); staff request detail: uploads list with state, preview (PDF in its own tab from a presigned inline URL, images in an `<img>` dialog: D-39), accept/reject dialog; bell with unread polling 30 s. ✅ Playwright portal upload (fake scanner) locally.
 
 ---
 
@@ -168,9 +168,9 @@ Legend: 📁 files · ✅ done when.
 
 **T7.3 Billing (Paddle sandbox)** — migration `subscriptions` + `resolve_subscription`; `plans.py` enforcement points (clients, invites, storage); `integrations/billing/paddle.py` (verify signature — **confirm header and HMAC format in Paddle docs**); `POST /webhooks/paddle` → store in `webhook_events` (unique) → task processes → update subscription + `firms.plan_code`; `GET /billing/subscription`, `POST /billing/checkout` (custom_data.firm_id — confirm), `POST /billing/portal`; `/billing` page with Paddle.js overlay, usage meters, sandbox banner; CSP updated. ✅ signature valid/invalid, replay no-op, plan change tests; manual sandbox purchase.
 
-**T7.4 Retention** — set `purge_after` on complete/cancel (`retention_months`); `retention.purge` daily: delete objects (`delete`), mark uploads `deleted`, audit `document.purged`. ✅ freezegun test.
+**T7.4 Retention** — set `purge_after` on complete/cancel (`retention_months`); `retention.purge` daily: delete the request's folder (`delete_prefix`), mark uploads `deleted`, audit `document.purged`. ✅ freezegun test.
 
-**T7.5 Demo mode** — `seed/demo_dataset.yaml` (8 clients, 4 requests: draft, sent with missing items, in progress with a mismatch, complete) + `seed_assets/demo/*` (synthetic); `demo/service.py::start_demo(ip)` (caps via Valkey + DB count; create firm `is_demo`, user `is_demo`, session with `mfa_verified=true`; copy seed assets into the firm prefix as `clean` uploads with stored classifications); `POST /demo/start`; demo restrictions (no email send → suppressed, no invites, no password/email change, 5 MB uploads, 20 uploads, 10 AI); `demo.cleanup_expired` (every 30 min: `delete_prefix`, delete firm cascade); banners (demo, synthetic data, preview). ✅ tests + Playwright *demo*.
+**T7.5 Demo mode** — `seed/demo_dataset.json` (8 clients, 4 requests: draft, sent with missing items, in progress with a mismatch, complete) + `seed_assets/demo/*` (synthetic); `demo/service.py::start_demo(ip)` (caps via Valkey + DB count; create firm `is_demo`, user `is_demo`, session with `mfa_verified=true`; copy seed assets into the firm prefix as `clean` uploads with stored classifications); `POST /demo/start`; demo restrictions (no email send → suppressed, no invites, no password/email change, 5 MB uploads, 20 uploads, 10 AI); `demo.cleanup_expired` (every 30 min: `delete_prefix`, delete firm cascade); banners (demo, synthetic data, preview). ✅ tests + Playwright *demo*.
 
 **T7.6 Landing + security page** — `(marketing)/page.tsx` (hero, "Try the demo", how it works, architecture image, tech badges, eval numbers, GitHub link), `/security` (controls summary from `security.md`). ✅ Lighthouse ≥ 90 performance/accessibility on landing.
 
@@ -195,3 +195,5 @@ Legend: 📁 files · ✅ done when.
 **T8.8 Performance smoke** — seed 300 clients/1,000 requests in a scratch firm; measure dashboard/list p95 (< 300 ms); fix with indexes if needed. ✅ numbers in `progress.md`.
 
 **T8.9 Portfolio polish** — README final (demo link, GIF/video, architecture diagram, key decisions, eval table, test/CI badges, "what I'd do for production"); tag `v1.0.0`; changelog. ✅ a friend can try the demo in < 2 min without help.
+
+**T8.10 Live R2 check** — after T8.2 and before T8.3: run `apps/api/scripts/r2_content_length_check.py` against `clientflow-dev` with the owner's credentials. ✅ result recorded in `decisions.md` ("Items to verify") and `progress.md`.

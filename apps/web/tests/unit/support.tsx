@@ -9,11 +9,16 @@ import { vi } from "vitest";
 
 import { makeStore } from "@/store";
 
-export type FakeResponse = { status: number; body?: unknown };
+export type FakeResponse = {
+  status: number;
+  body?: unknown;
+  headers?: Record<string, string>;
+};
 export type Routes = Record<string, FakeResponse | FakeResponse[]>;
 
 export function renderWithStore(ui: ReactElement) {
-  return render(<Provider store={makeStore()}>{ui}</Provider>);
+  const store = makeStore();
+  return { store, ...render(<Provider store={store}>{ui}</Provider>) };
 }
 
 export function problem(
@@ -78,7 +83,7 @@ export function stubApi(routes: Routes) {
         next.body === undefined ? null : JSON.stringify(next.body),
         {
           status: next.status,
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...next.headers },
         },
       );
     }),

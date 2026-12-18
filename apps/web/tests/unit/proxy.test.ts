@@ -16,13 +16,16 @@ describe("proxy", () => {
     expect(location.searchParams.get("next")).toBe("/settings?tab=members");
   });
 
-  it("lets a request with a session cookie through for the API to judge", () => {
-    const request = new NextRequest("http://localhost:3000/dashboard", {
-      headers: { cookie: "cf_session=anything" },
-    });
+  it.each(["cf_session", "__Host-cf_session"])(
+    "lets a request with a %s cookie through for the API to judge",
+    (name) => {
+      const request = new NextRequest("http://localhost:3000/dashboard", {
+        headers: { cookie: `${name}=anything` },
+      });
 
-    expect(proxy(request).headers.get("x-middleware-next")).toBe("1");
-  });
+      expect(proxy(request).headers.get("x-middleware-next")).toBe("1");
+    },
+  );
 
   it("guards the staff pages only", () => {
     expect(config.matcher).toContain("/settings/:path*");

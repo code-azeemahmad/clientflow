@@ -34,8 +34,17 @@ def test_only_ai_tasks_ack_late() -> None:
     }
 
 
-def test_beat_schedule_starts_empty_and_results_are_not_stored() -> None:
-    assert celery_app.conf.beat_schedule == {}
+def test_beat_only_triggers_the_scans_and_results_are_not_stored() -> None:
+    assert celery_app.conf.beat_schedule == {
+        "portal-purge-expired-sessions": {
+            "task": "portal.purge_expired_sessions",
+            "schedule": 3600,
+        },
+        "uploads-expire-pending": {
+            "task": "uploads.expire_pending",
+            "schedule": 3600,
+        },
+    }
     assert celery_app.conf.task_ignore_result is True
     assert celery_app.conf.result_backend is None
 
@@ -44,6 +53,7 @@ def test_tasks_are_registered() -> None:
     celery_app.loader.import_default_modules()
 
     assert "emails.send_auth_email" in celery_app.tasks
+    assert "portal.purge_expired_sessions" in celery_app.tasks
 
 
 def test_broker_is_valkey(monkeypatch: pytest.MonkeyPatch) -> None:
