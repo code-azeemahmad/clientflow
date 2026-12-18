@@ -57,6 +57,23 @@ export function withCsrfHeader(headers: Headers): Headers {
   return headers;
 }
 
+/**
+ * Query string for the generated endpoints. The contract types optional filters as
+ * `T | null`, and the default serializer would send `null` as the text "null" (a search for
+ * "null", or `cursor=null` → 422 `invalid_cursor`). Null and undefined are left out; a list
+ * repeats its key (`status=a&status=b`), as FastAPI reads list query parameters.
+ */
+export function serializeParams(params: Record<string, unknown>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item === null || item === undefined) continue;
+      search.append(key, String(item));
+    }
+  }
+  return search.toString();
+}
+
 export const SERVER_RENDER_ERROR =
   "API queries run in the browser only (D-29); load server data another way.";
 
@@ -86,6 +103,7 @@ export const baseApi = createApi({
       baseUrl: API_BASE_URL,
       credentials: "same-origin", // never send cookies to another origin
       prepareHeaders: withCsrfHeader,
+      paramsSerializer: serializeParams,
     }),
   ),
   endpoints: () => ({}),

@@ -6,6 +6,7 @@ import {
   browserOnly,
   csrfCookieName,
   readCookie,
+  serializeParams,
   withCsrfHeader,
 } from "@/lib/api/baseApi";
 import { api } from "@/lib/api/generated";
@@ -105,6 +106,54 @@ describe("generated client", () => {
     expect(new URL(request.url).pathname).toBe("/api/v1/healthz");
     expect(request.credentials).toBe("same-origin");
     expect(request.headers.get(CSRF_HEADER)).toBe("token-456");
+  });
+});
+
+describe("query strings", () => {
+  it("leaves out null and undefined parameters instead of sending the text 'null'", async () => {
+    const fetchMock = vi.fn<(request: Request) => Promise<Response>>(
+      async () =>
+        new Response(JSON.stringify({ items: [], next_cursor: null }), {
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal(
+      "Request",
+      class extends Request {
+        constructor(input: RequestInfo | URL, init?: RequestInit) {
+          super(
+            typeof input === "string"
+              ? new URL(input, window.location.href)
+              : input,
+            init,
+          );
+        }
+      },
+    );
+
+    await makeStore().dispatch(
+      api.endpoints.listClients.initiate({
+        q: null,
+        cursor: null,
+        archived: undefined,
+        limit: 10,
+      }),
+    );
+
+    const request = fetchMock.mock.calls[0]?.[0];
+    expect(request && new URL(request.url).search).toBe("?limit=10");
+  });
+
+  it("serializes values as text and repeats the key for lists", () => {
+    expect(
+      serializeParams({
+        q: "a b",
+        archived: false,
+        status: ["sent", "draft"],
+        x: null,
+      }),
+    ).toBe("q=a+b&archived=false&status=sent&status=draft");
   });
 });
 
