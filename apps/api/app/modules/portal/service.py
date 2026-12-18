@@ -10,6 +10,7 @@ from app.core.errors import NotFoundError
 from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Actor, Entity, record
 from app.modules.firms.models import Firm
+from app.modules.notifications.service import notify_request
 from app.modules.portal.schemas import (
     PortalFirm,
     PortalItem,
@@ -138,6 +139,13 @@ def propose_not_applicable(portal: PortalContext, item_id: UUID, note: str) -> P
         item.status_note = note
         db.flush()
         recompute_status(db, request)
+        notify_request(
+            db,
+            request,
+            "item_na_proposed",
+            item_title=item.title,
+            payload={"item_id": str(item.id)},
+        )
         record(
             db,
             portal.firm_id,

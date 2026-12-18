@@ -10,6 +10,7 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 - Client uploads (API): clients upload PDFs and photos (up to 25 MB, 5 MB on demo accounts) straight to storage, remove their own files until a document is accepted, and say "I don't have this" with a short note. A file must match what the browser announced and cannot be swapped after it is checked, and only then is it counted against the practice's storage and queued for a malware scan. Staff previews cannot upload.
 - Staff file actions (API): the request detail lists each request's files with their scan state; staff download a file that passed the malware scan through a link valid for 60 seconds (every download is in the audit log), move a file to the right checklist item, and delete a file. Files of an accepted item stay put until the item is reopened.
 - Malware scanning: every uploaded file is scanned with ClamAV before staff can open it. Infected files, and files that are not really the PDF or photo they claim to be, are deleted and shown to the client as rejected; a clean file marks its checklist item as received. Uploads that never finished are cleaned up every hour.
+- Staff notifications (API): the person assigned to a request (or everyone, when nobody is) is told when a document arrives, a file was infected, a client says they don't have a document, or a request is complete, with an unread count and mark-as-read.
 
 ## [0.3.0] - 2026-12-16  (P3 Core domain)
 

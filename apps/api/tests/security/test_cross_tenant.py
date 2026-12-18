@@ -31,6 +31,7 @@ from app.modules.audit.models import AuditEvent
 from app.modules.auth.models import AuthToken
 from app.modules.clients.models import Client
 from app.modules.firms.models import Membership
+from app.modules.notifications.models import Notification
 from app.modules.portal.models import PortalLink, PortalSession
 from app.modules.requests.models import DocumentRequest, RequestItem
 from app.modules.templates.models import ChecklistTemplate, TemplateItem
@@ -68,6 +69,7 @@ class Firm:
     item_id: UUID
     other_item_id: UUID
     upload_id: UUID
+    notification_id: UUID
     invite_id: UUID
 
 
@@ -90,6 +92,17 @@ def _seed_firm() -> Firm:
     other_item_id = make_request_item(firm_id, request_id, 1)  # the last item has its own 409
     upload_id = make_upload(firm_id, request_id, item_id, status="clean")  # staff file actions
     make_portal_link(firm_id, request_id)  # a rotate or cancel would revoke it
+    notification_id = uuid4()
+    with tenant_session(firm_id) as db:
+        db.add(
+            Notification(
+                id=notification_id,
+                firm_id=firm_id,
+                user_id=owner_id,
+                kind="upload_received",
+                title="A file arrived",
+            )
+        )
     invite_id = uuid4()
     with system_session() as db:
         db.add(
@@ -114,6 +127,7 @@ def _seed_firm() -> Firm:
         item_id,
         other_item_id,
         upload_id,
+        notification_id,
         invite_id,
     )
 
@@ -244,6 +258,7 @@ TENANT_MODELS = (
     PortalLink,
     PortalSession,
     Upload,
+    Notification,
 )
 
 
@@ -346,6 +361,9 @@ BODY_AND_QUERY_IDS = {
     ): "a_portal_upload_cannot_target_another_firms_item",
     ("PATCH", "/api/v1/uploads/{upload_id}", "item_id"): (
         "a_staff_move_cannot_target_another_firms_item"
+    ),
+    ("POST", "/api/v1/notifications/read", "ids.*"): (
+        "another_firms_notifications_cannot_be_marked_read"
     ),
 }
 
@@ -501,6 +519,22 @@ def test_a_portal_upload_cannot_target_another_firms_item(
         assert db.scalars(select(Upload.id)).all() == [attacker.upload_id]  # nothing new
 
 
+def test_another_firms_notifications_cannot_be_marked_read(
+    intruder: TestClient, victim: Firm
+) -> None:
+    before = _snapshot(victim)
+    path = f"{API}/notifications/read"
+
+    foreign = intruder.post(path, json={"ids": [str(victim.notification_id)]})
+    missing = intruder.post(path, json={"ids": [str(uuid4())]})
+    everything = intruder.post(path, json={"all": True})
+
+    # Ignored, not refused: the answer is the same for an id that exists nowhere.
+    assert (foreign.status_code, foreign.content) == (missing.status_code, missing.content)
+    assert (foreign.status_code, everything.status_code) == (204, 204)
+    assert _snapshot(victim) == before
+
+
 def test_a_staff_move_cannot_target_another_firms_item(
     intruder: TestClient, victim: Firm, attacker: Firm
 ) -> None:
@@ -563,6 +597,7 @@ def test_portal_routes_answer_another_firms_ids_as_missing(
         ("/requests", lambda f: {str(f.request_id)}),
         ("/firm/members", lambda f: {str(f.owner_id), str(f.member_id)}),
         ("/firm/invites", lambda f: {str(f.invite_id)}),
+        ("/notifications", lambda f: {str(f.notification_id)}),
     ],
 )
 def test_lists_show_only_the_callers_firm(

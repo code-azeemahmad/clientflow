@@ -36,6 +36,7 @@ from app.integrations.storage.base import ObjectNotFoundError, StorageError
 from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Actor, Entity, record
 from app.modules.firms.models import Firm
+from app.modules.notifications.service import notify_request
 from app.modules.requests.models import DocumentRequest, RequestItem
 from app.modules.requests.service import CHASING_STATUSES
 from app.modules.requests.status import recompute_status
@@ -180,8 +181,15 @@ def _mark_clean(firm_id: UUID, upload_id: UUID, target: _Target, findings: _Find
             item.status_note = None
             db.flush()
             recompute_status(db, request)
-        # TODO(T4.8): notify staff "document received"; TODO(T6.1): enqueue
-        # classification.validate when the firm has AI checks on.
+        if receivable:  # a closed or cancelled request's people are not chased about it
+            notify_request(
+                db,
+                request,
+                "upload_received",
+                item_title=item.title if item is not None else None,
+                payload={"upload_id": str(upload_id)},
+            )
+        # TODO(T6.1): enqueue classification.validate when the firm has AI checks on.
         _audit(db, firm_id, upload_id, findings)
 
 
@@ -197,9 +205,33 @@ def _mark_rejected(firm_id: UUID, upload_id: UUID, target: _Target, findings: _F
             .where(Firm.id == firm_id)
             .values(storage_bytes_used=Firm.storage_bytes_used - target.size)
         )
-        # TODO(T4.8): notify staff when infected.
+        if findings.status == "infected":  # on closed requests too: staff should know
+            _notify_infected(db, firm_id, upload_id, target)
         _audit(db, firm_id, upload_id, findings)
     return True
+
+
+def _notify_infected(db: Session, firm_id: UUID, upload_id: UUID, target: _Target) -> None:
+    """Unlocked reads: the firm row lock already orders this against the client's delete."""
+    request = db.execute(
+        select(DocumentRequest).where(
+            DocumentRequest.firm_id == firm_id, DocumentRequest.id == target.request_id
+        )
+    ).scalar_one_or_none()
+    if request is None:  # purged meanwhile
+        return
+    item_title = (
+        db.execute(
+            select(RequestItem.title).where(
+                RequestItem.firm_id == firm_id, RequestItem.id == target.item_id
+            )
+        ).scalar_one_or_none()
+        if target.item_id is not None
+        else None
+    )
+    notify_request(
+        db, request, "upload_infected", item_title=item_title, payload={"upload_id": str(upload_id)}
+    )
 
 
 def _locked_item(db: Session, firm_id: UUID, target: _Target) -> RequestItem | None:

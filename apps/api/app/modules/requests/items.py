@@ -28,6 +28,7 @@ from app.core.request_context import RequestMeta
 from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Actor, Entity, record
 from app.modules.dashboard.cache import invalidates_summary
+from app.modules.notifications.service import notify_if_completed
 from app.modules.requests.models import DocumentRequest, RequestItem
 from app.modules.requests.schemas import ItemUpdate, RequestDetail
 from app.modules.requests.service import load_request, lock_member, to_detail
@@ -86,7 +87,7 @@ def add_item(staff: StaffContext, request_id: UUID, data: TemplateItemIn) -> Req
                 firm_id=request.firm_id, request_id=request.id, position=count, **data.model_dump()
             )
         )
-        return _finish(db, request)
+        return _finish(db, request, staff)
 
 
 @invalidates_summary
@@ -109,7 +110,7 @@ def update_item(
             item.status_note = changes.status_note  # same status: only the note changes
             db.flush()
             _audit(db, staff, AuditAction.ITEM_NOTE_CHANGED, item, request_meta)
-        return _finish(db, request)
+        return _finish(db, request, staff)
 
 
 @invalidates_summary
@@ -129,7 +130,7 @@ def delete_item(
         db.delete(item)
         db.flush()
         _shift(db, request, start=position + 1, end=None, by=-1)
-        _finish(db, request)
+        _finish(db, request, staff)
 
 
 def has_accepted_uploads(db: Session, item: RequestItem) -> bool:
@@ -246,9 +247,11 @@ def _shift(db: Session, request: DocumentRequest, *, start: int, end: int | None
     db.execute(update(RequestItem).where(*conditions).values(position=RequestItem.position + by))
 
 
-def _finish(db: Session, request: DocumentRequest) -> RequestDetail:
+def _finish(db: Session, request: DocumentRequest, staff: StaffContext) -> RequestDetail:
     db.flush()
+    previous = request.status
     recompute_status(db, request)
+    notify_if_completed(db, request, previous, staff.user_id)
     request.updated_at = func.now()
     db.flush()
     db.refresh(request)

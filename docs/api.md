@@ -155,8 +155,8 @@ Item changes need an open request (`409 request_closed` once complete or cancell
 ### Notifications, audit, billing
 | Method | Route | Auth | Purpose | Request → Response |
 |---|---|---|---|---|
-| GET | `/notifications` | S | List | `?unread=true&cursor=` → page; header `X-Unread-Count` |
-| POST | `/notifications/read` | S | Mark read | `{ids:[…]} | {all:true}` → `204` |
+| GET | `/notifications` | S | The caller's own notifications, newest first; `no-store` | `?unread=false&limit=50&cursor=` → page `{id, kind, title, link_path, payload, read_at, created_at}`; header `X-Unread-Count` counts all the caller's unread ones, whatever the filter or page. `kind`: `upload_received`, `upload_infected`, `item_na_proposed`, `request_complete`; `payload` holds ids only (`request_id`, and `upload_id` or `item_id`). The same unread news again (e.g. a second file for an item) moves its one row to the top with a new `created_at`. A bad `cursor` → `422 invalid_cursor`; unknown query parameters → `422` |
+| POST | `/notifications/read` | S | Mark read | `{ids:[…]}` (1-100) or `{all:true}`, not both → `204`; ids that are not the caller's are ignored |
 | GET | `/audit-events` | O | Audit log | `?action=&entity_type=&entity_id=&cursor=` → page |
 | GET | `/billing/subscription` | O | Plan, status, usage vs limits | → `{…}` |
 | POST | `/billing/checkout` | O | Paddle sandbox checkout params | `{plan_code, interval}` → `{price_id, customer_email, custom_data:{firm_id}, client_token}` |

@@ -6,6 +6,7 @@ export const addTagTypes = [
   "templates",
   "firm",
   "ops",
+  "notifications",
   "portal",
   "requests",
   "uploads",
@@ -216,6 +217,28 @@ const injectedRtkApi = api
       healthz: build.query<HealthzApiResponse, HealthzApiArg>({
         query: () => ({ url: `/api/v1/healthz` }),
         providesTags: ["ops"],
+      }),
+      listNotifications: build.query<
+        ListNotificationsApiResponse,
+        ListNotificationsApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/notifications`,
+          params: {
+            unread: queryArg.unread,
+            limit: queryArg.limit,
+            cursor: queryArg.cursor,
+          },
+        }),
+        providesTags: ["notifications"],
+      }),
+      markRead: build.mutation<MarkReadApiResponse, MarkReadApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/notifications/read`,
+          method: "POST",
+          body: queryArg.markRead,
+        }),
+        invalidatesTags: ["notifications"],
       }),
       proposeNotApplicable: build.mutation<
         ProposeNotApplicableApiResponse,
@@ -572,6 +595,17 @@ export type RemoveMemberApiArg = {
 export type HealthzApiResponse =
   /** status 200 Successful Response */ HealthResponse;
 export type HealthzApiArg = void;
+export type ListNotificationsApiResponse =
+  /** status 200 Successful Response */ NotificationPage;
+export type ListNotificationsApiArg = {
+  unread?: boolean;
+  limit?: number;
+  cursor?: string | null;
+};
+export type MarkReadApiResponse = unknown;
+export type MarkReadApiArg = {
+  markRead: MarkRead;
+};
 export type ProposeNotApplicableApiResponse =
   /** status 200 Successful Response */ PortalView;
 export type ProposeNotApplicableApiArg = {
@@ -938,6 +972,25 @@ export type MemberList = {
 export type HealthResponse = {
   status: "ok";
 };
+export type NotificationOut = {
+  created_at: string;
+  id: string;
+  kind: string;
+  link_path: string | null;
+  payload: {
+    [key: string]: any;
+  };
+  read_at: string | null;
+  title: string;
+};
+export type NotificationPage = {
+  items: NotificationOut[];
+  next_cursor: string | null;
+};
+export type MarkRead = {
+  all?: boolean;
+  ids?: string[] | null;
+};
 export type PortalFirm = {
   name: string;
 };
@@ -1221,6 +1274,9 @@ export const {
   useRemoveMemberMutation,
   useHealthzQuery,
   useLazyHealthzQuery,
+  useListNotificationsQuery,
+  useLazyListNotificationsQuery,
+  useMarkReadMutation,
   useProposeNotApplicableMutation,
   usePortalLogoutMutation,
   useGetPortalRequestQuery,

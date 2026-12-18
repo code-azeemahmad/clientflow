@@ -123,9 +123,9 @@ CSRF: SameSite=Lax + X-CSRF-Token header must equal cf_csrf cookie on every non-
             the object is streamed once: to clamd and into a spooled copy for the checks below
             OK    → magic-byte check (bytes must be the declared type, else delete + 'rejected_type')
                     + pypdf page count (None if encrypted/unreadable: P6 reports it) → status='clean'
-                    item.status='received'; notification; enqueue classification.validate (queue ai) if firm.ai_enabled
+                    item.status='received'; notify staff (open requests only); enqueue classification.validate (queue ai) if firm.ai_enabled
             FOUND → status='infected', size off storage_bytes_used, then DeleteObject (retried);
-                    notify staff (T4.8), portal shows "file rejected"
+                    notify staff, portal shows "file rejected"
 5 worker-ai classification.validate → see ai-validation.md → classifications row → portal warning if mismatch
 6 Portal polls GET /portal/request every 5 s while any upload is scanning/validating, then stops
 7 Staff  GET /uploads/{id}/download-url → status must be 'clean' → presigned GET 60 s (attachment) → audit event

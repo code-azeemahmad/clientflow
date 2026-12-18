@@ -31,6 +31,7 @@ from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Actor, Entity, record
 from app.modules.auth.sessions import StaffContext
 from app.modules.dashboard.cache import invalidates_summary
+from app.modules.notifications.service import notify_if_completed
 from app.modules.requests.models import DocumentRequest, RequestItem
 from app.modules.requests.schemas import RequestDetail
 from app.modules.requests.service import load_request, lock_member, to_detail
@@ -123,7 +124,7 @@ def move(
             request_meta,
             moved={"from": str(source_id) if source_id else None, "to": str(item_id)},
         )
-        return _finish(db, request)
+        return _finish(db, request, staff)
 
 
 # --- delete -------------------------------------------------------------------------------------
@@ -155,7 +156,7 @@ def delete(staff: StaffContext, upload_id: UUID, request_meta: RequestMeta) -> N
         if item is not None:
             reopen_if_emptied(db, item)
         _audit(db, staff, AuditAction.UPLOAD_DELETED, upload, request_meta)
-        _recompute(db, request)
+        _recompute(db, request, staff)
     # After commit: a failed delete leaves an orphan the expire job removes, never a row
     # pointing at nothing. A scan still running finds the row no longer `scanning`. A
     # `pending_upload`'s presigned PUT stays valid until it expires: a late PUT lands a staging
@@ -227,15 +228,17 @@ def _locked_upload(db: Session, firm_id: UUID, upload_id: UUID, request_id: UUID
     return upload
 
 
-def _recompute(db: Session, request: DocumentRequest) -> None:
+def _recompute(db: Session, request: DocumentRequest, staff: StaffContext) -> None:
     db.flush()
+    previous = request.status
     recompute_status(db, request)
+    notify_if_completed(db, request, previous, staff.user_id)
     request.updated_at = func.now()
     db.flush()
 
 
-def _finish(db: Session, request: DocumentRequest) -> RequestDetail:
-    _recompute(db, request)
+def _finish(db: Session, request: DocumentRequest, staff: StaffContext) -> RequestDetail:
+    _recompute(db, request, staff)
     db.refresh(request)
     return to_detail(db, request)
 

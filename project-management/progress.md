@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P4 — Portal & uploads (P3 closed 2026-12-16; P0 only has the manual T0.7 left)
-- **Current task:** T4.8 (Notifications)
-- **Next task:** T4.9 (owner: run `scripts/r2_content_length_check.py` against `clientflow-dev`; T0.7 in parallel)
+- **Current task:** T4.9 (Web: portal, upload widget, staff review, bell)
+- **Next task:** `/phase-review P4` (owner: run `scripts/r2_content_length_check.py` against `clientflow-dev`; T0.7 in parallel)
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -49,6 +49,14 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-18 — T4.8 Staff notifications
+- **Done:** `app/modules/notifications/` (service, schemas, router; the table is from 0005): `GET /notifications` (the caller's own, newest first, cursor pages, `?unread`, `X-Unread-Count`) and `POST /notifications/read` (`ids` or `all`). Written inside the transaction of the event: clean scan on an open request, infected scan, the client's "I don't have this", request completed by staff.
+- **Decisions (owner 2026-12-17):** recipients are the request's assignee, or every member when nobody is assigned; never the staff member who caused it; titles name the client and the item or request. Mine: the same unread news updates its one row instead of adding another; wrongly typed files notify nobody (the client sees "file rejected"); a failed insert rolls back its event.
+- **Found while building:** inserting a notification locks the recipient's membership after the request row, the reverse of a member removal: a real deadlock, reproduced in `test_notification_race.py`. Recipients are now read `FOR KEY SHARE SKIP LOCKED`.
+- **Tests:** `test_notifications_api.py`, `test_notification_race.py` (two real connections), authz matrix (2 routes), cross-tenant (list and mark-read ids).
+- **Reviews:** code-reviewer (no Must fix; fall back to everyone when the assignee is leaving: done; swallowing insert errors: not adopted), security-reviewer (no Critical/High; M1 flooding by a portal client → repeated unread news is one row; L2 and retention noted on T7.4). **Open, L1:** `remove_member` locks every owner's row `FOR UPDATE`, so an owner can miss a notification raised during a removal; locking them `FOR NO KEY UPDATE` would close it, but that is existing auth code.
+- **Next:** T4.9 (the e2e upload journey needs a store shared by API and worker: owner decision).
 
 ### 2026-12-17 — T4.7 Staff download, move and delete
 - **Done:** `app/modules/uploads/staff.py`, `router.py`, `schemas.py`: `GET /uploads/{id}/download-url` (clean only, 60 s attachment URL with the verified type, `no-store`, audited `document.downloaded` with ids only, 120/min per firm), `PATCH /uploads/{id}` (move a clean file within its request: target received, emptied source back to `missing`, files without an item can be filed; returns the request detail), `DELETE /uploads/{id}` (any live file of an open request; frees counted storage, reopens an emptied item, objects deleted after commit). `GET /requests/{id}` now lists the request's uploads. Item delete now refuses only an accepted item with a clean file (`has_accepted_uploads` queries uploads under the item lock). Shared helpers in `uploads/service.py` made public.
