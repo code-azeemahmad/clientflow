@@ -134,7 +134,7 @@ def update_item(
 ) -> RequestDetail:
     """Review (accept / reject with a note / not applicable / missing) and/or move an item;
     the request's status follows. `409 invalid_item_transition` for a move the review rules
-    don't allow."""
+    don't allow, `409 upload_checking` to accept or mark not needed during a file check."""
     return items.update_item(staff, request_id, item_id, body, request_meta(request))
 
 

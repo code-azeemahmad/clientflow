@@ -526,3 +526,61 @@ def test_another_firms_item_under_your_own_request_is_not_found(
 
     assert response.status_code == 404
     assert _items(other, foreign_request)[0] == (0, "Bank statements", "received")
+
+
+@pytest.mark.parametrize(
+    "upload",
+    [
+        {"status": "scanning"},
+        {"status": "pending_upload", "completed_at": datetime.now(UTC)},  # being completed
+    ],
+)
+def test_an_item_is_not_accepted_while_a_file_is_being_checked(
+    staff: TestClient, firm_id: UUID, request_id: UUID, upload: dict[str, Any]
+) -> None:
+    item = make_request_item(firm_id, request_id, 0, status="received")
+    make_request_item(firm_id, request_id, 1)
+    make_upload(firm_id, request_id, item, status="clean")
+    make_upload(firm_id, request_id, item, **upload)
+
+    response = _patch(staff, request_id, item, {"status": "accepted"})
+
+    assert (response.status_code, response.json()["code"]) == (409, "upload_checking")
+    assert _items(firm_id, request_id)[0][2] == "received"
+
+
+@pytest.mark.parametrize("status", ["pending_upload", "clean", "infected", "rejected_type"])
+def test_a_file_with_nothing_left_to_check_does_not_block_accept(
+    staff: TestClient, firm_id: UUID, request_id: UUID, status: str
+) -> None:
+    item = make_request_item(firm_id, request_id, 0, status="received")
+    other = make_request_item(firm_id, request_id, 1)
+    make_upload(firm_id, request_id, item, status=status)  # never completed, or decided
+    make_upload(firm_id, request_id, other, status="scanning")  # another item's file
+
+    assert _patch(staff, request_id, item, {"status": "accepted"}).status_code == 200
+
+
+def test_an_item_can_be_rejected_while_a_file_is_being_checked(
+    staff: TestClient, firm_id: UUID, request_id: UUID
+) -> None:
+    item = make_request_item(firm_id, request_id, 0, status="received")
+    make_upload(firm_id, request_id, item, status="scanning")
+
+    response = _patch(staff, request_id, item, {"status": "rejected", "status_note": "Wrong year."})
+
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("current", ["missing", "na_proposed", "rejected"])
+def test_an_item_is_not_marked_not_needed_while_a_file_is_being_checked(
+    staff: TestClient, firm_id: UUID, request_id: UUID, current: str
+) -> None:
+    item = make_request_item(firm_id, request_id, 0, status=current, status_note="Note.")
+    make_request_item(firm_id, request_id, 1)
+    make_upload(firm_id, request_id, item, status="scanning")
+
+    response = _patch(staff, request_id, item, {"status": "not_applicable"})
+
+    assert (response.status_code, response.json()["code"]) == (409, "upload_checking")
+    assert _items(firm_id, request_id)[0][2] == current

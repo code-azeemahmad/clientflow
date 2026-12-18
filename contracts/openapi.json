@@ -6765,7 +6765,7 @@
         ]
       },
       "patch": {
-        "description": "Review (accept / reject with a note / not applicable / missing) and/or move an item;\nthe request's status follows. `409 invalid_item_transition` for a move the review rules\ndon't allow.",
+        "description": "Review (accept / reject with a note / not applicable / missing) and/or move an item;\nthe request's status follows. `409 invalid_item_transition` for a move the review rules\ndon't allow, `409 upload_checking` to accept or mark not needed during a file check.",
         "operationId": "update_item",
         "parameters": [
           {

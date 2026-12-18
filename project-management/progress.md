@@ -5,9 +5,9 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P4 — Portal & uploads (P3 closed 2026-12-16; P0 only has the manual T0.7 left)
-- **Current task:** none (T4.11 done 2026-12-18, not yet committed; draft PR #27 to `main`)
-- **Next task:** T4.12 (approved: refuse "Accept" while a file is being scanned; owner: T4.13 R2 check; T0.7 in parallel)
-- **Blockers:** P4 stays open until T4.12–T4.14 are done or moved to a later phase (owner)
+- **Current task:** none (T4.12 done 2026-12-18; draft PR #27 to `main`)
+- **Next task:** owner: T4.13 R2 check, and where T4.14 goes; T0.7 in parallel
+- **Blockers:** P4 stays open until T4.13–T4.14 are done or moved to a later phase (owner)
 - **Live URL:** not deployed yet
 
 ## Phase status
@@ -50,6 +50,12 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-18 — T4.12 No accept while a file is unchecked
+
+- **Done:** `PATCH …/items/{id}` answers `409 upload_checking` (accept or not needed) when the item has a `scanning` upload or one being completed (D-41); `api.md`, OpenAPI updated. The page already shows the message.
+- **Reviews:** security-reviewer: no Critical/High/Medium. Low, fixed with the owner's approval: `not_applicable` had the same gap. Low, open: during `/complete` the row says "Not finished" and the page does not poll.
+- **Tests:** 2,210 backend passed, 3 skipped (real clamd); 213 web; lint and types clean.
 
 ### 2026-12-18 — T4.11 Finish failed storage deletes
 

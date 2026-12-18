@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import and_, func, insert, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.db import tenant_session
@@ -34,6 +34,7 @@ from app.modules.requests.schemas import ItemUpdate, RequestDetail
 from app.modules.requests.service import load_request, lock_member, to_detail
 from app.modules.requests.status import (
     CLOSED_STATUSES,
+    DONE_ITEM_STATUSES,
     RequestClosedError,
     can_review,
     recompute_status,
@@ -61,6 +62,11 @@ class ItemLimitError(ConflictError):
 class InvalidReviewError(ConflictError):
     code = "invalid_item_transition"
     default_detail = "The item cannot move to that status from its current one."
+
+
+class UploadCheckingError(ConflictError):
+    code = "upload_checking"
+    default_detail = "A file for this item is still being checked. Look at it first, then decide."
 
 
 class ItemHasAcceptedUploadsError(ConflictError):
@@ -133,6 +139,25 @@ def delete_item(
         _finish(db, request, staff)
 
 
+def _has_unchecked_uploads(db: Session, item: RequestItem) -> bool:
+    """A file still being scanned, or copied by `/complete`, would turn `clean` under the
+    finished item (accepted or not needed) without anyone having seen it. The caller holds the
+    item FOR NO KEY UPDATE, which `/complete` waits for (FOR SHARE) before it claims a file."""
+    found = db.execute(
+        select(Upload.id)
+        .where(
+            Upload.firm_id == item.firm_id,
+            Upload.item_id == item.id,
+            or_(
+                Upload.status == "scanning",
+                and_(Upload.status == "pending_upload", Upload.completed_at.is_not(None)),
+            ),
+        )
+        .limit(1)
+    ).first()
+    return found is not None
+
+
 def has_accepted_uploads(db: Session, item: RequestItem) -> bool:
     """FR-REQ-05: an accepted item with a clean file (uploads have no review status of their
     own; owner 2026-12-17). The caller holds the item FOR UPDATE, so no file moves in."""
@@ -192,6 +217,8 @@ def _review(
     target = changes.status
     if target is None or not can_review(item.status, target):
         raise InvalidReviewError(f"An item that is {item.status} cannot become {target}.")
+    if target in DONE_ITEM_STATUSES and _has_unchecked_uploads(db, item):
+        raise UploadCheckingError
     previous = item.status
     item.status = target
     item.status_note = changes.status_note  # cleared unless rejected / not applicable

@@ -5,6 +5,7 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 ## [Unreleased]
 
 ### Fixed
+- Staff can no longer accept a checklist item, or mark it not needed, while one of its files is still being scanned.
 - A removed file (deleted, infected or rejected) whose removal from storage failed is now removed by the hourly cleanup.
 
 ### Added
