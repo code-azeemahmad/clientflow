@@ -5,9 +5,9 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P4 — Portal & uploads (P3 closed 2026-12-16; P0 only has the manual T0.7 left)
-- **Current task:** none (T4.9 done 2026-12-18; all P4 tasks done)
-- **Next task:** `/phase-review P4` (owner: run `scripts/r2_content_length_check.py` against `clientflow-dev`; T0.7 in parallel)
-- **Blockers:** none
+- **Current task:** T4.10 (fixed and verified locally; waits for the CI `clamav` job, which needs a push)
+- **Next task:** T4.11, T4.12 (both wait on owner decisions; owner: T4.13 R2 check; T0.7 in parallel)
+- **Blockers:** P4 cannot close until the CI `clamav` job has passed (T4.10)
 - **Live URL:** not deployed yet
 
 ## Phase status
@@ -18,7 +18,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | P1 Foundation | done | 2026-12-14 (`/phase-review P1`; tag `v0.1.0`) |
 | P2 Auth & firm | done | 2026-12-15 (`/phase-review P2`; tag `v0.2.0`) |
 | P3 Core domain | done | 2026-12-16 (`/phase-review P3`; tag `v0.3.0`) |
-| P4 Portal & uploads | todo | |
+| P4 Portal & uploads | doing | reviewed 2026-12-18; met locally after the T4.10 fix, CI job not yet run |
 | P5 Email & jobs | todo | |
 | P6 AI validation | todo | |
 | P7 Reports, billing, demo | todo | |
@@ -32,6 +32,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | FORCE RLS applies to the table owner (database.md §4) | Yes (PG 18 docs); superusers/BYPASSRLS always bypass → definer role D-27 | 2026-12-14 |
 | R2 signed Content-Length enforced? | Not settled by docs: Cloudflare documents signed `Content-Type` (mismatch → 403) but not `Content-Length`; needs the live experiment in T4.2 (real bucket). HeadObject after upload stays the authoritative size check | 2026-12-16 (docs) |
 | clamav arm64 image tag | `clamav/clamav` is amd64-only; `clamav/clamav-debian:1.5` (and `1.4`, `stable`) has arm64 (`docker manifest inspect`) | 2026-12-16 |
+| ClamAV 1.5.5 with our `clamd.conf` | Does not start: `LogFile /dev/stdout` is a symlink ("Too many levels of symbolic links"). Starts without that line (removed in T4.10); about 1.1 GB RAM | 2026-12-18 |
 | `__Host-` cookies on `http://localhost` (D-34) | Chromium 159 (Playwright image) stores them, sends them back and lets JS read the non-HttpOnly one; Firefox and WebKit not tested here | 2026-12-16 |
 | Local stack after the new `FIELD_ENCRYPTION_KEY` | API flow green on the dev stack: sign-up → Mailpit verification email (real worker) → login → MFA enrol/verify → client → request from *UK MTD quarterly* (4 items) → dashboard open 0→1 → logout → 401 | 2026-12-16 |
 | Gemini model id + free-tier limits | | |
@@ -49,6 +50,19 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-18 — T4.10 clamd starts with our config
+
+- **Done:** removed `LogFile /dev/stdout` from `infra/clamav/clamd.conf`. With the committed file mounted as CI does: `test_clamd_live.py` 3/3. The portal and EICAR journeys ran earlier the same day with the same settings.
+- **Left:** the CI `clamav` job (needs a push).
+
+### 2026-12-18 — `/phase-review P4`: not closed
+
+- **Exit criterion:** real clamd does not start with the committed `clamd.conf` (T4.10). With a scratch copy without the `LogFile` line: live tests 3/3; Playwright portal upload passed on the local stack with real clamd; a scratch EICAR upload through the portal became `infected`, and its download and preview URLs answered `409 upload_not_clean`. Clean-only reads and accept/reject with request status are covered by `test_staff_uploads_api.py` and `test_request_items_api.py`.
+- **Docs:** endpoints, tables and definer functions match the code; the only documented routes not built belong to later phases. Still to verify: real R2 (T4.13).
+- **Security review of `v0.3.0...HEAD`:** no Critical/High; 2 Medium (T4.11, T4.12), 7 Low (T4.14).
+- **Tests:** the full suites were not re-run (no code change since T4.9: 2,190 backend, 213 web, Playwright 3/3).
+- **Next:** T4.10.
 
 ### 2026-12-18 — T4.9 Web: portal, uploads, staff review, bell
 
