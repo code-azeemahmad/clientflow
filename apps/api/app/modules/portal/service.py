@@ -52,8 +52,8 @@ def upload_state(upload_status: str, item_status: str) -> UploadState:
 
 def get_view(portal: PortalContext) -> PortalView:
     with tenant_session(portal.firm_id) as db:
-        firm_name, request = db.execute(
-            select(Firm.name, DocumentRequest)
+        firm_name, is_demo, request = db.execute(
+            select(Firm.name, Firm.is_demo, DocumentRequest)
             .join(DocumentRequest, DocumentRequest.firm_id == Firm.id)
             .where(Firm.id == portal.firm_id, DocumentRequest.id == portal.request_id)
         ).one()
@@ -80,7 +80,7 @@ def get_view(portal: PortalContext) -> PortalView:
         for row in rows:
             uploads[row.item_id].append((row.id, row.original_filename, row.status))
         return PortalView(
-            firm=PortalFirm(name=firm_name),
+            firm=PortalFirm(name=firm_name, is_demo=is_demo),
             request=PortalRequest.model_validate(
                 {"title": request.title, "due_date": request.due_date, "status": request.status}
             ),
@@ -91,6 +91,7 @@ def get_view(portal: PortalContext) -> PortalView:
                         "title": item.title,
                         "help_text": item.help_text,
                         "required": item.required,
+                        "allow_multiple": item.allow_multiple,
                         "status": item.status,
                         "status_note": item.status_note if item.status in CLIENT_NOTES else None,
                         "uploads": [

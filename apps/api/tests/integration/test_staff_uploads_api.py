@@ -15,6 +15,7 @@ from sqlalchemy import Connection, delete, select, update
 from app.core.config import get_settings
 from app.core.db import tenant_session
 from app.core.errors import ForbiddenError
+from app.core.plans import DOWNLOAD_RATE
 from app.core.request_context import RequestMeta
 from app.core.security import hash_token
 from app.integrations.storage import get_storage
@@ -136,11 +137,20 @@ def _audit(firm_id: UUID) -> list[tuple[str, dict[str, Any]]]:
 # --- download -----------------------------------------------------------------------------------
 
 
-def test_a_clean_file_gives_a_short_lived_attachment_url(env: Env) -> None:
+@pytest.mark.parametrize(
+    ("route", "inline", "event"),
+    [
+        ("download-url", False, "document.downloaded"),
+        ("preview-url", True, "document.previewed"),
+    ],
+)
+def test_a_clean_file_gives_a_short_lived_url(
+    env: Env, route: str, inline: bool, event: str
+) -> None:
     upload_id = env.clean(env.item(0, status="received"))
 
     before = datetime.now(UTC)
-    response = env.staff.get(f"{API}/uploads/{upload_id}/download-url")
+    response = env.staff.get(f"{API}/uploads/{upload_id}/{route}")
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
@@ -155,18 +165,20 @@ def test_a_clean_file_gives_a_short_lived_attachment_url(env: Env) -> None:
     )
     # The verified type sets the response type and the extension (security.md §5).
     assert (signed.content_type, signed.filename) == ("application/pdf", "bank statement.pdf")
+    assert signed.inline is inline
     assert body["url"]
     assert _audit(env.firm_id) == [
-        ("document.downloaded", {"request_id": str(env.request_id)})  # never the URL or name
+        (event, {"request_id": str(env.request_id)})  # never the URL or name
     ]
 
 
+@pytest.mark.parametrize("route", ["download-url", "preview-url"])
 @pytest.mark.parametrize("status", ["pending_upload", "scanning", "infected", "rejected_type"])
-def test_only_a_clean_file_can_be_downloaded(env: Env, status: str) -> None:
+def test_only_a_clean_file_can_be_read(env: Env, status: str, route: str) -> None:
     upload_id = make_upload(env.firm_id, env.request_id, env.item(0), status=status)
     presigned = len(env.storage.presigned)
 
-    response = env.staff.get(f"{API}/uploads/{upload_id}/download-url")
+    response = env.staff.get(f"{API}/uploads/{upload_id}/{route}")
 
     assert (response.status_code, response.json()["code"]) == (409, "upload_not_clean")
     assert len(env.storage.presigned) == presigned
@@ -181,10 +193,13 @@ def test_a_gone_or_unknown_file_is_not_found(env: Env, status: str | None) -> No
         make_upload(env.firm_id, env.request_id, None, id=upload_id, status=status, **extra)
 
     download = env.staff.get(f"{API}/uploads/{upload_id}/download-url")
+    preview = env.staff.get(f"{API}/uploads/{upload_id}/preview-url")
     move = env.staff.patch(f"{API}/uploads/{upload_id}", json={"item_id": str(env.item(0))})
     delete = env.staff.delete(f"{API}/uploads/{upload_id}")
 
-    assert {download.status_code, move.status_code, delete.status_code} == {404}
+    assert {download.status_code, preview.status_code, move.status_code, delete.status_code} == {
+        404
+    }
 
 
 @pytest.mark.parametrize("status", ["complete", "cancelled"])
@@ -195,6 +210,19 @@ def test_files_of_a_closed_request_can_still_be_downloaded(env: Env, status: str
     response = env.staff.get(f"{API}/uploads/{upload_id}/download-url")
 
     assert response.status_code == 200
+
+
+def test_previews_and_downloads_share_one_rate_limit(env: Env) -> None:
+    upload_id = env.clean(env.item(0, status="received"))
+    limit = int(DOWNLOAD_RATE.split("/")[0])
+    routes = ["download-url", "preview-url"]
+
+    codes = [
+        env.staff.get(f"{API}/uploads/{upload_id}/{routes[n % 2]}").status_code
+        for n in range(limit + 1)
+    ]
+
+    assert codes == [200] * limit + [429]
 
 
 # --- move ---------------------------------------------------------------------------------------

@@ -5,6 +5,9 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 ## [Unreleased]
 
 ### Added
+- Client portal pages: the client opens their link, presses a button and sees what is still needed first, with the due date and progress. They choose, drop or photograph a file, watch it being sent and checked, remove it, or say "I don't have this". Works on a 360 px phone screen; when everything is in, the page says so.
+- Staff review pages: each checklist item lists its files with their scan state; staff preview photos in the page and PDFs in a separate tab, download, move and delete files, send a request, get a new client link and open the portal as the client sees it.
+- Notification bell with an unread count (refreshed every 30 seconds) and a notifications page.
 - Sending requests (API): staff send a draft request and get its client portal link to pass on (shown once, never stored), replace the link when it may have leaked, and open the portal as the client would see it. Cancelling a request, archiving the client or changing the client's email address switches old links off at once.
 - Client portal (API): a client opens their link and presses a button to see their checklist with the state of each document; opening the link alone never signs them in (email scanners), the session lasts 2 hours from the last use (12 hours at most), and expired sessions are deleted every hour. Staff previews end when they sign out or reset their password.
 - Client uploads (API): clients upload PDFs and photos (up to 25 MB, 5 MB on demo accounts) straight to storage, remove their own files until a document is accepted, and say "I don't have this" with a short note. A file must match what the browser announced and cannot be swapped after it is checked, and only then is it counted against the practice's storage and queued for a malware scan. Staff previews cannot upload.

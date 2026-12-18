@@ -77,6 +77,7 @@ Versions were checked against npm/PyPI and official sites on **2026-12-13**. Pin
 | ruff (lint + format, rules incl. `S`, `B`), mypy (strict on `app/`) | Python quality |
 | ESLint (Next config + typescript-eslint strict), Prettier (+ prettier-plugin-tailwindcss), `next typegen && tsc --noEmit` | TS quality |
 | pytest 9.x, testcontainers 4.x, httpx, moto, factory-boy, freezegun | Backend tests |
+| flask, flask-cors (dev only) | moto's server mode: the S3 stand-in of the local stack (`infra/dev-storage/serve.py`, D-39) |
 | Vitest 5.x, Testing Library (`@testing-library/react`, `/dom`, `/jest-dom`, `/user-event`), jsdom, Playwright 1.66.x | Frontend unit + E2E (D-26) |
 | pre-commit, gitleaks, pip-audit, `pnpm audit`, Trivy, OWASP ZAP baseline | Security gates |
 | Docker, Docker Compose (buildx for arm64) | Runtime |

@@ -9,20 +9,44 @@ import { Alert } from "@/components/ui/Alert";
 import { Card } from "@/components/ui/Card";
 import { PageHeading } from "@/components/ui/PageHeading";
 import { StatusPill } from "@/components/ui/StatusPill";
-import { useGetRequestQuery, useListMembersQuery } from "@/lib/api/generated";
+import {
+  api,
+  useGetRequestQuery,
+  useListMembersQuery,
+} from "@/lib/api/generated";
 import { errorMessage, statusOf } from "@/lib/forms";
 import { useItemWritePending } from "@/lib/requests/useItemWritePending";
 import { isClosed, requestStatusView } from "@/lib/status";
+import { useAppSelector } from "@/store";
 
 import { AddItemForm } from "./AddItemForm";
 import { CancelRequest } from "./CancelRequest";
+import { ClientAccess } from "./ClientAccess";
+import { FileRow } from "./FileRow";
 import { ItemRow } from "./ItemRow";
 import { RequestEditForm } from "./RequestEditForm";
 import { RequestSummary } from "./RequestSummary";
 
+const SCANNING_POLL_MS = 5_000;
+
 /** A request: header, edit and cancel, and its checklist with review actions. */
 export function RequestDetailView({ requestId }: { requestId: string }) {
-  const { data, error, isLoading } = useGetRequestQuery({ requestId });
+  const scanning = useAppSelector((state) =>
+    Boolean(
+      api.endpoints.getRequest
+        .select({ requestId })(state)
+        .data?.uploads.some((upload) => upload.status === "scanning"),
+    ),
+  );
+  const { data, error, isLoading } = useGetRequestQuery(
+    { requestId },
+    {
+      // Opened from a notification: what it announces may be newer than the cache.
+      refetchOnMountOrArgChange: true,
+      pollingInterval: scanning ? SCANNING_POLL_MS : 0,
+      skipPollingIfUnfocused: true,
+    },
+  );
   const members = useListMembersQuery();
   const docTypes = useDocTypeOptions();
   const busy = useItemWritePending();
@@ -34,7 +58,9 @@ export function RequestDetailView({ requestId }: { requestId: string }) {
     return <NotFound what="request" back="/dashboard" />;
   if (error || !data) return <Alert tone="danger">{errorMessage(error)}</Alert>;
 
-  const { request, items } = data;
+  const { request, items, uploads } = data;
+  // Files whose item was removed: still listed, so they can be filed under another item.
+  const unfiled = uploads.filter((upload) => upload.item_id === null);
   const closed = isClosed(request.status);
   const assigneeName = request.assigned_user_id
     ? (members.data?.items.find((m) => m.user_id === request.assigned_user_id)
@@ -78,12 +104,9 @@ export function RequestDetailView({ requestId }: { requestId: string }) {
         />
       )}
 
-      {request.status === "draft" ? (
-        <Alert tone="info">
-          This request is a draft: the client has not been asked yet. Sending
-          arrives with the client portal.
-        </Alert>
-      ) : null}
+      {request.status === "cancelled" ? null : (
+        <ClientAccess request={request} />
+      )}
 
       <section
         aria-labelledby="checklist-heading"
@@ -104,6 +127,8 @@ export function RequestDetailView({ requestId }: { requestId: string }) {
               index={index}
               count={items.length}
               closed={closed}
+              items={items}
+              uploads={uploads.filter((upload) => upload.item_id === item.id)}
               busy={busy}
               docTypeLabel={docTypeLabels.get(item.expected_doc_type)}
               onMoved={(position) =>
@@ -118,6 +143,31 @@ export function RequestDetailView({ requestId }: { requestId: string }) {
           <AddItemForm requestId={request.id} count={items.length} />
         )}
       </section>
+
+      {unfiled.length ? (
+        <section
+          aria-labelledby="unfiled-heading"
+          className="flex flex-col gap-3"
+        >
+          <h2 id="unfiled-heading" className="text-lg font-semibold">
+            Files without an item
+          </h2>
+          <p className="text-sm text-muted">
+            Their checklist item was removed. Move them to another item to
+            review them.
+          </p>
+          <ul className="flex flex-col gap-2">
+            {unfiled.map((upload) => (
+              <FileRow
+                key={upload.id}
+                upload={upload}
+                items={items}
+                closed={closed}
+              />
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {closed ? null : <CancelRequest request={request} />}
     </div>

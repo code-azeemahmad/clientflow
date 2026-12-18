@@ -1,9 +1,13 @@
-import { CircleAlert, CircleCheck, Info } from "lucide-react";
+import { CircleAlert, CircleCheck, Info, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 
 const TONES = {
   danger: { icon: CircleAlert, className: "border-danger/30 text-danger" },
   success: { icon: CircleCheck, className: "border-success/30 text-success" },
+  warning: {
+    icon: TriangleAlert,
+    className: "border-warning/30 text-warning",
+  },
   info: { icon: Info, className: "border-info/30 text-info" },
 } as const;
 

@@ -34,7 +34,7 @@ from app.integrations.storage.fake import FakeStorage
 from app.integrations.storage.s3compat import (
     CLIENT_CONFIG,
     S3CompatStorage,
-    attachment_disposition,
+    content_disposition,
 )
 from app.modules.uploads import models as upload_models
 
@@ -276,9 +276,10 @@ def test_presigned_puts_only_target_staging_keys(backend: Any) -> None:
         backend.storage.presign_put(_key(), PDF, 10, FIVE_MINUTES)
 
 
-def test_downloads_only_come_from_final_keys(backend: Any) -> None:
+@pytest.mark.parametrize("read", ["presign_get", "presign_preview"])
+def test_reads_only_come_from_final_keys(backend: Any, read: str) -> None:
     with pytest.raises(ValueError, match="final"):
-        backend.storage.presign_get(staging_key(_key()), "a.pdf", PDF, FIVE_MINUTES)
+        getattr(backend.storage, read)(staging_key(_key()), "a.pdf", PDF, FIVE_MINUTES)
 
 
 @pytest.mark.parametrize("expires", [timedelta(0), timedelta(hours=1, seconds=1)])
@@ -301,6 +302,8 @@ def test_only_allow_listed_types_are_signed_or_served(backend: Any, content_type
         backend.storage.presign_put(staging_key(_key()), content_type, 10, FIVE_MINUTES)
     with pytest.raises(ValueError, match="allow-list"):
         backend.storage.presign_get(_key(), "a.pdf", content_type, FIVE_MINUTES)
+    with pytest.raises(ValueError, match="allow-list"):
+        backend.storage.presign_preview(_key(), "a.pdf", content_type, FIVE_MINUTES)
 
 
 def test_storage_limits_match_the_uploads_table() -> None:
@@ -364,17 +367,17 @@ def test_download_names_carry_the_verified_types_extension(
         ("文件", "document", "%E6%96%87%E4%BB%B6"),
     ],
 )
-def test_attachment_disposition_never_lets_the_filename_break_the_header(
+def test_content_disposition_never_lets_the_filename_break_the_header(
     filename: str, ascii_name: str, utf8_name: str
 ) -> None:
-    header = attachment_disposition(filename)
+    header = content_disposition("attachment", filename)
 
     assert header == f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{utf8_name}"
     assert all(ch.isprintable() for ch in header)
 
 
-def test_attachment_disposition_caps_the_name_and_keeps_the_extension() -> None:
-    header = attachment_disposition("a" * 1000 + ".pdf")
+def test_content_disposition_caps_the_name_and_keeps_the_extension() -> None:
+    header = content_disposition("attachment", "a" * 1000 + ".pdf")
 
     assert len(header) < 400
     assert header.endswith(".pdf")
@@ -416,6 +419,19 @@ def test_presign_get_downloads_an_uncached_attachment_of_the_verified_type() -> 
     )
     assert query["response-content-type"] == PDF
     assert query["response-cache-control"] == "private, no-store"
+
+
+def test_presign_preview_differs_from_a_download_only_in_its_disposition() -> None:
+    storage, key = _r2_storage(), _key()
+    args = (key, "Bank statement.html", PDF, timedelta(seconds=60))
+
+    preview, download = _query(storage.presign_preview(*args)), _query(storage.presign_get(*args))
+
+    assert preview["response-content-disposition"] == (
+        "inline; filename=\"Bank statement.pdf\"; filename*=UTF-8''Bank%20statement.pdf"
+    )
+    for name in ("response-content-type", "response-cache-control", "X-Amz-Expires"):
+        assert preview[name] == download[name]
 
 
 # --- errors ---------------------------------------------------------------------------------
@@ -474,8 +490,18 @@ class _UnreachableClient:
         lambda s: s.delete_prefix(f"firms/{uuid4()}/"),
         lambda s: s.presign_put(staging_key(_key()), PDF, 1, FIVE_MINUTES),
         lambda s: s.presign_get(_key(), "a.pdf", PDF, FIVE_MINUTES),
+        lambda s: s.presign_preview(_key(), "a.pdf", PDF, FIVE_MINUTES),
     ],
-    ids=["head", "delete", "stream", "copy", "delete_prefix", "presign_put", "presign_get"],
+    ids=[
+        "head",
+        "delete",
+        "stream",
+        "copy",
+        "delete_prefix",
+        "presign_put",
+        "presign_get",
+        "presign_preview",
+    ],
 )
 def test_an_unreachable_provider_becomes_a_storage_error(call: Any) -> None:
     storage = S3CompatStorage(_UnreachableClient(), BUCKET)

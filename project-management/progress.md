@@ -5,7 +5,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P4 — Portal & uploads (P3 closed 2026-12-16; P0 only has the manual T0.7 left)
-- **Current task:** T4.9 (Web: portal, upload widget, staff review, bell)
+- **Current task:** none (T4.9 done 2026-12-18; all P4 tasks done)
 - **Next task:** `/phase-review P4` (owner: run `scripts/r2_content_length_check.py` against `clientflow-dev`; T0.7 in parallel)
 - **Blockers:** none
 - **Live URL:** not deployed yet
@@ -49,6 +49,15 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-18 — T4.9 Web: portal, uploads, staff review, bell
+
+- **Done:** `/p/[token]`, `/p/request`, `/p/preview`; `lib/upload.ts` (XHR PUT with progress) and `useUploadFile` (presign → PUT → complete, frees the item on failure); 5 s polling while a file is being checked; file rows on the request page (preview, download, move, delete); `ClientAccess` (send, new link, open as client); bell (30 s) and `/notifications`. API: `GET /uploads/{id}/preview-url` (audited `document.previewed`, shares the download limit), `allow_multiple` and `firm.is_demo` in the portal view. Local stack: `storage` service (moto server), so the worker can scan what the browser uploaded.
+- **Decisions:** D-39 (owner). The first choice for PDFs was an unsandboxed iframe; a test showed a link in a framed PDF replaces the whole ClientFlow tab, even with a `frame-src` CSP, so PDFs open in their own tab. Accepted risk: the portal link stays in browser history on a shared computer (security.md).
+- **Reviews:** code-reviewer: no Must fix (applied: dialog focus, notification paging and polling, one audited URL per click). security-reviewer: no Critical/High (applied: PDF tab, moto's open CORS off, links kept out of the Redux store, honest sign-out text; log masking for `/p/` and `/invite/` noted on T8.1).
+- **Tests:** 2,190 backend tests passed, 3 skipped (real clamd); 213 web tests; Playwright 3/3 against the local stack (portal upload, onboarding, smoke).
+- **Not verified:** real R2 (moto checks no signatures or expiry); previews in Safari and Firefox; axe is not installed, so no automated accessibility check yet.
+- **Next:** `/phase-review P4`.
 
 ### 2026-12-18 — T4.8 Staff notifications
 - **Done:** `app/modules/notifications/` (service, schemas, router; the table is from 0005): `GET /notifications` (the caller's own, newest first, cursor pages, `?unread`, `X-Unread-Count`) and `POST /notifications/read` (`ids` or `all`). Written inside the transaction of the event: clean scan on an open request, infected scan, the client's "I don't have this", request completed by staff.

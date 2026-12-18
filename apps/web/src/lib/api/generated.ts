@@ -482,6 +482,14 @@ const injectedRtkApi = api
         }),
         providesTags: ["uploads"],
       }),
+      getPreviewUrl: build.query<GetPreviewUrlApiResponse, GetPreviewUrlApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/api/v1/uploads/${queryArg.uploadId}/preview-url`,
+          }),
+          providesTags: ["uploads"],
+        },
+      ),
     }),
     overrideExisting: false,
   });
@@ -740,6 +748,11 @@ export type GetDownloadUrlApiResponse =
 export type GetDownloadUrlApiArg = {
   uploadId: string;
 };
+export type GetPreviewUrlApiResponse =
+  /** status 200 Successful Response */ DownloadUrlOut;
+export type GetPreviewUrlApiArg = {
+  uploadId: string;
+};
 export type FieldError = {
   code: string;
   field: string;
@@ -992,6 +1005,7 @@ export type MarkRead = {
   ids?: string[] | null;
 };
 export type PortalFirm = {
+  is_demo: boolean;
   name: string;
 };
 export type PortalUpload = {
@@ -1008,6 +1022,7 @@ export type PortalUpload = {
   warning?: string | null;
 };
 export type PortalItem = {
+  allow_multiple: boolean;
   help_text: string | null;
   id: string;
   required: boolean;
@@ -1309,4 +1324,6 @@ export const {
   useMoveUploadMutation,
   useGetDownloadUrlQuery,
   useLazyGetDownloadUrlQuery,
+  useGetPreviewUrlQuery,
+  useLazyGetPreviewUrlQuery,
 } = injectedRtkApi;

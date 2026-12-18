@@ -185,6 +185,10 @@ ID_ROUTES: dict[tuple[str, str], tuple[Params, dict[str, Any] | None]] = {
         lambda f: {"upload_id": f.upload_id},
         None,
     ),
+    ("GET", "/api/v1/uploads/{upload_id}/preview-url"): (
+        lambda f: {"upload_id": f.upload_id},
+        None,
+    ),
     ("PATCH", "/api/v1/uploads/{upload_id}"): (
         lambda f: {"upload_id": f.upload_id},
         # Any well-formed item: the upload is not found first. Naming another firm's item is

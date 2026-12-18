@@ -38,6 +38,19 @@ api.enhanceEndpoints({
     addItem: { invalidatesTags: [...REQUEST_WRITE] },
     updateItem: { invalidatesTags: [...REQUEST_WRITE] },
     deleteItem: { invalidatesTags: [...REQUEST_WRITE] },
+    // Sending makes the client active (`/auth/me` usage).
+    sendRequest: { invalidatesTags: [...ACTIVE_CLIENTS_CHANGE] },
+    rotatePortalLink: { invalidatesTags: [] }, // nothing on the page changes
+    // Filing or deleting a file can change its item's status.
+    moveUpload: { invalidatesTags: [...REQUEST_WRITE] },
+    deleteRequestUpload: { invalidatesTags: [...REQUEST_WRITE] },
+    // One-off URLs: each call is audited, so never refetched by a tag and never kept.
+    getDownloadUrl: { providesTags: [], keepUnusedDataFor: 0 },
+    getPreviewUrl: { providesTags: [], keepUnusedDataFor: 0 },
+    // A preview opens another request in the portal pages: drop the one cached before.
+    previewPortal: { invalidatesTags: ["portal"] },
+    // Signing out replaces the page; refetching would only get a 401.
+    portalLogout: { invalidatesTags: [] },
     // A renamed client shows in request lists too.
     updateClient: { invalidatesTags: ["clients", "requests"] },
     archiveClient: { invalidatesTags: [...ACTIVE_CLIENTS_CHANGE] },

@@ -56,6 +56,7 @@ class PortalFirm(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
+    is_demo: bool  # the page warns to use made-up documents only
 
 
 class PortalRequest(BaseModel):
@@ -82,6 +83,7 @@ class PortalItem(BaseModel):
     title: str
     help_text: str | None
     required: bool
+    allow_multiple: bool  # false: the current file goes before another is sent
     status: ItemStatus
     status_note: str | None  # the rejection note, or the client's own "I don't have this" note
     uploads: list[PortalUpload]

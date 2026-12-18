@@ -343,13 +343,14 @@ def test_a_preview_does_not_slide(
 def test_the_view_shows_the_request_its_items_and_the_clients_uploads(
     app: FastAPI, firm_id: UUID, client_id: UUID, staff_id: UUID, request_id: UUID
 ) -> None:
-    bank = make_request_item(firm_id, request_id, 0, help_text="All accounts")
+    bank = make_request_item(firm_id, request_id, 0, help_text="All accounts", allow_multiple=False)
     receipts = make_request_item(
         firm_id,
         request_id,
         1,
         title="Receipts",
         required=False,
+        allow_multiple=True,
         status="rejected",
         status_note="Too blurry",
     )
@@ -373,12 +374,13 @@ def test_the_view_shows_the_request_its_items_and_the_clients_uploads(
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     body = response.json()
-    assert body["firm"] == {"name": "Archer & Co"}
+    assert body["firm"] == {"name": "Archer & Co", "is_demo": False}
     assert body["request"]["title"] == "Q1 bookkeeping"
     assert body["request"]["status"] == "sent"
     assert body["is_preview"] is False
     assert [item["id"] for item in body["items"]] == [str(bank), str(receipts), str(payroll)]
     first, second, third = body["items"]
+    assert (first["allow_multiple"], second["allow_multiple"]) == (False, True)
     assert first["help_text"] == "All accounts"
     assert first["uploads"] == [
         {"id": str(shown), "filename": "march.pdf", "state": "looks_good", "warning": None}

@@ -2,6 +2,7 @@
 imports FastAPI.
 
 - `download_url`: a 60 s presigned GET of a `clean` file, as an attachment; audited.
+- `preview_url`: the same, shown in the browser instead of saved (D-39); audited.
 - `move`: a `clean` file to another item of the same request; the target item is received,
   the old one goes back to `missing` if it has no clean file left.
 - `delete`: marks the upload `deleted`, frees its counted size, reopens an emptied item, then
@@ -17,6 +18,7 @@ never logged.
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -54,7 +56,7 @@ DOWNLOAD_LIFETIME = timedelta(seconds=60)
 
 class UploadNotCleanError(ConflictError):
     code = "upload_not_clean"
-    default_detail = "Only files that passed the malware scan can be downloaded or moved."
+    default_detail = "Only files that passed the malware scan can be opened, downloaded or moved."
 
 
 @dataclass(frozen=True)
@@ -68,16 +70,32 @@ class DownloadUrl:
 
 def download_url(staff: StaffContext, upload_id: UUID, request_meta: RequestMeta) -> DownloadUrl:
     """FR-UPL-04: only a `clean` file, never cached, every download audited (not the URL)."""
+    return _read_url(staff, upload_id, request_meta, AuditAction.DOCUMENT_DOWNLOADED)
+
+
+def preview_url(staff: StaffContext, upload_id: UUID, request_meta: RequestMeta) -> DownloadUrl:
+    """D-39: the download's rules, with `inline` so a PDF or image opens in the page."""
+    return _read_url(staff, upload_id, request_meta, AuditAction.DOCUMENT_PREVIEWED)
+
+
+def _read_url(
+    staff: StaffContext,
+    upload_id: UUID,
+    request_meta: RequestMeta,
+    action: Literal[AuditAction.DOCUMENT_DOWNLOADED, AuditAction.DOCUMENT_PREVIEWED],
+) -> DownloadUrl:
+    storage = get_storage()
+    sign = (
+        storage.presign_preview if action is AuditAction.DOCUMENT_PREVIEWED else storage.presign_get
+    )
     with tenant_session(staff.firm_id) as db:
         upload = _find(db, staff.firm_id, upload_id)
         if upload.status != "clean":
             raise UploadNotCleanError
         verified_type = upload.detected_content_type or upload.declared_content_type
         signed_at = datetime.now(UTC)  # before signing: never later than the URL's own expiry
-        url = get_storage().presign_get(
-            upload.object_key, upload.original_filename, verified_type, DOWNLOAD_LIFETIME
-        )
-        _audit(db, staff, AuditAction.DOCUMENT_DOWNLOADED, upload, request_meta)
+        url = sign(upload.object_key, upload.original_filename, verified_type, DOWNLOAD_LIFETIME)
+        _audit(db, staff, action, upload, request_meta)
     return DownloadUrl(url, signed_at + DOWNLOAD_LIFETIME)
 
 

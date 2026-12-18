@@ -124,7 +124,7 @@ Legend: 📁 files · ✅ done when.
 
 **T4.8 Notifications** — service `notify(firm_id, kind, title, link, user_id=None)`; API list/read with `X-Unread-Count`; create on upload received, infected, N/A proposed, request complete. ✅ tests.
 
-**T4.9 Web** — portal `p/[token]` (button → POST → redirect `/p/request`), `/p/request` (cards, `lib/upload.ts` XHR PUT with progress, polling every 5 s while checking, N/A dialog, all-done state); staff request detail: uploads list with state, preview (PDF in `<iframe>` from presigned URL with sandbox; images `<img>`), accept/reject dialog; bell with unread polling 30 s. ✅ Playwright portal upload (fake scanner) locally.
+**T4.9 Web** — portal `p/[token]` (button → POST → redirect `/p/request`), `/p/request` (cards, `lib/upload.ts` XHR PUT with progress, polling every 5 s while checking, N/A dialog, all-done state); staff request detail: uploads list with state, preview (PDF in its own tab from a presigned inline URL, images in an `<img>` dialog: D-39), accept/reject dialog; bell with unread polling 30 s. ✅ Playwright portal upload (fake scanner) locally.
 
 ---
 

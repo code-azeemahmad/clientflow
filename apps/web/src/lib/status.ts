@@ -12,20 +12,33 @@ import {
   Clock,
   FilePen,
   Inbox,
+  LoaderCircle,
   Minus,
   Send,
+  ShieldAlert,
+  TriangleAlert,
   X,
   type LucideIcon,
 } from "lucide-react";
 
-import type { RequestItemOut, RequestOut } from "@/lib/api/generated";
+import type {
+  PortalUpload,
+  RequestItemOut,
+  RequestOut,
+  UploadOut,
+} from "@/lib/api/generated";
 
 export type ItemStatus = RequestItemOut["status"];
 export type RequestStatus = RequestOut["status"];
 export type Tone =
   "muted" | "info" | "success" | "danger" | "warning" | "brand";
 
-export type StatusView = { label: string; tone: Tone; icon: LucideIcon };
+export type StatusView = {
+  label: string;
+  tone: Tone;
+  icon: LucideIcon;
+  spin?: boolean;
+};
 
 export const ITEM_STATUS: Record<ItemStatus, StatusView> = {
   missing: { label: "Waiting", tone: "muted", icon: Clock },
@@ -46,6 +59,50 @@ export const REQUEST_STATUS: Record<RequestStatus, StatusView> = {
   in_progress: { label: "In progress", tone: "info", icon: Clock },
   complete: { label: "Complete", tone: "success", icon: CircleCheck },
   cancelled: { label: "Cancelled", tone: "muted", icon: Ban },
+};
+
+/** A file as staff see it. */
+export const UPLOAD_STATUS: Record<UploadOut["status"], StatusView> = {
+  pending_upload: { label: "Not finished", tone: "muted", icon: Clock },
+  scanning: {
+    label: "Checking…",
+    tone: "info",
+    icon: LoaderCircle,
+    spin: true,
+  },
+  clean: { label: "Safe to open", tone: "success", icon: Check },
+  infected: { label: "Blocked: malware", tone: "danger", icon: ShieldAlert },
+  rejected_type: { label: "Not a valid file", tone: "danger", icon: X },
+};
+
+/** An item as the client sees it: the practice's "To review" is simply "Sent" to them. */
+export const PORTAL_ITEM_STATUS: Record<ItemStatus, StatusView> = {
+  missing: { label: "Needed", tone: "muted", icon: Clock },
+  received: { label: "Sent", tone: "info", icon: Send },
+  accepted: { label: "Accepted", tone: "success", icon: CircleCheck },
+  rejected: { label: "Please replace", tone: "danger", icon: X },
+  na_proposed: { label: "You don't have it", tone: "warning", icon: Minus },
+  not_applicable: { label: "Not needed", tone: "muted", icon: Minus },
+};
+
+/** A file as the client sees it in the portal. */
+export const PORTAL_UPLOAD_STATE: Record<PortalUpload["state"], StatusView> = {
+  uploading: { label: "Not finished", tone: "muted", icon: Clock },
+  checking: {
+    label: "Checking…",
+    tone: "info",
+    icon: LoaderCircle,
+    spin: true,
+  },
+  looks_good: { label: "Looks good", tone: "success", icon: Check },
+  warning: { label: "Check this", tone: "warning", icon: TriangleAlert },
+  rejected_by_staff: { label: "Needs replacing", tone: "danger", icon: X },
+  accepted: { label: "Accepted", tone: "success", icon: CircleCheck },
+  file_rejected: {
+    label: "We couldn't use this file",
+    tone: "danger",
+    icon: X,
+  },
 };
 
 const OVERDUE: StatusView = {

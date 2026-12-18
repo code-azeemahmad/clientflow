@@ -57,7 +57,7 @@ IDs are stable: reference them in code comments, tests and commits (e.g. `test_f
 | FR-UPL-01 | Accepted types: `application/pdf`, `image/jpeg`, `image/png`; magic bytes must match declared type. | M |
 | FR-UPL-02 | Max size 25 MB (demo firms: 5 MB). Enforced at presign, verified with HeadObject after upload; oversize objects are deleted. | M |
 | FR-UPL-03 | Every upload is malware-scanned (ClamAV); only `clean` uploads can be downloaded or AI-checked. Infected files are deleted and staff + client are told. | M |
-| FR-UPL-04 | Staff download via 60-second presigned GET with `Content-Disposition: attachment`; every download is audit-logged. | M |
+| FR-UPL-04 | Staff download via 60-second presigned GET with `Content-Disposition: attachment`; every download is audit-logged. Preview (photos in the page, PDFs in a new tab) through a separate 60-second `inline` URL with the same checks and its own audit event. | M |
 | FR-UPL-05 | Abandoned `pending_upload` rows older than 1 h are marked `abandoned` and any stray object deleted. | M |
 | FR-UPL-06 | Staff upload on client's behalf; ZIP export of a request. | V1 |
 

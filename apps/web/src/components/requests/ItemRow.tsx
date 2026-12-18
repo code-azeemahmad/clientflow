@@ -11,10 +11,13 @@ import {
   useDeleteItemMutation,
   useUpdateItemMutation,
   type RequestItemOut,
+  type UploadOut,
 } from "@/lib/api/generated";
 import { errorMessage, problemOf } from "@/lib/forms";
 import { MAX_NOTE } from "@/lib/requests/schemas";
 import { ITEM_STATUS, itemActions, type ItemAction } from "@/lib/status";
+
+import { FileRow } from "./FileRow";
 
 type Mode =
   { kind: "idle" } | { kind: "note"; action: ItemAction } | { kind: "remove" };
@@ -30,6 +33,8 @@ export function ItemRow({
   count,
   closed,
   busy,
+  items,
+  uploads,
   docTypeLabel,
   onMoved,
 }: {
@@ -39,6 +44,8 @@ export function ItemRow({
   count: number;
   closed: boolean;
   busy: boolean;
+  items: RequestItemOut[];
+  uploads: UploadOut[];
   docTypeLabel?: string;
   onMoved: (position: number) => void;
 }) {
@@ -153,14 +160,38 @@ export function ItemRow({
 
       {item.status_note ? (
         <p className="rounded-control bg-canvas p-2 text-sm whitespace-pre-line">
-          <span className="font-medium">Note for the client: </span>
+          <span className="font-medium">
+            {item.status === "na_proposed"
+              ? "The client says: "
+              : "Note for the client: "}
+          </span>
           {item.status_note}
         </p>
       ) : null}
 
-      <p className="text-xs text-muted">
-        Uploaded files will appear here once the client portal is live.
-      </p>
+      {uploads.length ? (
+        <ul
+          aria-label={`Files for ${item.title}`}
+          className="flex flex-col gap-2"
+        >
+          {uploads.map((upload) => (
+            <FileRow
+              key={upload.id}
+              upload={upload}
+              items={items}
+              closed={closed}
+              // Reviewed while looking at the file; a note still needs the row's form.
+              review={
+                closed || busy
+                  ? undefined
+                  : { actions: itemActions(item.status), onAction: act }
+              }
+            />
+          ))}
+        </ul>
+      ) : (
+        <p className="text-xs text-muted">No files yet.</p>
+      )}
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
 

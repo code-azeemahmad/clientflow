@@ -7,7 +7,7 @@ boto3 ≥ 1.36 defaults add checksum parameters some S3-compatible services reje
 
 from collections.abc import Generator
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 
 import boto3
@@ -53,8 +53,8 @@ CLIENT_CONFIG = Config(
 )
 
 
-def attachment_disposition(filename: str) -> str:
-    """`attachment` with an ASCII fallback name and the UTF-8 name (RFC 6266/8187). The client
+def content_disposition(kind: Literal["attachment", "inline"], filename: str) -> str:
+    """`kind` with an ASCII fallback name and the UTF-8 name (RFC 6266/8187). The client
     chose the name: quotes, separators and control characters never reach the header."""
     name = "".join(ch for ch in filename if ch.isprintable()).strip()[-_MAX_FILENAME_CHARS:]
     ascii_name = "".join(
@@ -63,7 +63,7 @@ def attachment_disposition(filename: str) -> str:
     if not ascii_name.strip("_."):
         ascii_name = _FALLBACK_STEM
     utf8_name = quote(name or _FALLBACK_STEM, safe="")
-    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{utf8_name}"
+    return f"{kind}; filename=\"{ascii_name}\"; filename*=UTF-8''{utf8_name}"
 
 
 def _code(error: ClientError) -> str:
@@ -111,12 +111,27 @@ class S3CompatStorage:
     def presign_get(
         self, final_key: str, filename: str, content_type: str, expires: timedelta
     ) -> str:
+        return self._presign_read("attachment", final_key, filename, content_type, expires)
+
+    def presign_preview(
+        self, final_key: str, filename: str, content_type: str, expires: timedelta
+    ) -> str:
+        return self._presign_read("inline", final_key, filename, content_type, expires)
+
+    def _presign_read(
+        self,
+        kind: Literal["attachment", "inline"],
+        final_key: str,
+        filename: str,
+        content_type: str,
+        expires: timedelta,
+    ) -> str:
         params = {
             "Key": checked_final_key(final_key),
-            "ResponseContentDisposition": attachment_disposition(
-                download_filename(filename, content_type)
+            "ResponseContentDisposition": content_disposition(
+                kind, download_filename(filename, content_type)
             ),
-            "ResponseContentType": content_type,
+            "ResponseContentType": checked_content_type(content_type),
             "ResponseCacheControl": "private, no-store",
         }
         return self._presign("get_object", params, expires)

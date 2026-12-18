@@ -42,6 +42,7 @@ class PresignedRequest:
     content_type: str | None = None
     size: int | None = None
     filename: str | None = None  # the download name, extension already forced
+    inline: bool = False  # a preview, not a download
 
 
 @dataclass
@@ -93,12 +94,23 @@ class FakeStorage:
     def presign_get(
         self, final_key: str, filename: str, content_type: str, expires: timedelta
     ) -> str:
+        return self._presign_read(final_key, filename, content_type, expires, inline=False)
+
+    def presign_preview(
+        self, final_key: str, filename: str, content_type: str, expires: timedelta
+    ) -> str:
+        return self._presign_read(final_key, filename, content_type, expires, inline=True)
+
+    def _presign_read(
+        self, final_key: str, filename: str, content_type: str, expires: timedelta, *, inline: bool
+    ) -> str:
         request = PresignedRequest(
             method="GET",
             key=checked_final_key(final_key),
             content_type=checked_content_type(content_type),
             filename=download_filename(filename, content_type),
             expires_seconds=checked_expiry(expires),
+            inline=inline,
         )
         return self._url(request)
 

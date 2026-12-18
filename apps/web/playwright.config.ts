@@ -13,5 +13,19 @@ export default defineConfig({
     baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000",
     trace: "on-first-retry",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        launchOptions: {
+          // For a browser inside the compose network, where the app's public names
+          // (localhost:3000, storage.localhost) are other containers (docs/testing.md §6).
+          args: process.env.E2E_HOST_RULES
+            ? [`--host-resolver-rules=${process.env.E2E_HOST_RULES}`]
+            : [],
+        },
+      },
+    },
+  ],
 });

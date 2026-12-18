@@ -136,6 +136,13 @@ class StorageClient(Protocol):
         the verified `content_type`, which the response also carries; never cached."""
         ...
 
+    def presign_preview(
+        self, final_key: str, filename: str, content_type: str, expires: timedelta
+    ) -> str:
+        """As `presign_get`, but the browser shows the file (`inline`). Only for allow-listed
+        types, which the response carries: the storage host never serves HTML or SVG."""
+        ...
+
     def delete(self, key: str) -> None:
         """Delete one object; deleting a missing key is not an error."""
         ...

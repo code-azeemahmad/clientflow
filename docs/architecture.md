@@ -69,7 +69,7 @@ External systems sit behind adapters in `app/integrations/` with a `base.py` Pro
 
 | Adapter | Real | Fake / local |
 |---|---|---|
-| `StorageClient` | `s3compat.py` (boto3 → Cloudflare R2) | `fake.py` (in-memory) / moto in tests |
+| `StorageClient` | `s3compat.py` (boto3 → Cloudflare R2) | `fake.py` (in-memory, one process) / moto in tests and, as a server, in the local stack |
 | `MalwareScanner` | `clamav.py` (clamd INSTREAM over TCP) | `fake.py` (EICAR-aware) |
 | `EmailSender` | `resend.py` | `smtp.py` → Mailpit locally; `outbox.py` for demo firms |
 | `DocumentValidator` (LLM) | `gemini.py` (default), `anthropic.py` (optional) | `fake.py` (deterministic by filename) |
@@ -168,7 +168,7 @@ The Celery app (`app/workers/celery_app.py`) reads settings on first use, accept
 
 | Env | Where | Notes |
 |---|---|---|
-| `local` | `docker compose -f infra/compose/compose.dev.yml up` | Mailpit for email, fake LLM by default, a dev R2 bucket **or** fake storage (`STORAGE_BACKEND=fake`) |
+| `local` | `docker compose -f infra/compose/compose.dev.yml up` | Mailpit for email, fake LLM by default, a moto S3 server shared by API, worker and browser (`storage` service, D-39) |
 | `test` | CI + `make test` | testcontainers Postgres 18 + Valkey; moto for S3 API; all adapters fake |
 | `production` | Oracle VM, `compose.prod.yml` | Images from GHCR (arm64); secrets in `/opt/clientflow/.env` (0600) |
 

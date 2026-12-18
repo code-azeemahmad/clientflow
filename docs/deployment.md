@@ -6,7 +6,7 @@ Target: **$0/month**. One Oracle Cloud Always Free Arm VM behind Cloudflare. Ima
 
 | Env | Runs where | Data | Email | LLM | Storage |
 |---|---|---|---|---|---|
-| local | Docker Compose on your laptop | Local PG | Mailpit (`http://localhost:8025`) | `fake` (or Gemini key) | `fake` or dev R2 bucket `clientflow-dev` |
+| local | Docker Compose on your laptop | Local PG | Mailpit (`http://localhost:8025`) | `fake` (or Gemini key) | moto server (`storage` service, emptied on restart; D-39) |
 | test/CI | GitHub Actions | testcontainers | fake | fake | moto |
 | production | Oracle VM | PG container + nightly backups | Resend (demo firms suppressed) | Gemini free tier | R2 `clientflow-docs` |
 
@@ -28,7 +28,7 @@ make seed-dev   # optional: a dev firm with sample data
 
 > **Role script changed (T1.2, D-27):** clusters initialised before 2026-12-14 lack `clientflow_definer`. The init scripts only run on an empty volume, so recreate the dev database once: `make down && docker volume rm clientflow_pgdata && make dev` (dev data only). Check the volume name with `docker volume ls`.
 
-`compose.dev.yml` services: `postgres` (18; init runs `infra/scripts/create_db_roles.sql` and the dev-only `create_db_roles.dev.sql`, passwords from `infra/compose/.env`), `valkey`, `mailpit`, `api` (Dockerfile `dev` target, uvicorn --reload, `app/` mounted read-only), `web` (`node:24-slim`, `pnpm dev`, container-owned `node_modules`/`.next` volumes; `API_INTERNAL_URL=http://api:8000` makes `next dev` forward `/api/*` to the API, which Nginx does in production); `worker` (queues `default,emails`) and `beat` run the api image; they do not reload on code changes (`docker compose -f infra/compose/compose.dev.yml restart worker beat`), and `worker-ai` is added with the first `ai` task (P6); optional profile `scan` (clamav) and `monitoring` (prometheus, grafana). Ports bind to `127.0.0.1`; host ports are overridable via `*_HOST_PORT` in `infra/compose/.env`. Default `SCANNER_BACKEND=fake` to save RAM locally.
+`compose.dev.yml` services: `postgres` (18; init runs `infra/scripts/create_db_roles.sql` and the dev-only `create_db_roles.dev.sql`, passwords from `infra/compose/.env`), `valkey`, `mailpit`, `storage` (moto as an S3 server on port 9000, `STORAGE_HOST_PORT`; presigned URLs use `http://storage.localhost:9000`; files vanish on restart), `api` (Dockerfile `dev` target, uvicorn --reload, `app/` mounted read-only), `web` (`node:24-slim`, `pnpm dev`, container-owned `node_modules`/`.next` volumes; `API_INTERNAL_URL=http://api:8000` makes `next dev` forward `/api/*` to the API, which Nginx does in production); `worker` (queues `default,emails`) and `beat` run the api image; they do not reload on code changes (`docker compose -f infra/compose/compose.dev.yml restart worker beat`), and `worker-ai` is added with the first `ai` task (P6); optional profile `scan` (clamav) and `monitoring` (prometheus, grafana). Ports bind to `127.0.0.1`; host ports are overridable via `*_HOST_PORT` in `infra/compose/.env`. Default `SCANNER_BACKEND=fake` to save RAM locally.
 
 ## 3. Configuration (env vars)
 

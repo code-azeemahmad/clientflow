@@ -37,6 +37,7 @@ class AuditAction(StrEnum):
     UPLOAD_SCANNED = "upload.scanned"  # metadata: result (clean, infected, rejected_type)
     UPLOAD_MOVED = "upload.moved"  # by staff; metadata: request_id, from, to (item ids)
     DOCUMENT_DOWNLOADED = "document.downloaded"
+    DOCUMENT_PREVIEWED = "document.previewed"  # opened in the browser by staff
     ITEM_ACCEPTED = "item.accepted"
     ITEM_REJECTED = "item.rejected"
     ITEM_NOT_APPLICABLE = "item.not_applicable"

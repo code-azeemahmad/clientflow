@@ -16,7 +16,14 @@ export function StatusPill({ view }: { view: StatusView }) {
     <span
       className={`inline-flex items-center gap-1 rounded-full border bg-surface px-2 py-0.5 text-xs font-medium whitespace-nowrap ${TONE_TEXT[view.tone]}`}
     >
-      <Icon aria-hidden className="size-3.5" />
+      <Icon
+        aria-hidden
+        className={
+          view.spin
+            ? "size-3.5 animate-spin motion-reduce:animate-none"
+            : "size-3.5"
+        }
+      />
       {view.label}
     </span>
   );

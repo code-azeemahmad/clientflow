@@ -1331,13 +1331,18 @@
       "PortalFirm": {
         "additionalProperties": false,
         "properties": {
+          "is_demo": {
+            "title": "Is Demo",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
           }
         },
         "required": [
-          "name"
+          "name",
+          "is_demo"
         ],
         "title": "PortalFirm",
         "type": "object"
@@ -1345,6 +1350,10 @@
       "PortalItem": {
         "additionalProperties": false,
         "properties": {
+          "allow_multiple": {
+            "title": "Allow Multiple",
+            "type": "boolean"
+          },
           "help_text": {
             "anyOf": [
               {
@@ -1405,6 +1414,7 @@
           "title",
           "help_text",
           "required",
+          "allow_multiple",
           "status",
           "status_note",
           "uploads"
@@ -7852,6 +7862,100 @@
           }
         },
         "summary": "Get Download Url",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
+    "/api/v1/uploads/{upload_id}/preview-url": {
+      "get": {
+        "description": "A 60-second URL that shows a clean file in the browser (audited, counted with the\ndownloads); `409 upload_not_clean`.",
+        "operationId": "get_preview_url",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "upload_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Upload Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadUrlOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not allowed or CSRF failed"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such file or item"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Get Preview Url",
         "tags": [
           "uploads"
         ]

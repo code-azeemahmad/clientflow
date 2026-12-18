@@ -32,7 +32,7 @@ uploads_router = APIRouter(
 )
 
 # Moves and deletes change items: they share the per-firm item write rate. Each download
-# writes an audit row, so downloads have their own per-firm cap.
+# or preview writes an audit row, so downloads have their own per-firm cap.
 ItemWriter = Annotated[StaffContext, Depends(firm_write_limit("items.write", ITEM_WRITE_RATE))]
 Downloader = Annotated[StaffContext, Depends(firm_write_limit("uploads.download", DOWNLOAD_RATE))]
 
@@ -41,6 +41,14 @@ Downloader = Annotated[StaffContext, Depends(firm_write_limit("uploads.download"
 def get_download_url(upload_id: UUID, request: Request, staff: Downloader) -> DownloadUrlOut:
     """A 60-second attachment URL for a clean file (audited); `409 upload_not_clean`."""
     found = staff_uploads.download_url(staff, upload_id, request_meta(request))
+    return DownloadUrlOut(url=found.url, expires_at=found.expires_at)
+
+
+@uploads_router.get("/{upload_id}/preview-url")
+def get_preview_url(upload_id: UUID, request: Request, staff: Downloader) -> DownloadUrlOut:
+    """A 60-second URL that shows a clean file in the browser (audited, counted with the
+    downloads); `409 upload_not_clean`."""
+    found = staff_uploads.preview_url(staff, upload_id, request_meta(request))
     return DownloadUrlOut(url=found.url, expires_at=found.expires_at)
 
 
