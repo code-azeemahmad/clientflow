@@ -5,9 +5,9 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P6 — AI validation (P5 closed 2026-12-19; P0 only has the manual T0.7 left)
-- **Current task:** T6.6: built and tested; the real Gemini run is missing
-- **Next task:** finish T6.6, then `/phase-review P6`; T0.7 in parallel
-- **Blockers:** T6.6 needs the owner's `GEMINI_API_KEY` for the run
+- **Current task:** none (T6.6 done 2026-12-19; every P6 task is done)
+- **Next task:** `/phase-review P6`; T0.7 in parallel
+- **Blockers:** none
 - **Live URL:** not deployed yet
 
 ## Phase status
@@ -35,7 +35,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | ClamAV 1.5.5 with our `clamd.conf` | Does not start: `LogFile /dev/stdout` is a symlink ("Too many levels of symbolic links"). Starts without that line (removed in T4.10); about 1.1 GB RAM | 2026-12-18 |
 | `__Host-` cookies on `http://localhost` (D-34) | Chromium 159 (Playwright image) stores them, sends them back and lets JS read the non-HttpOnly one; Firefox and WebKit not tested here | 2026-12-16 |
 | Local stack after the new `FIELD_ENCRYPTION_KEY` | API flow green on the dev stack: sign-up → Mailpit verification email (real worker) → login → MFA enrol/verify → client → request from *UK MTD quarterly* (4 items) → dashboard open 0→1 → logout → 401 | 2026-12-16 |
-| Gemini model id + free-tier limits | `gemini-3.5-flash-lite` (docs only, no live call yet). RPM/RPD are not published: read them in AI Studio | 2026-12-19 (docs) |
+| Gemini model id + free-tier limits | `gemini-3.5-flash-lite` works with our schema (evaluation run, 101 documents). RPM/RPD are not published: read them in AI Studio | 2026-12-19 |
 | Paddle signature header / custom_data | | |
 | GitHub arm64 runners for public repos | | |
 | Resend send API (docs only, no real send yet) | `User-Agent` required (403 without); `Idempotency-Key` ≤ 256 chars, kept 24 h; 429 quota names are not worth retrying | 2026-12-15 |
@@ -44,21 +44,22 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 | Metric | Value | Date |
 |---|---|---|
-| AI eval (provider / prompt version): type accuracy, mismatch recall, verified precision, p95 latency | | |
+| AI eval (provider / prompt version): type accuracy, mismatch recall, verified precision, p95 latency | gemini-3.5-flash-lite / v1: 100 % (93/93), 97.2 % (35/36), 100 % (65/65), 4.8 s; 101 synthetic files, 0 of 4 injections verified, about $0.0006 a document at the paid price | 2026-12-19 |
 | Dashboard p95 with 300 clients | 78 ms uncached through the app (300 clients, 600 requests, 6,000 items; `test_dashboard_api.py`, local testcontainers) | 2026-12-15 |
 | Backend coverage (services/core) | | |
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
 
-### 2026-12-19 — T6.6 AI evaluation (not finished: no real run yet)
+### 2026-12-19 — T6.6 AI evaluation
 
 - **Done:** 101 made-up documents with labels (`evals/`), `run_eval.py` with a markdown report, `scripts/make_synthetic_docs.py`, the manual `ai-eval.yml`. The evaluation runs the production code (`ask.py`, split from `service.py`).
 - **Rules fixed (owner approved):** the 7-day tolerance is only for documents of a week or less, because the statement just before the period always passed; on a sales invoice the issuer may be the client. Added after the security review: one date alone just outside the period goes to staff instead of passing.
 - **Reviews:** code: one Must fix (the evaluation used a threshold of 0.8, new firms have 0.90). Security: no Critical or High; the Medium (a real document left in the folder would have been sent) is gone, because documents are drawn from code as they are sent. The fixes were not re-reviewed.
 - **Checked:** Gemini paid price $0.30 in / $2.50 out per million tokens (Google's price page).
 - **Tests:** 2,907 backend passed, 3 skipped (real clamd), and 2 slow; after the review fixes the 1,231 unit and AI-related tests passed again. Lint and types clean. No web change, so its tests were not rerun.
-- **Next (owner):** `uv run python -m evals.run_eval --provider gemini` from `apps/api` with the key in the environment; then record the figures here and in the README, or change the prompt and run again. For the workflow: a GitHub environment `ai-eval`, `main` only, holding the key.
+- **Result:** the owner's Gemini run met every target with prompt v1 (figures under "Metrics"). One miss: last year's P60 went to staff (`period_unknown`) instead of being flagged.
+- **Next:** `/phase-review P6`. Owner, for the manual workflow: a GitHub environment `ai-eval`, `main` only, holding the key.
 
 ### 2026-12-19 — T6.5 AI results in the web app
 

@@ -1,6 +1,6 @@
 """Runs the production check on every synthetic file and writes a report (docs/ai-validation.md §6).
 
-    uv run python -m evals.run_eval --provider gemini
+    uv run --env-file .env python -m evals.run_eval --provider gemini
 
 Every document is drawn from code as it is sent: no file on disk is read, so a real one can never
 go to the free tier (docs/security.md §7). To look at them: `scripts/make_synthetic_docs.py`.

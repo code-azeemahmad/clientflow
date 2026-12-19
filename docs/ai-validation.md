@@ -123,10 +123,10 @@ apps/api/evals/
 └── reports/                         # <date>-<provider>-<prompt>.md
 ```
 
-From `apps/api`, with `GEMINI_API_KEY` in the environment:
+From `apps/api`, with `GEMINI_API_KEY` in `.env`:
 
 ```bash
-uv run python -m evals.run_eval --provider gemini   # about 10 minutes; --provider fake only tries the script
+uv run --env-file .env python -m evals.run_eval --provider gemini   # about 10 minutes; --provider fake only tries the script
 uv run python scripts/make_synthetic_docs.py        # optional: the 101 files, to look at, and labels.jsonl
 ```
 
@@ -146,6 +146,8 @@ Metrics (reported per provider + prompt version):
 | Cost per document | ≈ $0 on free tier | Tokens, and what they would cost at the paid price ($0.30 in / $2.50 out per million, 2026-12-19) |
 
 The report also shows, without a target, right documents flagged by mistake and right documents left for staff without a flag.
+
+**Latest result** (2026-12-19, `gemini-3.5-flash-lite`, prompt v1): every target met. Type 93/93, recall 35/36, precision 65/65, p95 4.8 s, no injected document verified, about $0.0006 a document at the paid price. The one miss, last year's P60, went to staff as `period_unknown` instead of being flagged.
 
 Synthetic pages are cleaner than real ones: results show that the pipeline works, not how it does on real clients' photos.
 

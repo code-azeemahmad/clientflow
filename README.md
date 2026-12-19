@@ -41,7 +41,9 @@ Details: [`docs/architecture.md`](docs/architecture.md) · decisions and trade-o
 
 | Provider / prompt | Doc-type accuracy | Mismatch recall | Verified precision | p95 latency |
 |---|---|---|---|---|
-| _to be filled after T6.6_ | | | | |
+| Gemini 3.5 Flash-Lite / v1 | 100 % (93/93) | 97.2 % (35/36) | 100 % (65/65) | 4.8 s |
+
+101 synthetic documents, 2026-12-19, including 4 with instructions planted in them (none verified). Clean synthetic pages are easier than real clients' photos. [Full report](apps/api/evals/reports/2026-12-19-gemini-v1.md) · [method](docs/ai-validation.md#6-evaluation)
 
 ## Tech stack
 
