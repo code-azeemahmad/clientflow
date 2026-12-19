@@ -81,7 +81,20 @@ export function PortalItemCard({
           className="flex flex-col gap-2"
         >
           {files.map((file) => (
-            <PortalFile key={file.id} upload={file} open={open && !done} />
+            <PortalFile
+              key={file.id}
+              upload={file}
+              open={open && !done}
+              onReplace={
+                sending
+                  ? undefined
+                  : (chosen) =>
+                      void upload(chosen, {
+                        id: file.id,
+                        makeRoom: !item.allow_multiple,
+                      })
+              }
+            />
           ))}
         </ul>
       ) : null}

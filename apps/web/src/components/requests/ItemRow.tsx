@@ -6,7 +6,6 @@ import { useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
-import { TextAreaField } from "@/components/ui/TextAreaField";
 import {
   useDeleteItemMutation,
   useUpdateItemMutation,
@@ -14,10 +13,10 @@ import {
   type UploadOut,
 } from "@/lib/api/generated";
 import { errorMessage, problemOf } from "@/lib/forms";
-import { MAX_NOTE } from "@/lib/requests/schemas";
 import { ITEM_STATUS, itemActions, type ItemAction } from "@/lib/status";
 
 import { FileRow } from "./FileRow";
+import { NoteForm } from "./NoteForm";
 
 type Mode =
   { kind: "idle" } | { kind: "note"; action: ItemAction } | { kind: "remove" };
@@ -36,6 +35,7 @@ export function ItemRow({
   items,
   uploads,
   docTypeLabel,
+  refresh,
   onMoved,
 }: {
   requestId: string;
@@ -47,13 +47,13 @@ export function ItemRow({
   items: RequestItemOut[];
   uploads: UploadOut[];
   docTypeLabel?: string;
+  refresh: () => unknown;
   onMoved: (position: number) => void;
 }) {
   const [update] = useUpdateItemMutation();
   const [remove] = useDeleteItemMutation();
   const [mode, setMode] = useState<Mode>({ kind: "idle" });
   const [pending, setPending] = useState<string>();
-  const [note, setNote] = useState("");
   const [noteError, setNoteError] = useState<string>();
   const [error, setError] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -74,7 +74,6 @@ export function ItemRow({
     try {
       await call();
       setMode({ kind: "idle" });
-      setNote("");
       return true;
     } catch (callError) {
       const onNote = problemOf(callError)?.errors?.find(
@@ -90,33 +89,21 @@ export function ItemRow({
 
   function act(action: ItemAction) {
     if (action.note !== "none") {
-      setNote("");
       setNoteError(undefined);
       setMode({ kind: "note", action });
       return;
     }
-    void run(action.target, () =>
-      update({
-        requestId,
-        itemId: item.id,
-        itemUpdate: { status: action.target },
-      }).unwrap(),
-    );
+    review(action);
   }
 
-  function confirmNote(action: ItemAction) {
-    const trimmed = note.trim();
-    if (action.note === "required" && !trimmed) {
-      setNoteError("Tell the client what to send instead.");
-      return;
-    }
+  function review(action: ItemAction, note = "") {
     void run(action.target, () =>
       update({
         requestId,
         itemId: item.id,
         itemUpdate: {
           status: action.target,
-          ...(trimmed ? { status_note: trimmed } : {}),
+          ...(note ? { status_note: note } : {}),
         },
       }).unwrap(),
     );
@@ -182,6 +169,7 @@ export function ItemRow({
               upload={upload}
               items={items}
               closed={closed}
+              refresh={refresh}
               // Reviewed while looking at the file; a note still needs the row's form.
               review={
                 closed || busy
@@ -198,34 +186,14 @@ export function ItemRow({
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
       {closed ? null : mode.kind === "note" ? (
-        <div className="flex flex-col gap-2">
-          <TextAreaField
-            label={
-              mode.action.note === "required"
-                ? "What should the client send instead?"
-                : "Note for the client (optional)"
-            }
-            hint="The client sees this note. Links are not allowed."
-            rows={2}
-            maxLength={MAX_NOTE}
-            autoFocus
-            value={note}
-            error={noteError}
-            onChange={(event) => setNote(event.target.value)}
-          />
-          <div className="flex gap-2">
-            <Button
-              variant={mode.action.target === "rejected" ? "danger" : "primary"}
-              loading={pending === mode.action.target}
-              onClick={() => confirmNote(mode.action)}
-            >
-              {mode.action.label}
-            </Button>
-            <Button variant="ghost" onClick={() => setMode({ kind: "idle" })}>
-              Back
-            </Button>
-          </div>
-        </div>
+        <NoteForm
+          key={mode.action.target}
+          action={mode.action}
+          loading={pending === mode.action.target}
+          error={noteError}
+          onSubmit={(note) => review(mode.action, note)}
+          onBack={() => setMode({ kind: "idle" })}
+        />
       ) : mode.kind === "remove" ? (
         <div
           className="flex flex-wrap items-center gap-2"

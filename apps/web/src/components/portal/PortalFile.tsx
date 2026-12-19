@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
@@ -11,15 +11,19 @@ import {
 import { useEnsureCsrf } from "@/lib/auth/useEnsureCsrf";
 import { errorMessage, statusOf } from "@/lib/forms";
 import { PORTAL_UPLOAD_STATE } from "@/lib/status";
+import { ACCEPT } from "@/lib/upload";
 
-/** One file the client sent: its name, state and, when the API takes it, "Remove". */
+/** One file the client sent: its name, state and, when the API takes it, "Remove" or "Replace". */
 export function PortalFile({
   upload,
   open,
+  onReplace,
 }: {
   upload: PortalUpload;
   open: boolean;
+  onReplace?: (file: File) => void; // missing while another file is being sent
 }) {
+  const inputId = useId();
   const ensureCsrf = useEnsureCsrf();
   const [remove, { isLoading }] = useDeleteUploadMutation();
   const [error, setError] = useState<string>();
@@ -69,8 +73,27 @@ export function PortalFile({
           to remove it.
         </p>
       ) : null}
-      {upload.warning ? (
-        <p className="text-sm text-muted">{upload.warning}</p>
+      {upload.warning ? <p>{upload.warning}</p> : null}
+      {open && upload.removable && upload.state === "warning" && onReplace ? (
+        <div>
+          <input
+            id={inputId}
+            type="file"
+            accept={ACCEPT}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = ""; // the same file can be chosen again
+              if (file) onReplace(file);
+            }}
+            className="peer sr-only"
+          />
+          <label
+            htmlFor={inputId}
+            className="inline-flex min-h-11 cursor-pointer items-center rounded-control border border-border bg-surface px-4 font-medium peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand hover:bg-canvas"
+          >
+            Replace file<span className="sr-only">: {upload.filename}</span>
+          </label>
+        </div>
       ) : null}
       {error ? (
         <p role="alert" className="text-sm text-danger">

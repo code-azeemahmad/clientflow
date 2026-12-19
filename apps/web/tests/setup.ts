@@ -16,6 +16,10 @@ if (typeof HTMLDialogElement !== "undefined") {
   };
 }
 
+// jsdom lays nothing out, so it has no scrolling either.
+if (typeof Element !== "undefined")
+  Element.prototype.scrollIntoView ??= () => undefined;
+
 afterEach(() => {
   cleanup();
 });

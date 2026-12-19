@@ -17,6 +17,7 @@ import { formatDate, formatSize } from "@/lib/format";
 import { errorMessage } from "@/lib/forms";
 import { UPLOAD_STATUS, type ItemAction } from "@/lib/status";
 
+import { AiCheck } from "./AiCheck";
 import { FilePreview } from "./FilePreview";
 import { MoveFile } from "./MoveFile";
 
@@ -30,11 +31,13 @@ export function FileRow({
   upload,
   items,
   closed,
+  refresh,
   review,
 }: {
   upload: UploadOut;
   items: RequestItemOut[];
   closed: boolean;
+  refresh: () => unknown; // loads the list this file came from again
   review?: Review;
 }) {
   const [getDownload, downloading] = useLazyGetDownloadUrlQuery();
@@ -114,6 +117,14 @@ export function FileRow({
         </div>
         <StatusPill view={UPLOAD_STATUS[upload.status]} />
       </div>
+      {clean && item ? (
+        <AiCheck
+          upload={upload}
+          item={item}
+          closed={closed}
+          refresh={refresh}
+        />
+      ) : null}
       {error ? <Alert tone="danger">{error}</Alert> : null}
       {mode === "move" ? (
         <MoveFile

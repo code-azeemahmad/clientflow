@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P6 — AI validation (P5 closed 2026-12-19; P0 only has the manual T0.7 left)
-- **Current task:** none (T6.4 done 2026-12-19)
-- **Next task:** T6.5; T0.7 in parallel
+- **Current task:** none (T6.5 done 2026-12-19)
+- **Next task:** T6.6; T0.7 in parallel
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -50,6 +50,16 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-19 — T6.5 AI results in the web app
+
+- **Done:** AI label, reasons and "Check again" on each file; `/review` with keyboard shortcuts; "Replace file" in the portal; "Awaiting review" on the dashboard links to the queue.
+- **Choices:** reasons are text instead of a tooltip (touch and keyboard users); the queue shows the first 50 items, and the rest move up; photos open in a dialog and PDFs in a tab (D-39).
+- **Reviews:** code: no Must fix. Security: no Critical or High. Fixed: the Medium (a key could accept an item that slid in unseen), replacing a file could lose the old one without saying so, and `A` worked while a delete was being confirmed. The fixes were not re-reviewed.
+- **Open:** replacing a file on a one-file item removes the old file first, because the API refuses a second one. Doing both in one step needs an API change (owner's decision).
+- **Tests:** 271 web passed; lint and types clean. Playwright against the local stack: *mismatch-warning*, portal-upload, request-loop and reject-loop passed (the last three before a lint-only rewrite of the review page shortcuts). No backend change, so its suite was not rerun.
+- **Local stack:** sign-up is limited to 5 an hour, so at most five journeys an hour (testing.md corrected). If another project holds port 6379, start with `VALKEY_HOST_PORT=6380 make dev`.
+- **Next:** T6.6.
 
 ### 2026-12-19 — T6.4 AI results in the API
 

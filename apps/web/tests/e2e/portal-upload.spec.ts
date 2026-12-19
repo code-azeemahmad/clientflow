@@ -8,6 +8,7 @@ import { expect, test } from "@playwright/test";
 
 import { signUpOwner } from "./support/onboarding";
 import { PDF, PNG } from "./support/files";
+import { createRequest } from "./support/journey";
 import { linkFromEmail } from "./support/mailpit";
 
 test.setTimeout(120_000);
@@ -29,37 +30,10 @@ test("a client uploads from the link and the practice reviews it", async ({
   await page.getByLabel("Email").fill(`client-${run}@example.com`);
   await page.getByRole("button", { name: "Add client" }).click();
   await expect(page).toHaveURL(/\/clients\/[0-9a-f-]{36}$/);
-  const clientId = page.url().split("/").at(-1) ?? "";
-
-  // The wizard has its own unit tests: create the draft with the page's session.
-  const requestId = await page.evaluate(
-    async ([client, due]) => {
-      const csrf = /cf_csrf=([^;]+)/.exec(document.cookie)?.[1] ?? "";
-      const response = await fetch("/api/v1/requests", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": decodeURIComponent(csrf),
-        },
-        body: JSON.stringify({
-          client_id: client,
-          title: "Q1 records",
-          due_date: due,
-          items: [
-            { title: "Bank statement", allow_multiple: true },
-            { title: "Payroll summary" },
-          ],
-        }),
-      });
-      if (response.status !== 201) throw new Error(await response.text());
-      const detail = (await response.json()) as { request: { id: string } };
-      return detail.request.id;
-    },
-    [
-      clientId,
-      new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10),
-    ] as const,
-  );
+  const requestId = await createRequest(page, [
+    { title: "Bank statement", allow_multiple: true },
+    { title: "Payroll summary" },
+  ]);
 
   // Staff look at it as the client would, then send it.
   await page.goto(`/requests/${requestId}`);

@@ -322,6 +322,106 @@ describe("the request page", () => {
     expect(calls.some((call) => call.route.startsWith("DELETE"))).toBe(false);
   });
 
+  describe("replacing a file that looks wrong", () => {
+    const NEW_ID = "88888888-8888-4888-8888-888888888888";
+    const WARNING = "This looks like “Payslip”, but we asked for “Other”.";
+    const wrong = file("warning", { warning: WARNING });
+    const REMOVE = `DELETE /api/v1/portal/uploads/${UPLOAD_ID}`;
+    const CREATE = "POST /api/v1/portal/uploads";
+    const COMPLETE = `POST /api/v1/portal/uploads/${NEW_ID}/complete`;
+
+    async function replaceIn(
+      takesSeveral: boolean,
+      routes: Parameters<typeof stubApi>[0] = {},
+    ) {
+      const calls = stubApi({
+        "GET /api/v1/auth/csrf": CSRF,
+        [VIEW_ROUTE]: ok(
+          view([
+            item({
+              status: "received",
+              allow_multiple: takesSeveral,
+              uploads: [wrong],
+            }),
+          ]),
+        ),
+        [REMOVE]: { status: 204 },
+        [CREATE]: {
+          status: 201,
+          body: { ...CREATED.body, upload_id: NEW_ID },
+        },
+        [COMPLETE]: { status: 202, body: { state: "checking" } },
+        ...routes,
+      });
+      renderWithStore(<PortalRequest />);
+      expect(await screen.findByText(WARNING)).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText(/^Replace file/), {
+        target: { files: [PDF] },
+      });
+      return calls;
+    }
+    const writes = (calls: { route: string }[]) =>
+      calls.map((call) => call.route).filter((r) => !r.startsWith("GET"));
+
+    it("makes room first when the item takes one file", async () => {
+      const calls = await replaceIn(false);
+      await waitFor(() =>
+        expect(writes(calls)).toEqual([REMOVE, CREATE, COMPLETE]),
+      );
+    });
+
+    it("keeps the old file until the new one is in when there is room", async () => {
+      const calls = await replaceIn(true);
+      await waitFor(() =>
+        expect(writes(calls)).toEqual([CREATE, COMPLETE, REMOVE]),
+      );
+    });
+
+    it("never takes back the new file when the old one can't be removed", async () => {
+      const calls = await replaceIn(true, {
+        [REMOVE]: problem(409, "item_closed", "It is already accepted."),
+      });
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        /new file was sent, but the earlier one/,
+      );
+      expect(writes(calls)).toEqual([CREATE, COMPLETE, REMOVE]);
+    });
+
+    it("keeps the old file when the new one turns out not to be usable", async () => {
+      const calls = await replaceIn(true, {
+        [COMPLETE]: { status: 202, body: { state: "file_rejected" } },
+      });
+      await waitFor(() => expect(writes(calls)).toEqual([CREATE, COMPLETE]));
+      await screen.findByLabelText(/^Replace file/); // finished
+      expect(writes(calls)).toEqual([CREATE, COMPLETE]);
+    });
+
+    it("says the old file is gone when the new one could not be sent", async () => {
+      await replaceIn(false, {
+        [CREATE]: problem(409, "storage_full", "No space left."),
+      });
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        /No space left\. Your earlier file was removed/,
+      );
+    });
+
+    it("is not offered for a file from an earlier link, or in a preview", async () => {
+      stubApi({
+        [VIEW_ROUTE]: ok(
+          view([
+            item({
+              status: "received",
+              uploads: [{ ...wrong, removable: false }],
+            }),
+          ]),
+        ),
+      });
+      renderWithStore(<PortalRequest />);
+      expect(await screen.findByText(WARNING)).toBeInTheDocument();
+      expect(screen.queryByLabelText(/^Replace file/)).not.toBeInTheDocument();
+    });
+  });
+
   it("refuses a wrong file before calling the API", async () => {
     const calls = stubApi({ [VIEW_ROUTE]: ok(view([item()])) });
     renderWithStore(<PortalRequest />);

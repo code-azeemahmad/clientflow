@@ -9,7 +9,10 @@ import {
   Check,
   CircleAlert,
   CircleCheck,
+  CircleDashed,
   Clock,
+  Eye,
+  EyeOff,
   FilePen,
   Inbox,
   LoaderCircle,
@@ -22,6 +25,7 @@ import {
 } from "lucide-react";
 
 import type {
+  AiCheckOut,
   EmailOut,
   PortalUpload,
   RequestItemOut,
@@ -74,6 +78,26 @@ export const UPLOAD_STATUS: Record<UploadOut["status"], StatusView> = {
   clean: { label: "Safe to open", tone: "success", icon: Check },
   infected: { label: "Blocked: malware", tone: "danger", icon: ShieldAlert },
   rejected_type: { label: "Not a valid file", tone: "danger", icon: X },
+};
+
+/** What the AI check says about a file. Advice for staff: it never accepts anything. */
+export const AI_NOT_CHECKED: StatusView = {
+  label: "Not checked",
+  tone: "muted",
+  icon: CircleDashed,
+};
+export const AI_CHECKING: StatusView = {
+  label: "Checking…",
+  tone: "info",
+  icon: LoaderCircle,
+  spin: true,
+};
+export const AI_DECISION: Record<AiCheckOut["decision"], StatusView> = {
+  verified: { label: "Verified", tone: "success", icon: CircleCheck },
+  mismatch: { label: "Check this", tone: "warning", icon: TriangleAlert },
+  needs_review: { label: "Needs review", tone: "info", icon: Eye },
+  unreadable: { label: "Unreadable", tone: "warning", icon: EyeOff },
+  error: AI_NOT_CHECKED,
 };
 
 /** An email to a client (the Outbox page). */

@@ -13,6 +13,38 @@ export async function addClient(page: Page, name: string, email: string) {
   await expect(page).toHaveURL(/\/clients\/[0-9a-f-]{36}$/);
 }
 
+type NewItem = {
+  title: string;
+  allow_multiple?: boolean;
+  expected_doc_type?: string;
+};
+
+/**
+ * From the client's page: a draft "Q1 records" due in two weeks; returns its id. The wizard has
+ * its own unit tests, so the draft is created with the page's session.
+ */
+export async function createRequest(page: Page, items: NewItem[]) {
+  const clientId = page.url().split("/").at(-1) ?? "";
+  const due = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+  return page.evaluate(
+    async (body) => {
+      const csrf = /cf_csrf=([^;]+)/.exec(document.cookie)?.[1] ?? "";
+      const response = await fetch("/api/v1/requests", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": decodeURIComponent(csrf),
+        },
+        body: JSON.stringify(body),
+      });
+      if (response.status !== 201) throw new Error(await response.text());
+      const detail = (await response.json()) as { request: { id: string } };
+      return detail.request.id;
+    },
+    { client_id: clientId, title: "Q1 records", due_date: due, items },
+  );
+}
+
 /** Opens the emailed link in another browser, without an account. Close the context after. */
 export async function openPortal(browser: Browser, link: string) {
   const context = await browser.newContext({
