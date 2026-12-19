@@ -282,7 +282,7 @@ email_messages(
   INDEX (created_at, id) WHERE status = 'queued'        -- the stale sweep
   -- template_context also holds the reviewer's notes of an `item_rejected` email (purge with the request: T7.4);
   --   `item_ids` without `items` = still collecting rejections, `link_message_id` = the message whose id the link's token comes from (D-43)
-  -- suppressed = never sent on purpose: a demo firm, or error 'nothing_to_replace'
+  -- suppressed = never sent on purpose: a demo firm, or error 'nothing_to_replace' / 'nothing_to_remind'
   -- built by migration 0010; composite (firm_id, …) FKs, each SET NULL on its own column;
   -- also CHECKs: to_email ≤ 320, subject 1–500, error ≤ 500, context ≤ 64 KB
 
@@ -367,7 +367,7 @@ Pre-tenant functions (`SECURITY DEFINER`, owner **`clientflow_definer`** (D-27),
 | `resolve_portal_token(p_hash bytea)` | `link_id, firm_id, request_id, client_id` — only an unrevoked, unexpired link of a request that is not `draft`/`cancelled`, whose client is not archived, in a live firm (same filter as `resolve_session`); `client_id` is the request's (migration 0006) | `POST /portal/session` |
 | `resolve_portal_session(p_hash bytea)` | `portal_session_id, firm_id, request_id` — only an unexpired session of a request that is not `cancelled`, whose client is not archived, in a live firm; a link session also needs a request that is not `draft` and its link unrevoked and unexpired (rotate/cancel ends it); a preview has no link and ends with the membership (FK). Sliding expiry is the service's (migration 0006) | portal dependency |
 | `memberships_for_user(p_user uuid)` | `firm_id, role` — firms without `deleted_at`, oldest membership first | login (pick firm) |
-| `due_reminder_requests(p_now timestamptz, p_limit int)` | `firm_id, request_id` | `reminders.scan_due` |
+| `due_reminder_requests(p_now timestamptz, p_limit int)` | `firm_id, request_id` — at most `p_limit` sent or in-progress requests with reminders on and `next_reminder_at` ≤ `p_now`, longest waiting first; live firms only (migration 0011) | `reminders.scan_due` |
 | `due_recurrences(p_today date, p_limit int)` | `firm_id, series_id` — at most `p_limit` active series with `next_period_start - lead_days <= p_today` (bounded by `next_period_start <= p_today + 30`, the max `lead_days`, so the partial index prunes), in live firms (same firm filter as `resolve_session`), oldest period first (migration 0005) | `recurrence.generate_due` |
 | `purgeable_requests(p_now timestamptz)` | `firm_id, request_id` | `retention.purge` |
 | `expired_demo_firms(p_now timestamptz, p_limit int)` | `firm_id` | `demo.cleanup_expired` |

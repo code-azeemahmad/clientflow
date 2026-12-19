@@ -29,6 +29,7 @@ class AuditAction(StrEnum):
     MEMBER_REMOVED = "member.removed"
     # sending, portal, uploads, review (P3-P4)
     REQUEST_SENT = "request.sent"
+    REMINDER_REQUESTED = "request.reminder_requested"  # "Send reminder now", by staff
     PORTAL_LINK_ROTATED = "portal.link_rotated"
     PORTAL_SESSION_STARTED = "portal.session_started"
     PORTAL_PREVIEW_OPENED = "portal.preview_opened"

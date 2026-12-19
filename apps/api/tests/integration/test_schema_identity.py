@@ -83,6 +83,7 @@ DEFINER_FUNCTIONS = {
     "stuck_scanning_uploads",
     "undeleted_upload_objects",
     "stale_queued_emails",
+    "due_reminder_requests",
 }
 
 

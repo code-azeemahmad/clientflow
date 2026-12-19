@@ -65,6 +65,7 @@ ACCESS = {
     ("POST", "/api/v1/requests/{request_id}/cancel"): STAFF,
     ("POST", "/api/v1/requests/{request_id}/send"): STAFF,
     ("POST", "/api/v1/requests/{request_id}/portal-link"): STAFF,
+    ("POST", "/api/v1/requests/{request_id}/remind"): STAFF,
     ("POST", "/api/v1/requests/{request_id}/preview-portal"): STAFF,
     ("POST", "/api/v1/requests/{request_id}/items"): STAFF,
     ("PATCH", "/api/v1/requests/{request_id}/items/{item_id}"): STAFF,

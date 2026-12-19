@@ -1,5 +1,6 @@
-"""What an email about a review says, decided when it is sent: "please replace" collects
-rejections for a few minutes, so its items, link and subject are only known then (D-43).
+"""What an email about a review, or a reminder, says is decided when it is sent: "please
+replace" collects rejections for a few minutes, and a reminder lists what is still missing, so
+items, link and subject are only known then (D-43, D-44).
 
 The first attempt fixes them in the row, under the same locks the review takes, and every retry
 sends exactly that. Never imports FastAPI.
@@ -23,7 +24,7 @@ from app.modules.outbox.models import OutboxMessage
 from app.modules.portal import links
 from app.modules.requests.models import DocumentRequest, RequestItem
 
-REVIEW_KINDS = ("item_rejected", "request_complete")
+SETTLED_KINDS = ("item_rejected", "request_complete", "reminder")
 # The context CHECK is 64 KB and the longest titles and names take 45 of them.
 _NOTES_BUDGET_BYTES = 16_000
 
@@ -38,6 +39,8 @@ class Dropped:
 
 _LINK_GONE = Dropped("failed", "link_no_longer_works")
 _NOTHING_TO_REPLACE = Dropped("suppressed", "nothing_to_replace")
+_NOTHING_TO_REMIND = Dropped("suppressed", "nothing_to_remind")
+_OPEN = ("sent", "in_progress")
 
 
 def settle(db: Session, row: OutboxMessage, now: datetime) -> str | Dropped | None:
@@ -57,15 +60,10 @@ def settle(db: Session, row: OutboxMessage, now: datetime) -> str | Dropped | No
     if request is None:
         return _LINK_GONE
     context = row.template_context
-    if row.kind == "item_rejected":
-        rejected = _still_rejected(db, request, context["item_ids"])
-        if not rejected or request.status not in ("sent", "in_progress"):
-            return _NOTHING_TO_REPLACE
-        content = {"items": rejected_items(rejected)}
-        subject = rejected_subject(rejected, request.title)
-    else:
-        content = {}
-        subject = row.subject
+    current = _content(db, request, row)
+    if isinstance(current, Dropped):
+        return current
+    content, subject = current
 
     live = links.live_link_hash(db, request, now)
     if "link_message_id" in context:  # settled by an earlier attempt
@@ -88,7 +86,44 @@ def settle(db: Session, row: OutboxMessage, now: datetime) -> str | Dropped | No
     return portal_token(source)
 
 
-def rejected_items(items: list[RequestItem]) -> list[dict[str, str]]:
+def _content(
+    db: Session, request: DocumentRequest, row: OutboxMessage
+) -> tuple[dict[str, Any], str] | Dropped:
+    """What the email would say now (template values, subject), or that it has nothing to say."""
+    if row.kind == "item_rejected":
+        rejected = _still_rejected(db, request, row.template_context["item_ids"])
+        if not rejected or request.status not in _OPEN:
+            return _NOTHING_TO_REPLACE
+        return {"items": listed_items(rejected)}, rejected_subject(rejected, request.title)
+    if row.kind == "reminder":
+        outstanding = outstanding_items(db, request)
+        if not outstanding or request.status not in _OPEN:
+            return _NOTHING_TO_REMIND
+        return {"items": listed_items(outstanding)}, reminder_subject(outstanding, request.title)
+    return {}, row.subject
+
+
+def outstanding_items(db: Session, request: DocumentRequest) -> list[RequestItem]:
+    """What the client still has to send (FR-REM-02), in checklist order."""
+    return list(
+        db.scalars(
+            select(RequestItem)
+            .where(
+                RequestItem.firm_id == request.firm_id,
+                RequestItem.request_id == request.id,
+                RequestItem.status.in_(("missing", "rejected")),
+            )
+            .order_by(RequestItem.position)
+        )
+    )
+
+
+def reminder_subject(items: list[RequestItem], request_title: str) -> str:
+    count = "1 document" if len(items) == 1 else f"{len(items)} documents"
+    return f"Reminder: {count} still needed: {request_title}"
+
+
+def listed_items(items: list[RequestItem]) -> list[dict[str, str]]:
     """Titles and notes for the email. Notes are cut only when together they would not fit."""
     notes = [item.status_note or "" for item in items]
     if sum(_stored_size(note) for note in notes) > _NOTES_BUDGET_BYTES:

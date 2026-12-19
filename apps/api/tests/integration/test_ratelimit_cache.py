@@ -15,7 +15,16 @@ from app.core import cache
 from app.core.config import Settings
 from app.core.deps import rate_limit
 from app.core.errors import RateLimitedError, UpstreamUnavailableError
-from app.core.ratelimit import Rate, bucket_key, enforce, hit, identity, parse_rate
+from app.core.ratelimit import (
+    Check,
+    Rate,
+    bucket_key,
+    enforce,
+    hit,
+    hit_all,
+    identity,
+    parse_rate,
+)
 from app.main import create_app
 
 T0 = 1_800_000_000_000  # a fixed "now" in ms
@@ -123,6 +132,24 @@ def test_concurrent_hits_never_exceed_the_limit(valkey_client: redis.Redis, valk
 
     assert len(results) == 50
     assert results.count(True) == 10
+
+
+def test_several_buckets_record_a_hit_in_all_or_none(valkey_client: redis.Redis) -> None:
+    wide, narrow = Rate(limit=2, window_seconds=60), Rate(limit=1, window_seconds=10)
+    checks = [Check("firm", wide, "f"), Check("address", narrow, "a")]
+    assert hit_all(valkey_client, checks, now_ms=T0).allowed
+
+    refused = hit_all(valkey_client, checks, now_ms=T0 + 1_000)
+
+    assert (refused.allowed, refused.refused_by, refused.retry_after_seconds) == (
+        False,
+        "address",
+        9,
+    )
+    # The refusal left the firm's second hit: both full now, and the longer wait counts.
+    assert hit(valkey_client, "firm", wide, "f", now_ms=T0 + 2_000).allowed
+    both = hit_all(valkey_client, checks, now_ms=T0 + 3_000)
+    assert (both.refused_by, both.retry_after_seconds) == ("firm", 57)
 
 
 # --- enforce ----------------------------------------------------------------------------------

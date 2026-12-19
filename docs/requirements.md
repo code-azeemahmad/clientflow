@@ -83,7 +83,7 @@ IDs are stable: reference them in code comments, tests and commits (e.g. `test_f
 | FR-EML-04 | Bounce/complaint webhook pauses reminders for that client. | V1 |
 | FR-REM-01 | Reminder policy per request: interval days (1–30, default 3), max reminders (≤ 20, default 6), send on due date (default on), overdue interval (default 2), quiet hours (send only 09:00–17:00 Mon–Fri firm time). | M |
 | FR-REM-02 | Reminders list only `missing`/`rejected` items and stop automatically when the request completes or is cancelled. | M |
-| FR-REM-03 | Manual nudge, max one per hour per request. | M |
+| FR-REM-03 | Manual nudge, max one per hour per request; any hour, not counted towards the maximum, restarts the interval (D-44). | M |
 | FR-NOT-01 | In-app notifications: upload received, AI mismatch, item marked N/A, request complete, infected file. Unread count polled every 30 s. Sent to the request's assignee, or to every member when nobody is assigned, never to the staff member who caused it. | M |
 | FR-NOT-02 | Daily digest email to staff at 08:00 firm time. | V1 |
 

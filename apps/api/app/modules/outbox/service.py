@@ -25,7 +25,7 @@ from app.core.plans import (
     LINK_EMAIL_PER_FIRM_RATE,
     LINK_EMAIL_TOTAL_RATE,
 )
-from app.core.ratelimit import enforce, identity, parse_rate
+from app.core.ratelimit import Check, enforce_all, identity, parse_rate
 from app.core.request_context import strip_control_characters
 from app.core.security import hash_token, portal_token
 from app.integrations.email import from_address, get_email_sender
@@ -35,6 +35,7 @@ from app.integrations.email.base import (
     EmailRejectedError,
     EmailSender,
     format_sender,
+    list_unsubscribe,
 )
 from app.integrations.email.render import render
 from app.modules.auth.models import User
@@ -44,6 +45,7 @@ from app.modules.outbox import review
 from app.modules.outbox.models import EmailKind, OutboxMessage
 from app.modules.portal import links
 from app.modules.portal.models import PortalLink
+from app.modules.reminders.schedule import is_working_time
 from app.modules.requests.models import DocumentRequest, RequestItem
 
 log = structlog.get_logger()
@@ -52,6 +54,8 @@ log = structlog.get_logger()
 STALE_AFTER = timedelta(minutes=15)
 # Past this it is not worth sending, and Resend has forgotten the idempotency key.
 GIVE_UP_AFTER = timedelta(hours=24)
+# An automatic reminder waits for working hours: one delayed on a Friday goes out on Monday.
+GIVE_UP_REMINDER_AFTER = timedelta(days=4)
 BATCH = 200
 # Staff often reject several items in a row: the client gets one email about all of them.
 # Shorter than STALE_AFTER, or the sweep would send it first.
@@ -173,7 +177,7 @@ def queue_rejection(
         subject=review.rejected_subject([item], request.title),
         content={"item_ids": [str(item.id)]},
         # Never sent, so never settled: keep what it would have said for the outbox page.
-        unsent_content={"items": review.rejected_items([item])},
+        unsent_content={"items": review.listed_items([item])},
         delay=COLLECT_REJECTIONS_FOR,
     )
 
@@ -186,6 +190,39 @@ def queue_completion(db: Session, request: DocumentRequest, sender_user_id: UUID
         sender_user_id,
         "request_complete",
         subject=f"All done: {request.title}",
+    )
+
+
+def queue_reminder(
+    db: Session,
+    request: DocumentRequest,
+    sender_user_id: UUID,
+    now: datetime,
+    *,
+    number: int | None = None,
+) -> QueuedEmail:
+    """Remind the client of what is missing; `number` for an automatic reminder, which is sent
+    in working hours only and once per number. Raises `RateLimitedError` past the daily caps,
+    `UpstreamUnavailableError` when they cannot be checked. Call with the client and request
+    rows locked, then `dispatch` after the commit."""
+    parties = _parties(db, request, sender_user_id)
+    if not parties.is_demo:
+        _enforce_email_caps(request.firm_id, parties.to_email)
+    items = review.outstanding_items(db, request)
+    today = now.astimezone(ZoneInfo(parties.timezone)).date()
+    return _store(
+        db,
+        request,
+        parties,
+        "reminder",
+        subject=review.reminder_subject(items, request.title),
+        content={
+            "due_date": _day(request.due_date),
+            "overdue": request.due_date < today,
+            "automatic": number is not None,
+        },
+        unsent_content={"items": review.listed_items(items)},
+        idempotency_key=f"reminder:{request.id}:{number}" if number is not None else None,
     )
 
 
@@ -203,13 +240,41 @@ def _queue_review_email(  # noqa: PLR0913 - the row's own parts
     """Past the daily caps the review still counts: the email is stored as `failed` (owner
     2026-12-19)."""
     parties = _parties(db, request, sender_user_id)
-    message_id = uuid4()
     error = None if parties.is_demo else _cap_error(request.firm_id, parties.to_email)
+    return _store(
+        db,
+        request,
+        parties,
+        kind,
+        subject=subject,
+        content=content,
+        unsent_content=unsent_content,
+        delay=delay,
+        error=error,
+    )
+
+
+def _store(  # noqa: PLR0913 - the row's own parts
+    db: Session,
+    request: DocumentRequest,
+    parties: _Parties,
+    kind: EmailKind,
+    *,
+    subject: str,
+    content: dict[str, Any] | None = None,
+    unsent_content: dict[str, Any] | None = None,
+    delay: timedelta = timedelta(0),
+    error: str | None = None,
+    idempotency_key: str | None = None,
+) -> QueuedEmail:
+    """The row of an email whose content `review.settle` fixes when it is sent. With `error`,
+    or for a demo firm, it never is."""
+    message_id = uuid4()
     queued = QueuedEmail(
         message_id, "suppressed" if parties.is_demo else "failed" if error else "queued", delay
     )
     if error is not None:
-        log.warning("review_email_not_sent", message_id=str(message_id), kind=kind, reason=error)
+        log.warning("email_not_queued", message_id=str(message_id), kind=kind, reason=error)
     context = parties.context | (content or {})
     if queued.status != "queued":
         context |= unsent_content or {}
@@ -223,7 +288,7 @@ def _queue_review_email(  # noqa: PLR0913 - the row's own parts
             kind=kind,
             template_name=kind,
             template_context=context,
-            idempotency_key=f"{kind}:{message_id}",
+            idempotency_key=idempotency_key or f"{kind}:{message_id}",
             subject=subject,
             status=queued.status,
             error=error,
@@ -280,12 +345,17 @@ def _cap_error(firm_id: UUID, address: str) -> str | None:
 
 
 def _enforce_email_caps(firm_id: UUID, address: str) -> None:
-    # Narrowest first: a capped firm must not use up what other firms share.
-    enforce("email.link_firm", _FIRM_RATE, identity(str(firm_id)))
+    # All or none: an email one cap refuses must not use up the others.
     local, _, domain = address.partition("@")
     # `jane+1@` and `jane+2@` reach the same inbox.
-    enforce("email.link_address", _ADDRESS_RATE, identity(f"{local.split('+')[0]}@{domain}"))
-    enforce("email.link_total", _TOTAL_RATE, identity("all"))
+    inbox = identity(f"{local.split('+')[0]}@{domain}")
+    enforce_all(
+        [
+            Check("email.link_firm", _FIRM_RATE, identity(str(firm_id))),
+            Check("email.link_address", _ADDRESS_RATE, inbox),
+            Check("email.link_total", _TOTAL_RATE, identity("all")),
+        ]
+    )
 
 
 def _day(value: date) -> str:
@@ -356,15 +426,26 @@ def _prepare(db: Session, firm_id: UUID, message_id: UUID) -> EmailMessage | Non
         html=rendered.html,
         idempotency_key=row.idempotency_key,
         reply_to=context["staff_email"] if context["can_reply"] else None,
+        # Shown as "Unsubscribe": it writes to the staff member, who can stop the reminders.
+        unsubscribe=(
+            list_unsubscribe(context["staff_email"], context["request_title"])
+            if row.kind == "reminder" and context["can_reply"]
+            else None
+        ),
     )
 
 
 def _token_or_dropped(
     db: Session, row: OutboxMessage, now: datetime
 ) -> str | review.Dropped | None:
-    if now - row.created_at > GIVE_UP_AFTER:
+    automatic = bool(row.template_context.get("automatic"))
+    if now - row.created_at > (GIVE_UP_REMINDER_AFTER if automatic else GIVE_UP_AFTER):
         return review.Dropped("failed", "expired")
-    if row.kind in review.REVIEW_KINDS:
+    if automatic and not is_working_time(
+        now, db.execute(select(Firm.timezone).where(Firm.id == row.firm_id)).scalar_one()
+    ):
+        return None  # delayed past closing time: stays queued, and the sweep tries again
+    if row.kind in review.SETTLED_KINDS:
         return review.settle(db, row, now)
     token = portal_token(row.id)
     if not _link_still_works(db, row, token, now):

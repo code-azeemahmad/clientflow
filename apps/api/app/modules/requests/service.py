@@ -36,6 +36,7 @@ from app.modules.dashboard.cache import invalidates_summary
 from app.modules.firms.models import Firm, Membership
 from app.modules.firms.service import firm_today
 from app.modules.portal import links
+from app.modules.reminders.schedule import next_reminder_at
 from app.modules.requests.models import (
     DocumentRequest,
     RequestItem,
@@ -316,8 +317,12 @@ def update_request(staff: StaffContext, request_id: UUID, changes: RequestUpdate
                 changes.reminders.model_dump(exclude_unset=True)
             ).items():
                 setattr(request, name, value)
-        # TODO(T5.3): recompute `next_reminder_at` when the due date or reminders change on a
-        # sent request (the reminder engine owns that calculation).
+        if request.status in CHASING_STATUSES and (
+            changes.due_date is not None or changes.reminders is not None
+        ):
+            request.next_reminder_at = next_reminder_at(
+                request, firm_timezone(db, firm_id), datetime.now(UTC)
+            )
         request.updated_at = func.now()
         db.flush()
         db.refresh(request)
@@ -410,6 +415,10 @@ def _cursor_key(cursor: str) -> tuple[date, UUID]:
         raise ValidationFailedError(
             [FieldError(field="cursor", code="invalid_cursor", message="Invalid cursor.")]
         ) from None
+
+
+def firm_timezone(db: Session, firm_id: UUID) -> str:
+    return db.execute(select(Firm.timezone).where(Firm.id == firm_id)).scalar_one()
 
 
 def lock_live_client(db: Session, firm_id: UUID, client_id: UUID) -> None:

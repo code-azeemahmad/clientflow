@@ -1,0 +1,18 @@
+Hello {{ client_name }},
+
+{{ firm_name }} still needs {{ "this document" if items | length == 1 else "these documents" }} for {{ request_title }}. {% if overdue %}{{ "It was" if items | length == 1 else "They were" }} due on {{ due_date }}.{% else %}The due date is {{ due_date }}.{% endif %}
+{% for item in items %}
+- {{ item.title }}
+{%- if item.note %}
+  {{ item.note | indent(2) }}
+{%- endif %}
+{%- endfor %}
+
+Upload from your phone or computer, no account needed. If you don't have something, you can say so there:
+
+{{ link }}
+
+This link is private: anyone who has it can open the request, so please do not forward it.
+{%- if can_reply %}
+Questions, or no more reminders? Reply to this email.
+{%- endif %}

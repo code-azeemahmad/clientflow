@@ -371,7 +371,7 @@ def test_with_the_caps_unavailable_the_review_is_saved_without_an_email(
     def unavailable(*_args: object, **_options: object) -> None:
         raise UpstreamUnavailableError
 
-    monkeypatch.setattr(outbox, "enforce", unavailable)
+    monkeypatch.setattr(outbox, "enforce_all", unavailable)
 
     case.review(case.items[0], "rejected", NOTE)
 

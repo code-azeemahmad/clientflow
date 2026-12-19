@@ -51,7 +51,7 @@ class ResendEmailSender:
         }
         if message.idempotency_key is not None:
             headers["Idempotency-Key"] = message.idempotency_key
-        payload = {
+        payload: dict[str, object] = {
             "from": message.sender,
             "to": [message.to],
             "subject": message.subject,
@@ -60,6 +60,8 @@ class ResendEmailSender:
         }
         if message.reply_to is not None:
             payload["reply_to"] = message.reply_to
+        if message.unsubscribe is not None:
+            payload["headers"] = {"List-Unsubscribe": message.unsubscribe}
         connection = http.client.HTTPSConnection(API_HOST, timeout=TIMEOUT_SECONDS)
         try:
             connection.request("POST", "/emails", json.dumps(payload).encode(), headers)

@@ -164,6 +164,10 @@ ID_ROUTES: dict[tuple[str, str], tuple[Params, dict[str, Any] | None]] = {
         lambda f: {"request_id": f.request_id},
         None,
     ),
+    ("POST", "/api/v1/requests/{request_id}/remind"): (
+        lambda f: {"request_id": f.request_id},
+        None,
+    ),
     ("POST", "/api/v1/requests/{request_id}/preview-portal"): (
         lambda f: {"request_id": f.request_id},
         None,

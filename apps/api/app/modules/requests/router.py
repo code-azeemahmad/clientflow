@@ -13,11 +13,13 @@ from app.core.plans import ITEM_WRITE_RATE, LINK_WRITE_RATE
 from app.modules.auth.sessions import StaffContext
 from app.modules.portal import sessions as portal_sessions
 from app.modules.portal.links import PREVIEW_LIFETIME
+from app.modules.reminders import service as reminders
 from app.modules.requests import items, sending, service
 from app.modules.requests.schemas import (
     ItemUpdate,
     LinkEmailOut,
     PreviewOut,
+    ReminderResult,
     RequestCreate,
     RequestDetail,
     RequestListQuery,
@@ -113,6 +115,18 @@ def rotate_portal_link(request_id: UUID, request: Request, staff: LinkWriter) ->
     """Email the client a new link: the old one and its sessions stop working at once.
     `409 request_not_sent` for a draft, `request_closed` once cancelled."""
     return sending.rotate_link(staff, request_id, request_meta(request))
+
+
+@requests_router.post(
+    "/{request_id}/remind",
+    status_code=HTTPStatus.ACCEPTED,
+    responses=_NOT_FOUND | _CONFLICT | _EMAIL_LIMIT,
+)
+def remind(request_id: UUID, request: Request, staff: LinkWriter) -> ReminderResult:
+    """Email the client what is still missing, now; at most once an hour per request.
+    `409 request_not_sent`, `request_closed`, `nothing_to_remind`; `429` also past the daily
+    email caps."""
+    return reminders.nudge(staff, request_id, request_meta(request))
 
 
 @requests_router.post("/{request_id}/preview-portal", responses=_NOT_FOUND | _CONFLICT)

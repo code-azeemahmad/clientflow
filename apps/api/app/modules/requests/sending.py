@@ -24,12 +24,14 @@ from app.modules.firms.models import Firm
 from app.modules.outbox import service as outbox
 from app.modules.outbox.service import QueuedEmail
 from app.modules.portal import links
+from app.modules.reminders.schedule import next_reminder_at
 from app.modules.requests.models import DocumentRequest
 from app.modules.requests.schemas import LinkEmailOut, SendResult
 from app.modules.requests.service import (
     CHASING_STATUSES,
     check_active_client_limit,
     check_due_date,
+    firm_timezone,
     load_request,
     lock_live_client,
     lock_member,
@@ -64,7 +66,7 @@ def send_request(staff: StaffContext, request_id: UUID, request_meta: RequestMet
         db.execute(select(Firm.id).where(Firm.id == firm_id).with_for_update(key_share=True))
         if not lock_member(db, firm_id, staff.user_id):
             raise ForbiddenError  # removed since the session was checked
-        request = _lock_with_client(db, firm_id, request_id)
+        request = lock_with_client(db, firm_id, request_id)
         if request.status in CLOSED_STATUSES:
             raise RequestClosedError
         if request.status != "draft":
@@ -74,7 +76,7 @@ def send_request(staff: StaffContext, request_id: UUID, request_meta: RequestMet
         now = datetime.now(UTC)
         queued, expires_at = mark_sent(db, staff, request, now, request_meta)
     outbox.dispatch(firm_id, queued)
-    return SendResult(sent_at=now, email_status=_email_status(queued), expires_at=expires_at)
+    return SendResult(sent_at=now, email_status=email_status(queued), expires_at=expires_at)
 
 
 def mark_sent(
@@ -88,9 +90,9 @@ def mark_sent(
     `outbox.dispatch` after the commit) and the link's expiry."""
     apply_status(request, "sent", now)
     request.updated_at = now
-    # TODO(T5.3): set `next_reminder_at` (the reminder engine owns that calculation).
+    request.next_reminder_at = next_reminder_at(request, firm_timezone(db, request.firm_id), now)
     queued, expires_at = outbox.queue_link_email(db, request, staff.user_id, now, first=True)
-    _audit(db, staff, request, AuditAction.REQUEST_SENT, request_meta)
+    audit_request(db, staff, request, AuditAction.REQUEST_SENT, request_meta)
     return queued, expires_at
 
 
@@ -107,7 +109,7 @@ def send_on_create(
     return send
 
 
-def _email_status(queued: QueuedEmail) -> Literal["queued", "suppressed"]:
+def email_status(queued: QueuedEmail) -> Literal["queued", "suppressed"]:
     return "suppressed" if queued.status == "suppressed" else "queued"
 
 
@@ -118,7 +120,7 @@ def rotate_link(staff: StaffContext, request_id: UUID, request_meta: RequestMeta
     with tenant_session(firm_id) as db:
         if not lock_member(db, firm_id, staff.user_id):
             raise ForbiddenError
-        request = _lock_with_client(db, firm_id, request_id)
+        request = lock_with_client(db, firm_id, request_id)
         if request.status == "draft":
             raise RequestNotSentError
         if request.status not in LINKABLE_STATUSES:
@@ -126,9 +128,9 @@ def rotate_link(staff: StaffContext, request_id: UUID, request_meta: RequestMeta
         queued, expires_at = outbox.queue_link_email(
             db, request, staff.user_id, datetime.now(UTC), first=False
         )
-        _audit(db, staff, request, AuditAction.PORTAL_LINK_ROTATED, request_meta)
+        audit_request(db, staff, request, AuditAction.PORTAL_LINK_ROTATED, request_meta)
     outbox.dispatch(firm_id, queued)
-    return LinkEmailOut(email_status=_email_status(queued), expires_at=expires_at)
+    return LinkEmailOut(email_status=email_status(queued), expires_at=expires_at)
 
 
 def open_preview(staff: StaffContext, request_id: UUID, request_meta: RequestMeta) -> str:
@@ -140,15 +142,15 @@ def open_preview(staff: StaffContext, request_id: UUID, request_meta: RequestMet
         if not lock_member(db, firm_id, staff.user_id):
             raise ForbiddenError
         # An archived client's portal is closed (complete requests stay complete on archive).
-        request = _lock_with_client(db, firm_id, request_id)
+        request = lock_with_client(db, firm_id, request_id)
         if request.status == "cancelled":
             raise RequestClosedError
         token = links.start_preview(db, request, staff.user_id, request_meta)
-        _audit(db, staff, request, AuditAction.PORTAL_PREVIEW_OPENED, request_meta)
+        audit_request(db, staff, request, AuditAction.PORTAL_PREVIEW_OPENED, request_meta)
         return token
 
 
-def _lock_with_client(db: Session, firm_id: UUID, request_id: UUID) -> DocumentRequest:
+def lock_with_client(db: Session, firm_id: UUID, request_id: UUID) -> DocumentRequest:
     """The request, locked after its client: the client lock waits for an archive or an
     email change in progress (both revoke links), so a link is never issued behind them.
     `409 client_archived` for an archived client."""
@@ -163,13 +165,14 @@ def _lock_with_client(db: Session, firm_id: UUID, request_id: UUID) -> DocumentR
     return load_request(db, firm_id, request_id, lock=True)
 
 
-def _audit(
+def audit_request(
     db: Session,
     staff: StaffContext,
     request: DocumentRequest,
     action: AuditAction,
     request_meta: RequestMeta,
 ) -> None:
+    """Record what a staff member did with a request."""
     record(
         db,
         staff.firm_id,

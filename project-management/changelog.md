@@ -5,6 +5,7 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 ## [Unreleased]
 
 ### Added
+- Automatic reminders: clients are emailed what is still missing every few days, on the due date and after it, on weekday mornings in the practice's time zone, until everything is in or the maximum is reached. Staff can also send one at once (API; the button follows).
 - Clients are emailed when a document needs replacing, with the reviewer's note, and when everything is in. Rejections made within five minutes go out as one email, and the link they already have keeps working.
 
 ### Changed

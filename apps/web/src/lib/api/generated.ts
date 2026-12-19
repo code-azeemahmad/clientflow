@@ -399,6 +399,13 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["requests"],
       }),
+      remind: build.mutation<RemindApiResponse, RemindApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}/remind`,
+          method: "POST",
+        }),
+        invalidatesTags: ["requests"],
+      }),
       sendRequest: build.mutation<SendRequestApiResponse, SendRequestApiArg>({
         query: (queryArg) => ({
           url: `/api/v1/requests/${queryArg.requestId}/send`,
@@ -701,6 +708,11 @@ export type RotatePortalLinkApiArg = {
 export type PreviewPortalApiResponse =
   /** status 200 Successful Response */ PreviewOut;
 export type PreviewPortalApiArg = {
+  requestId: string;
+};
+export type RemindApiResponse =
+  /** status 202 Successful Response */ ReminderResult;
+export type RemindApiArg = {
   requestId: string;
 };
 export type SendRequestApiResponse =
@@ -1203,6 +1215,10 @@ export type LinkEmailOut = {
 export type PreviewOut = {
   redirect: "/p/preview";
 };
+export type ReminderResult = {
+  email_status: "queued" | "suppressed";
+  next_reminder_at: string | null;
+};
 export type SendResult = {
   email_status: "queued" | "suppressed";
   expires_at: string;
@@ -1313,6 +1329,7 @@ export const {
   useUpdateItemMutation,
   useRotatePortalLinkMutation,
   usePreviewPortalMutation,
+  useRemindMutation,
   useSendRequestMutation,
   useListTemplatesQuery,
   useLazyListTemplatesQuery,

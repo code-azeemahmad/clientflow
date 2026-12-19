@@ -17,6 +17,7 @@ from app.integrations.email.base import (
     EmailQuotaError,
     EmailRejectedError,
     format_sender,
+    list_unsubscribe,
 )
 from app.integrations.email.fake import FakeEmailSender
 from app.integrations.email.resend import ResendEmailSender
@@ -84,6 +85,22 @@ def test_resend_passes_the_reply_address(stub_https: type[StubHttps]) -> None:
 
     [request] = stub_https.requests
     assert json.loads(request["body"])["reply_to"] == "staff@example.com"
+
+
+def test_both_adapters_send_the_unsubscribe_address(
+    stub_smtp: type[StubSmtp], stub_https: type[StubHttps]
+) -> None:
+    header = list_unsubscribe(f"jo+{'x' * 60}@example.com", "VAT & more\r\nBcc: a@b.test, Q1 2027")
+    message = replace(MESSAGE, unsubscribe=header)
+
+    SmtpEmailSender("mailpit", 1025).send(message)
+    ResendEmailSender("re_test_key").send(message)
+
+    assert header.startswith("<mailto:jo%2Bxxx")
+    assert "?subject=Stop%20reminders%3A%20VAT%20%26%20more%0D%0ABcc%3A%20a%40b.test" in header
+    # As sent: on one line, or mail apps do not recognise it.
+    assert f"List-Unsubscribe: {header}\n" in stub_smtp.sent[0].as_string()
+    assert json.loads(stub_https.requests[0]["body"])["headers"] == {"List-Unsubscribe": header}
 
 
 def test_smtp_sends_text_and_html_alternatives(stub_smtp: type[StubSmtp]) -> None:

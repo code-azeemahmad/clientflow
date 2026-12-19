@@ -2,11 +2,19 @@
 
 import smtplib
 from email.message import EmailMessage as MimeMessage
+from email.policy import default as default_policy
 from email.utils import formatdate, make_msgid
 
-from app.integrations.email.base import EmailError, EmailMessage, EmailRejectedError
+from app.integrations.email.base import (
+    EmailError,
+    EmailMessage,
+    EmailRejectedError,
+)
 
 TIMEOUT_SECONDS = 10.0
+# Below SMTP's 998. The default, 78, folds a long List-Unsubscribe into something mail apps
+# cannot read.
+_POLICY = default_policy.clone(max_line_length=990)
 _PERMANENT_REPLY = 500  # SMTP 5xx replies are final, 4xx are "try again later"
 
 
@@ -28,12 +36,14 @@ class SmtpEmailSender:
 
 
 def _to_mime(message: EmailMessage) -> MimeMessage:
-    mime = MimeMessage()
+    mime = MimeMessage(policy=_POLICY)
     mime["From"] = message.sender
     mime["To"] = message.to
     mime["Subject"] = message.subject
     if message.reply_to is not None:
         mime["Reply-To"] = message.reply_to
+    if message.unsubscribe is not None:
+        mime["List-Unsubscribe"] = message.unsubscribe
     mime["Date"] = formatdate(usegmt=True)
     mime["Message-ID"] = make_msgid(domain="clientflow")
     mime.set_content(message.text)

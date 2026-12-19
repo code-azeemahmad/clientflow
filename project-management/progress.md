@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P5 — Email & jobs (P4 closed 2026-12-18; P0 only has the manual T0.7 left)
-- **Current task:** none (T5.2 done 2026-12-19)
-- **Next task:** T5.3; T0.7 in parallel
+- **Current task:** none (T5.3 done 2026-12-19)
+- **Next task:** T5.4; T0.7 in parallel
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -50,6 +50,14 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-19 — T5.3 Reminder engine and manual nudge
+
+- **Done:** `modules/reminders` (schedule, scan, nudge), migration 0011 (`due_reminder_requests`), `reminders.scan_due` every 5 minutes, the `reminder` email, `POST /requests/{id}/remind`, `List-Unsubscribe`; sending or editing a request plans its next reminder.
+- **Owner decisions (D-44):** past the daily caps wait for the next working day; a nudge is uncounted and restarts the interval; unsubscribe writes to the staff member.
+- **Reviews:** database: no Must fix. Code: one Must fix (a reminder delayed on a Friday evening expired before Monday), fixed, without sending two on Monday. Security: no Critical/High; fixed from M1 that a refused email used up the other caps (`ratelimit.enforce_all`) and that a postponed one could be refused again; nudges are audited; long unsubscribe headers. The rest of M1 and L2 are for the owner (tasks.md).
+- **Tests:** 2,347 backend passed, 3 skipped (real clamd); 213 web; lint and types clean. Not tested: a real Resend send, and the reminder through the local stack (worker, beat, Mailpit). The local dev database still needs `make migrate` (0011).
+- **Next:** T5.4.
 
 ### 2026-12-19 — T5.2 Review emails
 

@@ -301,6 +301,15 @@ class LinkEmailOut(BaseModel):
     expires_at: datetime
 
 
+class ReminderResult(BaseModel):
+    """A reminder sent by hand. `next_reminder_at`: the next automatic one, if any."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email_status: Literal["queued", "suppressed"]
+    next_reminder_at: datetime | None
+
+
 class SendResult(LinkEmailOut):
     sent_at: datetime
 
