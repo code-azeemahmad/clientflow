@@ -81,14 +81,21 @@ def send_request(staff: StaffContext, request_id: UUID, request_meta: RequestMet
 
 
 def mark_sent(
-    db: Session, request: DocumentRequest, sender_user_id: UUID, now: datetime
+    db: Session,
+    request: DocumentRequest,
+    sender_user_id: UUID,
+    now: datetime,
+    *,
+    automatic: bool = False,
 ) -> tuple[QueuedEmail, datetime]:
     """A checked, locked draft becomes `sent`, with its link and email. Returns the email (to
     `outbox.dispatch` after the commit) and the link's expiry. The caller audits it."""
     apply_status(request, "sent", now)
     request.updated_at = now
     request.next_reminder_at = next_reminder_at(request, firm_timezone(db, request.firm_id), now)
-    return outbox.queue_link_email(db, request, sender_user_id, now, first=True)
+    return outbox.queue_link_email(
+        db, request, sender_user_id, now, first=True, automatic=automatic
+    )
 
 
 def send_on_create(
@@ -161,12 +168,14 @@ def lock_with_client(db: Session, firm_id: UUID, request_id: UUID) -> DocumentRe
     return load_request(db, firm_id, request_id, lock=True)
 
 
-def audit_request(
+def audit_request(  # noqa: PLR0913 - what audit.record needs
     db: Session,
     staff: StaffContext,
     request: DocumentRequest,
     action: AuditAction,
     request_meta: RequestMeta,
+    *,
+    metadata: dict[str, str] | None = None,
 ) -> None:
     """Record what a staff member did with a request."""
     record(
@@ -175,5 +184,6 @@ def audit_request(
         Actor.user(staff.user_id),
         action,
         Entity("request", request.id),
+        metadata=metadata,
         request_meta=request_meta,
     )

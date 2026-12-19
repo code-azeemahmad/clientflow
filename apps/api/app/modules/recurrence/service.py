@@ -10,11 +10,11 @@ again.
 
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
 import structlog
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.db import system_session, tenant_session
@@ -27,13 +27,15 @@ from app.core.errors import (
 from app.core.request_context import RequestMeta
 from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Actor, Entity, record
+from app.modules.auth.models import User
 from app.modules.clients.errors import ClientArchivedError
 from app.modules.dashboard.cache import invalidate_summary
+from app.modules.firms.models import Firm, Membership
 from app.modules.firms.service import firm_today
-from app.modules.notifications.service import notify_recurrence_blocked
+from app.modules.notifications.service import notify_recurrence_waiting
 from app.modules.outbox import service as outbox
 from app.modules.recurrence.periods import Period, next_boundary, period_ending_before, retitled
-from app.modules.reminders.schedule import is_working_time
+from app.modules.reminders.schedule import is_working_time, working_day
 from app.modules.reminders.service import signer
 from app.modules.requests import service as requests_service
 from app.modules.requests.models import DocumentRequest, RequestItem, RequestSeries
@@ -47,12 +49,14 @@ if TYPE_CHECKING:  # sessions -> firms.service -> ...: a runtime import would be
 
 log = structlog.get_logger()
 
-# Series a full plan blocks stay due and come first (oldest period), so this is well above
-# what one firm may have (`plans.MAX_ACTIVE_SERIES`).
+# Series that cannot be sent yet stay due; firms take turns, so one cannot fill the batch.
 BATCH = 5_000
 # A request created after its due date (a long outage, or a plan that stayed full) still
 # gives the client this long.
 LATE_REQUEST_DUE_IN = timedelta(days=7)
+# Nobody signed in for this long: the practice may be abandoned, so its series pause until
+# somebody does (owner 2026-12-19).
+PAUSE_AFTER_NO_SIGN_IN = timedelta(days=90)
 
 
 class NotRecurringError(ConflictError):
@@ -61,12 +65,15 @@ class NotRecurringError(ConflictError):
 
 
 def due_series(now: datetime) -> Sequence[tuple[UUID, UUID]]:
-    """(firm, series) whose next request is due, oldest period first, across firms."""
+    """(firm, series) whose next request is due, across firms: each firm's oldest first."""
     with system_session() as db:
         rows = db.execute(
             text("SELECT firm_id, series_id FROM due_recurrences(:today, :limit)"),
-            {"today": now.date(), "limit": BATCH},
+            # It may already be tomorrow where the firm is; `_create_and_send` checks its date.
+            {"today": now.date() + timedelta(days=1), "limit": BATCH},
         ).all()
+    if len(rows) == BATCH:
+        log.warning("recurrence_batch_full", limit=BATCH)
     return [(row.firm_id, row.series_id) for row in rows]
 
 
@@ -77,11 +84,14 @@ def generate_next(firm_id: UUID, series_id: UUID) -> None:
             queued = _create_and_send(db, firm_id, series_id, datetime.now(UTC))
     except (RateLimitedError, UpstreamUnavailableError) as exc:
         log.info("recurrence_postponed", series_id=str(series_id), reason=type(exc).__name__)
+        if isinstance(exc, RateLimitedError):
+            with tenant_session(firm_id) as db:
+                _tell_staff(db, firm_id, series_id, "recurrence_delayed")
         return
     except PlanLimitExceededError:
         log.info("recurrence_postponed", series_id=str(series_id), reason="plan_limit")
         with tenant_session(firm_id) as db:
-            _tell_staff(db, firm_id, series_id)
+            _tell_staff(db, firm_id, series_id, "recurrence_blocked")
         return
     if queued is not None:
         invalidate_summary(firm_id)
@@ -91,7 +101,7 @@ def generate_next(firm_id: UUID, series_id: UUID) -> None:
 def _create_and_send(
     db: Session, firm_id: UUID, series_id: UUID, now: datetime
 ) -> outbox.QueuedEmail | None:
-    if not is_working_time(now, requests_service.firm_timezone(db, firm_id)):
+    if not _may_send_now(db, firm_id, now):
         return None
     # Lock order: firm -> memberships -> client -> series. The firm lock also keeps two runs
     # of one firm apart.
@@ -111,7 +121,7 @@ def _create_and_send(
         return None
     series = _lock_series(db, firm_id, series_id)
     today = firm_today(db, firm_id)
-    if not series.active or series.next_period_start - timedelta(days=series.lead_days) > today:
+    if not _is_due(series, today):
         return None
     requests_service.check_active_client_limit(db, firm_id, series.client_id)
 
@@ -122,9 +132,47 @@ def _create_and_send(
     series.next_period_start = next_boundary(
         series.anchor_date, series.recurrence, series.next_period_start
     )
-    queued, _ = mark_sent(db, request, sender_id, now)
-    record(db, firm_id, Actor.SYSTEM, AuditAction.REQUEST_SENT, Entity("request", request.id))
+    queued, _ = mark_sent(db, request, sender_id, now, automatic=True)
+    record(
+        db,
+        firm_id,
+        Actor.SYSTEM,
+        AuditAction.REQUEST_SENT,
+        Entity("request", request.id),
+        metadata={"series_id": str(series.id)},
+    )
     return queued
+
+
+def _may_send_now(db: Session, firm_id: UUID, now: datetime) -> bool:
+    """A live practice that somebody still uses, in its working hours."""
+    firm = db.execute(
+        select(Firm.timezone, Firm.is_demo, Firm.demo_expires_at, Firm.deleted_at).where(
+            Firm.id == firm_id
+        )
+    ).one()
+    # As the scan, which may have run an hour ago.
+    expired = firm.is_demo and (firm.demo_expires_at is None or firm.demo_expires_at <= now)
+    if firm.deleted_at is not None or expired or not is_working_time(now, firm.timezone):
+        return False
+    if _last_sign_in(db, firm_id) < now - PAUSE_AFTER_NO_SIGN_IN:
+        log.info("recurrence_paused", firm_id=str(firm_id))
+        return False
+    return True
+
+
+def _last_sign_in(db: Session, firm_id: UUID) -> datetime:
+    """Of any member; one who never signed in counts from when their account was created."""
+    latest: datetime = db.execute(
+        select(func.max(func.coalesce(User.last_login_at, User.created_at)))
+        .join(Membership, Membership.user_id == User.id)
+        .where(Membership.firm_id == firm_id)
+    ).scalar_one()
+    return latest
+
+
+def _is_due(series: RequestSeries, today: date) -> bool:
+    return series.active and series.next_period_start - timedelta(days=series.lead_days) <= today
 
 
 def _next_request(series: RequestSeries, previous: DocumentRequest, today: date) -> DocumentRequest:
@@ -197,12 +245,22 @@ def _lock_series(db: Session, firm_id: UUID, series_id: UUID) -> RequestSeries:
     ).scalar_one()
 
 
-def _tell_staff(db: Session, firm_id: UUID, series_id: UUID) -> None:
-    """Once per period: the scan finds the series again every hour."""
+def _tell_staff(
+    db: Session,
+    firm_id: UUID,
+    series_id: UUID,
+    kind: Literal["recurrence_blocked", "recurrence_delayed"],
+) -> None:
+    """Once per period: the scan finds the series again every hour. A full plan needs staff at
+    once; the daily limits usually clear by themselves, so only from the second working day."""
     series = _lock_series(db, firm_id, series_id)
     previous = _latest_request(db, firm_id, series_id)
-    if previous is not None and series.active:
-        notify_recurrence_blocked(db, previous, series.next_period_start)
+    today = firm_today(db, firm_id)
+    if previous is None or not _is_due(series, today):  # sent meanwhile
+        return
+    first_day = working_day(series.next_period_start - timedelta(days=series.lead_days))
+    if kind == "recurrence_blocked" or today > first_day:
+        notify_recurrence_waiting(db, previous, kind, series.next_period_start)
 
 
 def stop(staff: StaffContext, request_id: UUID, request_meta: RequestMeta) -> RequestDetail:
@@ -216,6 +274,13 @@ def stop(staff: StaffContext, request_id: UUID, request_meta: RequestMeta) -> Re
         series = _lock_series(db, firm_id, request.series_id)
         if series.active:
             series.active = False
-            audit_request(db, staff, request, AuditAction.RECURRENCE_STOPPED, request_meta)
+            audit_request(
+                db,
+                staff,
+                request,
+                AuditAction.RECURRENCE_STOPPED,
+                request_meta,
+                metadata={"series_id": str(series.id)},
+            )
             db.flush()
         return requests_service.to_detail(db, request)

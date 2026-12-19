@@ -28,9 +28,16 @@ ACTIVE_CLIENT_LIMITS: dict[str, int | None] = {
 # clients, so without it a script could fill the disk). Not a plan feature: same for paid plans.
 DAILY_REQUEST_LIMIT = 500
 DEMO_DAILY_REQUEST_LIMIT = 50
-# Recurring requests a firm may have running (abuse cap): the hourly scan reads all that are due.
-MAX_ACTIVE_SERIES = 500
-DEMO_MAX_ACTIVE_SERIES = 20
+# Recurring requests a firm may have running (abuse cap: they email clients unattended): about
+# three for each active client of the plan.
+ACTIVE_SERIES_LIMITS: dict[str, int] = {
+    "trial": 30,
+    "solo": 75,
+    "practice": 300,
+    "firm": 900,
+    "demo": 20,
+}
+MAX_SERIES_PER_CLIENT = 10
 
 # Rows a firm may keep (archived ones included: they stay on disk). Abuse caps, not plan
 # features (owner 2026-12-15): demo firms are anonymous, so they get far less.
@@ -51,6 +58,10 @@ LINK_WRITE_RATE = "30/m"
 LINK_EMAIL_PER_ADDRESS_RATE = "10/d"
 LINK_EMAIL_PER_FIRM_RATE = "30/d"
 LINK_EMAIL_TOTAL_RATE = "60/d"
+# Automatic ones (reminders, recurring requests) also count here, so they always leave room for
+# what staff send by hand (owner 2026-12-19).
+AUTOMATIC_EMAIL_PER_FIRM_RATE = "20/d"
+AUTOMATIC_EMAIL_TOTAL_RATE = "40/d"
 # Staff downloads: each one is audited (a row per call), so cap them per firm.
 DOWNLOAD_RATE = "120/m"
 

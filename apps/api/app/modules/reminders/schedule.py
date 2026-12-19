@@ -45,6 +45,13 @@ def next_opening(now: datetime, timezone: str) -> datetime:
     return _morning(local.date() if local.time() < OPENS else _tomorrow(now, zone), zone)
 
 
+def working_day(day: date) -> date:
+    """`day`, or the Monday after a weekend."""
+    while day.weekday() >= _SATURDAY:
+        day += timedelta(days=1)
+    return day
+
+
 def next_try(now: datetime, wait: timedelta, timezone: str) -> datetime:
     """The next working morning, or later in working hours if it takes `wait` for the email
     caps to have room: they count the last 24 hours, so 09:00 can be minutes too early."""
@@ -57,6 +64,4 @@ def _tomorrow(now: datetime, zone: ZoneInfo) -> date:
 
 
 def _morning(day: date, zone: ZoneInfo) -> datetime:
-    while day.weekday() >= _SATURDAY:
-        day += timedelta(days=1)
-    return datetime.combine(day, OPENS, zone).astimezone(UTC)
+    return datetime.combine(working_day(day), OPENS, zone).astimezone(UTC)

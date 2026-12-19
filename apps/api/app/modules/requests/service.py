@@ -32,11 +32,14 @@ from app.core.errors import (
 from app.core.pagination import decode_cursor, encode_cursor
 from app.core.plans import (
     ACTIVE_CLIENT_LIMITS,
+    ACTIVE_SERIES_LIMITS,
     DAILY_REQUEST_LIMIT,
     DEMO_DAILY_REQUEST_LIMIT,
-    DEMO_MAX_ACTIVE_SERIES,
-    MAX_ACTIVE_SERIES,
+    MAX_SERIES_PER_CLIENT,
 )
+from app.core.request_context import RequestMeta
+from app.modules.audit.actions import AuditAction
+from app.modules.audit.service import Actor, Entity, record
 from app.modules.clients.errors import ClientArchivedError
 from app.modules.clients.models import Client
 from app.modules.dashboard.cache import invalidates_summary
@@ -83,7 +86,7 @@ CHASING_STATUSES = ("sent", "in_progress")  # visible to the client, reminders r
 
 class RecurrenceLimitError(ConflictError):
     code = "recurrence_limit_reached"
-    default_detail = "This practice has reached its limit of recurring requests."
+    default_detail = "This practice or client has reached its limit of recurring requests."
 
 
 def is_overdue(status: str, due_date: date, today: date) -> bool:
@@ -185,9 +188,10 @@ def cancel_requests(db: Session, firm_id: UUID, request_ids: Sequence[UUID]) -> 
     links.revoke_links(db, firm_id, cancelled, now)
 
 
-def stop_series(db: Session, firm_id: UUID, client_id: UUID) -> None:
-    """Deactivate a client's recurring series so no new periods are created for them."""
-    db.execute(
+def stop_series(db: Session, firm_id: UUID, client_id: UUID) -> Sequence[UUID]:
+    """Deactivate a client's recurring series so no new periods are created for them; returns
+    the ids of those that were running."""
+    return db.scalars(
         update(RequestSeries)
         .where(
             RequestSeries.firm_id == firm_id,
@@ -195,7 +199,8 @@ def stop_series(db: Session, firm_id: UUID, client_id: UUID) -> None:
             RequestSeries.active.is_(True),
         )
         .values(active=False)
-    )
+        .returning(RequestSeries.id)
+    ).all()
 
 
 # --- the requests API (T3.5) ------------------------------------------------------------------
@@ -247,6 +252,7 @@ def create_request(
     staff: StaffContext,
     data: RequestCreate,
     send: Callable[[Session, DocumentRequest], Callable[[], None]] | None = None,
+    request_meta: RequestMeta | None = None,
 ) -> RequestDetail:
     """A draft request with its items (copied from the template, or as given). With `send`
     (`send_now`), it is sent in the same transaction; what `send` returns runs after it."""
@@ -284,6 +290,16 @@ def create_request(
         if data.recurrence is not None:
             _start_series(db, request, data.recurrence, data.template_id)
         add_request(db, request, items)
+        if data.recurrence is not None:  # it will email the client unattended
+            record(
+                db,
+                firm_id,
+                Actor.user(staff.user_id),
+                AuditAction.RECURRENCE_STARTED,
+                Entity("request", request.id),
+                metadata={"series_id": str(request.series_id), "every": data.recurrence.every},
+                request_meta=request_meta,
+            )
         after_commit = send(db, request) if send is not None else None
         detail = to_detail(db, request)
     if after_commit is not None:
@@ -329,14 +345,11 @@ def _start_series(
         _refuse("due_date", "due_date_outside_period", message)
     if len(title) > MAX_TITLE:
         _refuse("title", "title_too_long", "Too long with the period added.")
-    is_demo = db.execute(select(Firm.is_demo).where(Firm.id == request.firm_id)).scalar_one()
-    running = db.execute(
-        select(func.count()).where(
-            RequestSeries.firm_id == request.firm_id, RequestSeries.active.is_(True)
-        )
-    ).scalar_one()
-    if running >= (DEMO_MAX_ACTIVE_SERIES if is_demo else MAX_ACTIVE_SERIES):
-        raise RecurrenceLimitError
+    # The second period's request goes out as that period ends.
+    second_ends = next_boundary(start, recurrence.every, period.end + timedelta(days=1))
+    if second_ends <= firm_today(db, request.firm_id):  # it would all be sent at once
+        _refuse("period_start", "period_too_old", "A later period has already ended: start there.")
+    _check_series_limits(db, request.firm_id, request.client_id)
     series = RequestSeries(
         firm_id=request.firm_id,
         client_id=request.client_id,
@@ -345,12 +358,23 @@ def _start_series(
         anchor_date=start,
         due_offset_days=offset,
         lead_days=recurrence.lead_days,
-        # The second period's request goes out as that period ends.
-        next_period_start=next_boundary(start, recurrence.every, period.end + timedelta(days=1)),
+        next_period_start=second_ends,
     )
     db.add(series)
     db.flush()
     request.series_id, request.title, request.period_end = series.id, title, period.end
+
+
+def _check_series_limits(db: Session, firm_id: UUID, client_id: UUID) -> None:
+    plan = db.execute(select(Firm.plan_code).where(Firm.id == firm_id)).scalar_one()
+    running = db.execute(
+        select(
+            func.count().label("firm"),
+            func.count().filter(RequestSeries.client_id == client_id).label("client"),
+        ).where(RequestSeries.firm_id == firm_id, RequestSeries.active.is_(True))
+    ).one()
+    if running.firm >= ACTIVE_SERIES_LIMITS[plan] or running.client >= MAX_SERIES_PER_CLIENT:
+        raise RecurrenceLimitError
 
 
 def _refuse(field: str, code: str, message: str) -> NoReturn:

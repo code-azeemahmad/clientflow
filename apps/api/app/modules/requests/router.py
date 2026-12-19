@@ -81,7 +81,7 @@ def create_request(body: RequestCreate, request: Request, staff: Staff) -> Reque
     """A draft request from a template or ad hoc items; `402` when the plan's active clients
     are all in use. `send_now` also sends it, as `POST /requests/{id}/send` does."""
     send = sending.send_on_create(staff, request_meta(request)) if body.send_now else None
-    return service.create_request(staff, body, send)
+    return service.create_request(staff, body, send, request_meta(request))
 
 
 @requests_router.get("/{request_id}", responses=_NOT_FOUND)

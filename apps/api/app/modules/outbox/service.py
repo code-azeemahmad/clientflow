@@ -21,6 +21,8 @@ from sqlalchemy.orm import Session
 from app.core.db import system_session, tenant_session
 from app.core.errors import RateLimitedError, UpstreamUnavailableError
 from app.core.plans import (
+    AUTOMATIC_EMAIL_PER_FIRM_RATE,
+    AUTOMATIC_EMAIL_TOTAL_RATE,
     LINK_EMAIL_PER_ADDRESS_RATE,
     LINK_EMAIL_PER_FIRM_RATE,
     LINK_EMAIL_TOTAL_RATE,
@@ -64,6 +66,8 @@ COLLECT_REJECTIONS_FOR = timedelta(minutes=5)
 _ADDRESS_RATE = parse_rate(LINK_EMAIL_PER_ADDRESS_RATE)
 _FIRM_RATE = parse_rate(LINK_EMAIL_PER_FIRM_RATE)
 _TOTAL_RATE = parse_rate(LINK_EMAIL_TOTAL_RATE)
+_AUTOMATIC_FIRM_RATE = parse_rate(AUTOMATIC_EMAIL_PER_FIRM_RATE)
+_AUTOMATIC_TOTAL_RATE = parse_rate(AUTOMATIC_EMAIL_TOTAL_RATE)
 
 
 @dataclass(frozen=True)
@@ -84,13 +88,14 @@ class _Parties:
     context: dict[str, str]
 
 
-def queue_link_email(
+def queue_link_email(  # noqa: PLR0913 - the email and who or what sends it
     db: Session,
     request: DocumentRequest,
     sender_user_id: UUID,
     now: datetime,
     *,
     first: bool,
+    automatic: bool = False,
 ) -> tuple[QueuedEmail, datetime]:
     """Issue the request's new portal link and store the email carrying it. Call with the
     client and request rows locked; after the commit, enqueue `emails.send` unless suppressed.
@@ -98,7 +103,7 @@ def queue_link_email(
     firm_id = request.firm_id
     parties = _parties(db, request, sender_user_id)
     if not parties.is_demo:
-        _enforce_email_caps(firm_id, parties.to_email)
+        _enforce_email_caps(firm_id, parties.to_email, automatic=automatic)
 
     message_id = uuid4()
     expires_at = links.issue_link(db, request, portal_token(message_id), now)
@@ -207,7 +212,7 @@ def queue_reminder(
     rows locked, then `dispatch` after the commit."""
     parties = _parties(db, request, sender_user_id)
     if not parties.is_demo:
-        _enforce_email_caps(request.firm_id, parties.to_email)
+        _enforce_email_caps(request.firm_id, parties.to_email, automatic=number is not None)
     items = review.outstanding_items(db, request)
     today = now.astimezone(ZoneInfo(parties.timezone)).date()
     return _store(
@@ -344,18 +349,23 @@ def _cap_error(firm_id: UUID, address: str) -> str | None:
     return None
 
 
-def _enforce_email_caps(firm_id: UUID, address: str) -> None:
+def _enforce_email_caps(firm_id: UUID, address: str, *, automatic: bool = False) -> None:
+    """`automatic`: no staff member asked for this email now, so lower caps apply as well."""
     # All or none: an email one cap refuses must not use up the others.
     local, _, domain = address.partition("@")
     # `jane+1@` and `jane+2@` reach the same inbox.
     inbox = identity(f"{local.split('+')[0]}@{domain}")
-    enforce_all(
-        [
-            Check("email.link_firm", _FIRM_RATE, identity(str(firm_id))),
-            Check("email.link_address", _ADDRESS_RATE, inbox),
-            Check("email.link_total", _TOTAL_RATE, identity("all")),
+    checks = [
+        Check("email.link_firm", _FIRM_RATE, identity(str(firm_id))),
+        Check("email.link_address", _ADDRESS_RATE, inbox),
+        Check("email.link_total", _TOTAL_RATE, identity("all")),
+    ]
+    if automatic:
+        checks += [
+            Check("email.automatic_firm", _AUTOMATIC_FIRM_RATE, identity(str(firm_id))),
+            Check("email.automatic_total", _AUTOMATIC_TOTAL_RATE, identity("all")),
         ]
-    )
+    enforce_all(checks)
 
 
 def _day(value: date) -> str:

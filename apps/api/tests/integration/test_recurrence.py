@@ -10,23 +10,25 @@ import pytest
 import redis
 from fastapi.testclient import TestClient
 from freezegun import freeze_time
-from sqlalchemy import Connection, delete, func, select, update
+from sqlalchemy import Connection, delete, select, update
 
 from app.core.config import get_settings
 from app.core.db import tenant_session
-from app.core.plans import ACTIVE_CLIENT_LIMITS
+from app.core.plans import ACTIVE_CLIENT_LIMITS, ACTIVE_SERIES_LIMITS
 from app.core.ratelimit import parse_rate
 from app.core.request_context import RequestMeta
 from app.core.security import hash_token
 from app.main import create_app
 from app.modules.audit.models import AuditEvent
+from app.modules.auth.models import User
 from app.modules.auth.sessions import StaffContext
 from app.modules.clients.models import Client
-from app.modules.firms.models import Membership
+from app.modules.firms.models import Firm, Membership
 from app.modules.notifications.models import Notification
 from app.modules.outbox import service as outbox
 from app.modules.outbox.models import OutboxMessage
 from app.modules.recurrence import service as recurrence
+from app.modules.reminders import service as reminders
 from app.modules.requests import service as requests_service
 from app.modules.requests.models import DocumentRequest, RequestItem, RequestSeries
 from app.modules.requests.schemas import RequestCreate
@@ -73,6 +75,7 @@ class Case:
     def __init__(self, *, firm: dict[str, Any] | None = None, **body: Any) -> None:
         self.firm_id = make_firm(**({"timezone": "Europe/London"} | (firm or {})))
         self.staff_id = make_staff(self.firm_id, full_name="Jane Roe", email=f"{uuid4()}@roe.test")
+        self.signed_in(datetime(2028, 1, 1, tzinfo=UTC))
         self.client_id = make_client(self.firm_id)
         self.template_id = make_template(self.firm_id)
         for position in range(2):
@@ -90,6 +93,9 @@ class Case:
             "recurrence": {"every": "quarterly"},
             "send_now": True,
         } | body
+
+    def signed_in(self, at: datetime) -> None:
+        self.execute(update(User).where(User.id == self.staff_id).values(last_login_at=at))
 
     def browser(self) -> TestClient:
         make_staff_session(
@@ -272,12 +278,17 @@ def test_not_before_its_day_or_outside_working_hours(case: Case, now: datetime) 
     assert len(case.requests()) == 1
 
 
-@pytest.mark.parametrize("what", ["stopped", "archived"])
-def test_a_task_for_a_stopped_series_does_nothing(case: Case, what: str) -> None:
-    if what == "stopped":
-        case.execute(update(RequestSeries).values(active=False))
-    else:
-        case.execute(update(Client).values(archived_at=CREATED))
+@pytest.mark.parametrize(
+    "change",
+    [
+        update(RequestSeries).values(active=False),
+        update(Client).values(archived_at=CREATED),
+        update(Firm).values(deleted_at=CREATED),
+        update(Firm).values(is_demo=True, demo_expires_at=CREATED),
+    ],
+)
+def test_a_late_task_checks_again(case: Case, change: Any) -> None:
+    case.execute(change)
 
     case.run_at(Q2_OUT)
 
@@ -296,6 +307,44 @@ def test_past_the_email_caps_nothing_is_created_until_there_is_room(
     assert (enqueued, case.notifications()) == ([], [])
 
     case.run_at(Q2_OUT + timedelta(hours=1))
+
+    assert len(case.requests()) == 2
+
+
+def test_a_delay_by_the_daily_limits_is_told_once_from_the_second_working_day(
+    case: Case, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(outbox, "_FIRM_RATE", parse_rate("1/d"))
+    case.run_at(Q2_OUT + timedelta(hours=5))
+    assert case.notifications() == []
+
+    case.run_at(Q2_OUT + timedelta(days=1))
+    case.run_at(Q2_OUT + timedelta(days=1, hours=1))
+
+    (note,) = case.notifications()
+    assert (note.kind, note.user_id) == ("recurrence_delayed", case.staff_id)
+
+
+def test_automatic_emails_leave_room_for_staff(case: Case, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(outbox, "_AUTOMATIC_FIRM_RATE", parse_rate("1/d"))
+    case.run_at(Q2_OUT)
+    second = case.requests()[1]
+    with freeze_time(Q2_OUT + timedelta(days=7)):  # its reminder is automatic too: no room
+        reminders.send_due(case.firm_id, second.id)
+    assert case.requests()[1].reminder_count == 0
+
+    rotated = case.browser().post(f"/api/v1/requests/{second.id}/portal-link")
+
+    assert rotated.status_code == 200, rotated.text
+
+
+def test_a_series_pauses_while_nobody_signs_in(case: Case) -> None:
+    case.signed_in(Q2_OUT - timedelta(days=91))
+    case.run_at(Q2_OUT)
+    assert len(case.requests()) == 1
+
+    case.signed_in(Q2_OUT + timedelta(days=1))
+    case.run_at(Q2_OUT + timedelta(days=1))
 
     assert len(case.requests()) == 2
 
@@ -321,8 +370,35 @@ def test_a_full_plan_delays_the_request_and_tells_staff_once(
     assert (late.period_end, late.due_date) == (date(2027, 6, 30), date(2027, 8, 4))
 
 
+def test_a_send_day_at_the_weekend_moves_to_monday() -> None:
+    case = Case(recurrence={"every": "quarterly", "lead_days": 5})  # Saturday 26 June
+    case.create()
+
+    for day in (25, 26, 27):
+        case.run_at(datetime(2027, 6, day, 9, tzinfo=UTC))
+    assert len(case.requests()) == 1
+    case.run_at(Q2_OUT)
+
+    assert len(case.requests()) == 2
+
+
+def test_a_firm_ahead_of_utc_is_served_on_its_own_morning() -> None:
+    case = Case(firm={"timezone": "Pacific/Auckland"})
+    case.create()
+    now = datetime(2027, 6, 27, 21, tzinfo=UTC)  # Monday 28 June, 09:00 there
+
+    with freeze_time(now):
+        assert (case.firm_id, case.series().id) in recurrence.due_series(now)
+    case.run_at(now)
+
+    assert len(case.requests()) == 2
+
+
 def test_a_member_who_left_is_replaced(case: Case) -> None:
     owner = make_staff(case.firm_id, "owner")
+    case.execute(
+        update(User).where(User.id == owner).values(last_login_at=datetime(2028, 1, 1, tzinfo=UTC))
+    )
     case.execute(update(DocumentRequest).values(assigned_user_id=case.staff_id))
     case.execute(delete(Membership).where(Membership.user_id == case.staff_id))
 
@@ -382,9 +458,18 @@ def test_create_and_stop_through_the_api() -> None:
         assert stopped.json()["request"]["status"] == "draft"
     with tenant_session(case.firm_id) as db:
         events = db.execute(
-            select(func.count()).where(AuditEvent.action == "request.recurrence_stopped")
-        ).scalar_one()
-    assert events == 1
+            select(AuditEvent.action, AuditEvent.actor_id, AuditEvent.metadata_).order_by(
+                AuditEvent.id
+            )
+        ).all()
+    assert [tuple(event) for event in events if "recurrence" in event.action] == [
+        (
+            "request.recurrence_started",
+            case.staff_id,
+            {"series_id": str(series.id), "every": "monthly"},
+        ),
+        ("request.recurrence_stopped", case.staff_id, {"series_id": str(series.id)}),
+    ]
 
 
 def test_a_one_off_request_has_no_recurrence_to_stop() -> None:
@@ -404,6 +489,13 @@ def test_a_one_off_request_has_no_recurrence_to_stop() -> None:
         ({"period_start": None}, "recurrence_needs_period"),
         ({"period_end": "2099-12-31"}, "period_mismatch"),
         ({"due_date": (datetime.now(UTC) + timedelta(days=200)).date().isoformat()}, None),
+        (
+            {
+                "period_start": (datetime.now(UTC) - timedelta(days=80)).date().isoformat(),
+                "due_date": (datetime.now(UTC) + timedelta(days=5)).date().isoformat(),
+            },
+            "period_too_old",
+        ),
         ({"title": "x" * 195}, "title_too_long"),
         ({"recurrence": {"every": "weekly"}}, "literal_error"),
         ({"recurrence": {"every": "monthly", "lead_days": 31}}, "less_than_equal"),
@@ -420,8 +512,14 @@ def test_refused_recurrences(change: dict[str, Any], code: str | None) -> None:
     assert case.requests() == []
 
 
-def test_a_firm_can_have_only_so_many_series(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(requests_service, "MAX_ACTIVE_SERIES", 1)
+@pytest.mark.parametrize("limit", ["firm", "client"])
+def test_a_firm_or_client_can_have_only_so_many_series(
+    monkeypatch: pytest.MonkeyPatch, limit: str
+) -> None:
+    if limit == "firm":
+        monkeypatch.setitem(ACTIVE_SERIES_LIMITS, "trial", 1)
+    else:
+        monkeypatch.setattr(requests_service, "MAX_SERIES_PER_CLIENT", 1)
     case = Case(**_current_body())
     browser = case.browser()
     assert browser.post("/api/v1/requests", json=case.body).status_code == 201
