@@ -75,7 +75,7 @@ Status mapping (one source: `src/lib/status.ts`):
 | `/review` | Review queue | Split view: list left, preview + AI result + accept/reject right; keyboard `j/k`, `a` accept, `r` reject |
 | `/templates`, `/templates/[id]` | Templates | Drag-to-reorder items (keyboard alternative: up/down buttons) |
 | `/notifications` | All notifications | Newest first, "Unread only", "Mark all as read", "Load more"; opening one marks it read |
-| `/outbox` | Sent/suppressed emails (demo) | List + HTML preview in sandboxed iframe |
+| `/outbox` | Emails to clients (demo: held back) | List with status filter and why an email was not sent; HTML preview in a sandboxed iframe, "Open as client" beside it |
 | `/settings` | Firm, members, AI, reminders, retention | Tabs |
 | `/billing` | Plan & usage (sandbox) | Usage meters, plan cards, Paddle checkout overlay, "Sandbox — no real payments" banner |
 | `/audit` | Audit log (owner) | Filterable table |

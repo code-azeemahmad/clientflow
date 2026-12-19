@@ -20,6 +20,16 @@ EmailKind = Literal[
 EmailStatus = Literal[
     "queued", "sent", "delivered", "bounced", "complained", "failed", "suppressed"
 ]
+# Why an email was not sent. A provider's own error text stays in the row and the logs.
+NotSentReason = Literal[
+    "daily_email_limit",
+    "email_limits_unavailable",
+    "link_no_longer_works",
+    "expired",
+    "nothing_to_replace",
+    "nothing_to_remind",
+    "refused",
+]
 EMAIL_KINDS: tuple[str, ...] = get_args(EmailKind)
 EMAIL_STATUSES: tuple[str, ...] = get_args(EmailStatus)
 

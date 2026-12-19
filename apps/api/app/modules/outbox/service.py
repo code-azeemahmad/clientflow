@@ -44,7 +44,7 @@ from app.modules.auth.models import User
 from app.modules.clients.models import Client
 from app.modules.firms.models import Firm, Membership
 from app.modules.outbox import review
-from app.modules.outbox.models import EmailKind, OutboxMessage
+from app.modules.outbox.models import EmailKind, NotSentReason, OutboxMessage
 from app.modules.portal import links
 from app.modules.portal.models import PortalLink
 from app.modules.reminders.schedule import is_working_time
@@ -269,7 +269,7 @@ def _store(  # noqa: PLR0913 - the row's own parts
     content: dict[str, Any] | None = None,
     unsent_content: dict[str, Any] | None = None,
     delay: timedelta = timedelta(0),
-    error: str | None = None,
+    error: NotSentReason | None = None,
     idempotency_key: str | None = None,
 ) -> QueuedEmail:
     """The row of an email whose content `review.settle` fixes when it is sent. With `error`,
@@ -339,7 +339,7 @@ def dispatch(firm_id: UUID, queued: QueuedEmail | None) -> None:
     enqueue_email(firm_id, queued.message_id, queued.delay)
 
 
-def _cap_error(firm_id: UUID, address: str) -> str | None:
+def _cap_error(firm_id: UUID, address: str) -> NotSentReason | None:
     try:
         _enforce_email_caps(firm_id, address)
     except RateLimitedError:
@@ -419,7 +419,7 @@ def _prepare(db: Session, firm_id: UUID, message_id: UUID) -> EmailMessage | Non
     if "can_reply" not in row.template_context:
         # A member removed since gets no replies from the practice's clients. Decided by the
         # first attempt: a retry with other content is refused under the same key.
-        can_reply = _is_member(db, firm_id, UUID(row.template_context["staff_id"]))
+        can_reply = is_member(db, firm_id, UUID(row.template_context["staff_id"]))
         row.template_context = row.template_context | {"can_reply": can_reply}
         db.flush()
     context = row.template_context
@@ -463,7 +463,7 @@ def _token_or_dropped(
     return token
 
 
-def _is_member(db: Session, firm_id: UUID, user_id: UUID) -> bool:
+def is_member(db: Session, firm_id: UUID, user_id: UUID) -> bool:
     found = db.execute(
         select(Membership.user_id).where(
             Membership.firm_id == firm_id, Membership.user_id == user_id

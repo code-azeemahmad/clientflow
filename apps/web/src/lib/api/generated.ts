@@ -7,6 +7,7 @@ export const addTagTypes = [
   "firm",
   "ops",
   "notifications",
+  "outbox",
   "portal",
   "requests",
   "uploads",
@@ -239,6 +240,23 @@ const injectedRtkApi = api
           body: queryArg.markRead,
         }),
         invalidatesTags: ["notifications"],
+      }),
+      listOutbox: build.query<ListOutboxApiResponse, ListOutboxApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/outbox`,
+          params: {
+            status: queryArg.status,
+            limit: queryArg.limit,
+            cursor: queryArg.cursor,
+          },
+        }),
+        providesTags: ["outbox"],
+      }),
+      previewEmail: build.query<PreviewEmailApiResponse, PreviewEmailApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/outbox/${queryArg.messageId}/preview`,
+        }),
+        providesTags: ["outbox"],
       }),
       proposeNotApplicable: build.mutation<
         ProposeNotApplicableApiResponse,
@@ -630,6 +648,27 @@ export type ListNotificationsApiArg = {
 export type MarkReadApiResponse = unknown;
 export type MarkReadApiArg = {
   markRead: MarkRead;
+};
+export type ListOutboxApiResponse =
+  /** status 200 Successful Response */ OutboxPage;
+export type ListOutboxApiArg = {
+  status?:
+    | (
+        | "queued"
+        | "sent"
+        | "delivered"
+        | "bounced"
+        | "complained"
+        | "failed"
+        | "suppressed"
+      )
+    | null;
+  limit?: number;
+  cursor?: string | null;
+};
+export type PreviewEmailApiResponse = unknown;
+export type PreviewEmailApiArg = {
+  messageId: string;
 };
 export type ProposeNotApplicableApiResponse =
   /** status 200 Successful Response */ PortalView;
@@ -1031,6 +1070,38 @@ export type MarkRead = {
   all?: boolean;
   ids?: string[] | null;
 };
+export type EmailOut = {
+  created_at: string;
+  id: string;
+  kind: "request_initial" | "reminder" | "item_rejected" | "request_complete";
+  reason:
+    | (
+        | "daily_email_limit"
+        | "email_limits_unavailable"
+        | "link_no_longer_works"
+        | "expired"
+        | "nothing_to_replace"
+        | "nothing_to_remind"
+        | "refused"
+      )
+    | null;
+  request_id: string | null;
+  sent_at: string | null;
+  status:
+    | "queued"
+    | "sent"
+    | "delivered"
+    | "bounced"
+    | "complained"
+    | "failed"
+    | "suppressed";
+  subject: string;
+  to_email: string;
+};
+export type OutboxPage = {
+  items: EmailOut[];
+  next_cursor: string | null;
+};
 export type PortalFirm = {
   is_demo: boolean;
   name: string;
@@ -1336,6 +1407,10 @@ export const {
   useListNotificationsQuery,
   useLazyListNotificationsQuery,
   useMarkReadMutation,
+  useListOutboxQuery,
+  useLazyListOutboxQuery,
+  usePreviewEmailQuery,
+  useLazyPreviewEmailQuery,
   useProposeNotApplicableMutation,
   usePortalLogoutMutation,
   useGetPortalRequestQuery,

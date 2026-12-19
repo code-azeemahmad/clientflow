@@ -10,10 +10,10 @@
       <p style="margin:0 0 24px;font-size:20px;font-weight:bold">{{ firm_name or "ClientFlow" }}</p>
       {% block body %}{% endblock %}
       <p style="margin:24px 0">
-        <a href="{{ link }}" style="display:inline-block;background:#0f766e;color:#ffffff;text-decoration:none;font-weight:bold;border-radius:6px;padding:12px 24px">{% block action %}{% endblock %}</a>
+        <a{% if link is not none %} href="{{ link }}"{% endif %} style="display:inline-block;background:#0f766e;color:#ffffff;text-decoration:none;font-weight:bold;border-radius:6px;padding:12px 24px">{% block action %}{% endblock %}</a>
       </p>
       <p style="margin:0 0 8px;color:#475569;font-size:14px">If the button does not work, copy this link into your browser:</p>
-      <p style="margin:0 0 24px;color:#475569;font-size:14px;word-break:break-all">{{ link }}</p>
+      <p style="margin:0 0 24px;color:#475569;font-size:14px;word-break:break-all">{{ link if link is not none else "(the client's private link, not shown here)" }}</p>
       <p style="margin:0;color:#475569;font-size:14px">{% block footer %}{% endblock %}</p>
     </div>
   </body>

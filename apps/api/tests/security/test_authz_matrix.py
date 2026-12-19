@@ -85,6 +85,8 @@ ACCESS = {
     ("DELETE", "/api/v1/templates/{template_id}"): STAFF,
     ("GET", "/api/v1/notifications"): STAFF,
     ("POST", "/api/v1/notifications/read"): STAFF,
+    ("GET", "/api/v1/outbox"): STAFF,
+    ("GET", "/api/v1/outbox/{message_id}/preview"): STAFF,
     ("GET", "/api/v1/uploads/{upload_id}/download-url"): STAFF,  # 120/min per firm; audited
     ("GET", "/api/v1/uploads/{upload_id}/preview-url"): STAFF,  # shares the download limit
     ("PATCH", "/api/v1/uploads/{upload_id}"): STAFF,

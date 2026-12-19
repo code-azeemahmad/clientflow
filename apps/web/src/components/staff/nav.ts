@@ -1,6 +1,7 @@
 import {
   LayoutDashboard,
   ListChecks,
+  Mail,
   Settings,
   Users,
   type LucideIcon,
@@ -13,6 +14,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/clients", label: "Clients", icon: Users },
   { href: "/templates", label: "Templates", icon: ListChecks },
+  { href: "/outbox", label: "Outbox", icon: Mail },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 

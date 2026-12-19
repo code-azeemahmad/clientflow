@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P5 — Email & jobs (P4 closed 2026-12-18; P0 only has the manual T0.7 left)
-- **Current task:** none (T5.3 done 2026-12-19)
-- **Next task:** T5.4; T0.7 in parallel
+- **Current task:** none (T5.5 done 2026-12-19)
+- **Next task:** T5.6; T0.7 in parallel
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -50,6 +50,21 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-19 — T5.5 Outbox API and page
+
+- **Done:** `GET /outbox`, `GET /outbox/{id}/preview`, the `/outbox` page (status filter, why an email was not sent, sandboxed preview, "Open as client"), a sidebar link. Emails meant for staff (invite, digest) are left out.
+- **Behaviour:** the client's link is never shown. An email dropped before its content was fixed lists today's documents, and the page says they may have changed.
+- **Reviews:** security: no Critical, High or Medium. Code: two Must fix (a preview of an email kind without a template could fail; missing preview tests), both fixed; the reason codes are now typed so they cannot drift.
+- **Tests:** full backend suite passed (real clamd tests skipped), 218 web; lint and types clean. Not tested: the page in a real browser against the local stack.
+- **Next:** T5.6.
+
+### 2026-12-19 — T5.4 Recurring requests
+
+- **Done:** `modules/recurrence` (periods, hourly scan), migration 0012, `recurrence` on `POST /requests`, `POST /requests/{id}/stop-recurrence`, staff notices when a period is blocked or delayed. API only; the web part is with T5.6.
+- **Owner decisions (D-45):** sent as the period ends, with the period in the title; past the caps or plan nothing is created and it retries hourly; stopping is its own action; series pause after 90 days without a sign-in; automatic emails capped at 20 a day per firm and 40 in total.
+- **Reviews:** security: 1 High, 3 Medium, 3 Low, all fixed or decided by the owner. Code and database: no Must fix.
+- **Tests:** the full backend suite passed apart from the API contract check, which caught T5.5 half-written. The local dev database still needs `make migrate` (0011, 0012).
 
 ### 2026-12-19 — T5.3 Reminder engine and manual nudge
 

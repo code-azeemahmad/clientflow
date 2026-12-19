@@ -84,8 +84,8 @@ Every non-2xx response is `Content-Type: application/problem+json` with this sha
 | Method | Route | Auth | Purpose | Request → Response |
 |---|---|---|---|---|
 | POST | `/demo/start` | P (5/IP/day) | Create seeded demo firm, log in | → `201 {redirect: "/dashboard"}`; `429`/`402` when caps hit |
-| GET | `/outbox` | S | List emails of this firm (demo: suppressed ones) | → page `{id, kind, to_email, subject, status, created_at}` |
-| GET | `/outbox/{id}/preview` | S | Rendered HTML preview (portal link replaced by "Open as client") | → `text/html` |
+| GET | `/outbox` | S | Emails to this firm's clients, newest first (demo: all `suppressed`) | `?status=` one status, `limit`, `cursor` → page `{id, request_id, kind, to_email, subject, status, reason, created_at, sent_at}`; `reason` says why an email was not sent (`daily_email_limit`, `email_limits_unavailable`, `link_no_longer_works`, `expired`, `nothing_to_replace`, `nothing_to_remind`, or `refused` for anything the email service answered), else null |
+| GET | `/outbox/{id}/preview` | S | The email as the client gets it, without their private link. A "please replace" or reminder that was never sent may list the documents as they are now | → `text/html` with a `sandbox` CSP, `no-store` |
 
 ### Firm and members
 | Method | Route | Auth | Purpose | Request → Response |

@@ -20,11 +20,12 @@ from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Actor, Entity, record
 from app.modules.clients.models import Client
 from app.modules.firms.models import Firm
-from app.modules.outbox.models import OutboxMessage
+from app.modules.outbox.models import NotSentReason, OutboxMessage
 from app.modules.portal import links
 from app.modules.requests.models import DocumentRequest, RequestItem
 
 SETTLED_KINDS = ("item_rejected", "request_complete", "reminder")
+LISTING_KINDS = ("item_rejected", "reminder")  # they list items, fixed when they are sent
 # The context CHECK is 64 KB and the longest titles and names take 45 of them.
 _NOTES_BUDGET_BYTES = 16_000
 
@@ -34,7 +35,7 @@ class Dropped:
     """Do not send. `suppressed`: there is nothing left to say. `failed`: it cannot be sent."""
 
     status: Literal["suppressed", "failed"]
-    reason: str
+    reason: NotSentReason
 
 
 _LINK_GONE = Dropped("failed", "link_no_longer_works")
@@ -84,6 +85,21 @@ def settle(db: Session, row: OutboxMessage, now: datetime) -> str | Dropped | No
     row.subject = subject
     db.flush()
     return portal_token(source)
+
+
+def current_content(db: Session, row: OutboxMessage) -> tuple[list[dict[str, str]], str] | None:
+    """The items and subject an email not sent yet would have now; None when it has nothing
+    left to say. For showing only: no locks, and nothing is fixed."""
+    request = db.scalars(
+        select(DocumentRequest).where(
+            DocumentRequest.firm_id == row.firm_id, DocumentRequest.id == row.request_id
+        )
+    ).one_or_none()
+    current = _content(db, request, row) if request is not None else None
+    if current is None or isinstance(current, Dropped):
+        return None
+    content, subject = current
+    return content["items"], subject
 
 
 def _content(

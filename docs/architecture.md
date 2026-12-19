@@ -71,7 +71,7 @@ External systems sit behind adapters in `app/integrations/` with a `base.py` Pro
 |---|---|---|
 | `StorageClient` | `s3compat.py` (boto3 → Cloudflare R2) | `fake.py` (in-memory, one process) / moto in tests and, as a server, in the local stack |
 | `MalwareScanner` | `clamav.py` (clamd INSTREAM over TCP) | `fake.py` (EICAR-aware) |
-| `EmailSender` | `resend.py` | `smtp.py` → Mailpit locally; `outbox.py` for demo firms |
+| `EmailSender` | `resend.py` | `smtp.py` → Mailpit locally; demo firms send nothing (rows stored `suppressed`) |
 | `DocumentValidator` (LLM) | `gemini.py` (default), `anthropic.py` (optional) | `fake.py` (deterministic by filename) |
 | `BillingProvider` | `paddle.py` (sandbox) | `fake.py` |
 
@@ -156,7 +156,7 @@ The Celery app (`app/workers/celery_app.py`) reads settings on first use, accept
 
 ## 9. Frontend architecture (`apps/web`)
 
-- **Route groups:** `(marketing)` static pages; `(auth)` login/signup/mfa/reset/invite; `(staff)` dashboard, clients, requests, templates, review, notifications, outbox (demo), settings, billing, audit; `p/[token]` client portal.
+- **Route groups:** `(marketing)` static pages; `(auth)` login/signup/mfa/reset/invite; `(staff)` dashboard, clients, requests, templates, review, notifications, outbox, settings, billing, audit; `p/[token]` client portal.
 - **Route guard:** `src/proxy.ts` (Next 16 naming, verified) is an optimistic check only, as the Next docs advise: a staff page without a `cf_session` cookie redirects to `/login?next=…`. Authority is `GET /api/v1/auth/me`, called by `components/staff/StaffGate.tsx` in `(staff)/layout.tsx`: `401 mfa_required` goes to `/mfa`, any other `401` to `/login`. Signed-in visitors are not redirected away from `/login`, because a stale cookie would loop. `next` is accepted only as a same-origin path (`lib/safeNext.ts`).
 - **Auth pages:** forms use react-hook-form with zod schemas mirroring the API limits (`lib/auth/schemas.ts`, resolver in `lib/forms.ts`), and show the API's `errors[]` on their fields. A missing `cf_csrf` cookie is fetched just before the first POST (`useEnsureCsrf`), never on load. Email-link pages (`/verify-email`, `/reset`, `/invite/[token]`) send `Referrer-Policy: no-referrer` and `Cache-Control: no-store` (`next.config.ts`; the pages are `force-dynamic`, because Next replaces `Cache-Control` on prerendered pages), POST only on a button press, and drop the token from the address bar with `history.replaceState`, malformed tokens included (this rewrites the tab's history entry, not the browser's global history; tokens are single-use and short-lived). `next` after sign-in must be a same-origin path, checked after URL parsing so `/..//host` cannot become `//host`. The Redux devtools are off in production builds, because mutation arguments (passwords, tokens) sit in the store briefly. Recovery codes are shown once after enrolment, with copy and download.
 - **Same-origin API:** the browser calls `/api/v1/...` on the web origin. Nginx forwards it in production; in dev `next.config.ts` rewrites it to `API_INTERNAL_URL` (set in `compose.dev.yml`), so the API's cookies stay host-only on the web origin. The rewrite exists only under `next dev`: in a build every visitor would reach the API from the web container's IP and share one rate-limit and lockout bucket.

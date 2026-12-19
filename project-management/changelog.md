@@ -5,6 +5,7 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 ## [Unreleased]
 
 ### Added
+- Outbox page: staff see every email to their clients, its status, why one was not sent, and what it said. The client's private link is never shown; "Open as client" opens the portal instead.
 - Recurring requests (API; the settings follow): a monthly, quarterly or annual request is sent again by itself as each period ends, with the period in its title, until staff stop it.
 - Automatic reminders: clients are emailed what is still missing every few days, on the due date and after it, on weekday mornings in the practice's time zone, until everything is in or the maximum is reached. Staff can also send one at once (API; the button follows).
 - Clients are emailed when a document needs replacing, with the reviewer's note, and when everything is in. Rejections made within five minutes go out as one email, and the link they already have keeps working.

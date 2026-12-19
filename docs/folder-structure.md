@@ -39,7 +39,7 @@ clientflow/
 │   │   │   ├── integrations/                  # each: base.py (Protocol) + real + fake.py
 │   │   │   │   ├── storage/   base.py s3compat.py fake.py
 │   │   │   │   ├── scanner/   base.py clamav.py fake.py
-│   │   │   │   ├── email/     base.py resend.py smtp.py outbox.py templates/
+│   │   │   │   ├── email/     base.py resend.py smtp.py templates/
 │   │   │   │   ├── llm/       base.py gemini.py anthropic.py fake.py
 │   │   │   │   └── billing/   base.py paddle.py fake.py
 │   │   │   ├── workers/

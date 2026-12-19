@@ -32,6 +32,7 @@ from app.modules.auth.models import AuthToken
 from app.modules.clients.models import Client
 from app.modules.firms.models import Membership
 from app.modules.notifications.models import Notification
+from app.modules.outbox.models import OutboxMessage
 from app.modules.portal.models import PortalLink, PortalSession
 from app.modules.requests.models import DocumentRequest, RequestItem
 from app.modules.templates.models import ChecklistTemplate, TemplateItem
@@ -71,6 +72,7 @@ class Firm:
     upload_id: UUID
     notification_id: UUID
     invite_id: UUID
+    email_id: UUID
 
 
 def _seed_firm() -> Firm:
@@ -103,6 +105,22 @@ def _seed_firm() -> Firm:
                 title="A file arrived",
             )
         )
+    email_id = uuid4()
+    with tenant_session(firm_id) as db:
+        db.add(
+            OutboxMessage(
+                id=email_id,
+                firm_id=firm_id,
+                request_id=request_id,
+                client_id=client_id,
+                to_email="jane@client.test",
+                kind="request_complete",
+                template_name="request_complete",
+                idempotency_key=f"request_complete:{email_id}",
+                subject="All done",
+                status="sent",
+            )
+        )
     invite_id = uuid4()
     with system_session() as db:
         db.add(
@@ -129,6 +147,7 @@ def _seed_firm() -> Firm:
         upload_id,
         notification_id,
         invite_id,
+        email_id,
     )
 
 
@@ -168,6 +187,7 @@ ID_ROUTES: dict[tuple[str, str], tuple[Params, dict[str, Any] | None]] = {
         lambda f: {"request_id": f.request_id},
         None,
     ),
+    ("GET", "/api/v1/outbox/{message_id}/preview"): (lambda f: {"message_id": f.email_id}, None),
     ("POST", "/api/v1/requests/{request_id}/stop-recurrence"): (
         lambda f: {"request_id": f.request_id},
         None,
