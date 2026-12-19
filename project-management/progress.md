@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P5 — Email & jobs (P4 closed 2026-12-18; P0 only has the manual T0.7 left)
-- **Current task:** none (T5.5 done 2026-12-19)
-- **Next task:** T5.6; T0.7 in parallel
+- **Current task:** none (T5.6 done 2026-12-19)
+- **Next task:** T5.7; T0.7 in parallel
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -50,6 +50,15 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-19 — T5.6 Reminders and recurrence in the app
+
+- **Done:** reminder and recurrence settings in the wizard, "Create and send" or "Save as draft", reminder settings and "Send reminder now" on the request page, its email timeline, "Repeats ..." with a stop button, the Recurring page, the practice's reminder defaults in Settings. API: `GET /requests/recurring`, `emails` on the request detail, `reminder_defaults` on `/firm`. No schema change.
+- **Owner decisions (D-46):** one Recurring page for the practice; defaults in Settings now; send from the wizard; reminders keep renewing an expired link.
+- **Reviews:** security: no Critical, High or Medium. Code: one Must fix (the timeline went stale after "Email a new link"), fixed.
+- **Tests:** 2,470 backend passed (3 skipped, real clamd), 244 web; lint and types clean. Playwright *request-loop* (under 1 min), *reject-loop* (7 min), *portal-upload* and *staff-onboarding* pass against the local stack. On a busy machine some web tests exceed the 5 s limit: run them with `--maxWorkers=4`. Sign-up is limited to 5 an hour per IP, so repeated E2E runs get a 429.
+- **Local dev database:** migrated to 0012.
+- **Next:** T5.7.
 
 ### 2026-12-19 — T5.5 Outbox API and page
 

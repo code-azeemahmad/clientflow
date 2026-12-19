@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, get_args
 from uuid import UUID
 
 from sqlalchemy import select, tuple_
+from sqlalchemy.orm import Session, load_only
 
 from app.core.db import tenant_session
 from app.core.errors import FieldError, NotFoundError, ValidationFailedError
@@ -23,10 +24,42 @@ _CLIENT_KINDS = get_args(ClientEmailKind)
 _REASONS = frozenset(get_args(NotSentReason))
 
 
+REQUEST_EMAILS = 50
+# Everything `_out` reads: `template_context` can be 64 KB a row.
+_LISTED = load_only(
+    OutboxMessage.request_id,
+    OutboxMessage.kind,
+    OutboxMessage.to_email,
+    OutboxMessage.subject,
+    OutboxMessage.status,
+    OutboxMessage.error,
+    OutboxMessage.created_at,
+    OutboxMessage.sent_at,
+)
+
+
+def request_emails(db: Session, firm_id: UUID, request_id: UUID) -> list[EmailOut]:
+    """The request's newest emails, newest first (its page's timeline)."""
+    rows = db.scalars(
+        select(OutboxMessage)
+        .options(_LISTED)
+        .where(
+            OutboxMessage.firm_id == firm_id,
+            OutboxMessage.request_id == request_id,
+            OutboxMessage.kind.in_(_CLIENT_KINDS),
+        )
+        .order_by(OutboxMessage.created_at.desc(), OutboxMessage.id.desc())
+        .limit(REQUEST_EMAILS)
+    ).all()
+    return [_out(row) for row in rows]
+
+
 def list_emails(staff: StaffContext, query: OutboxQuery) -> OutboxPage:
     """The firm's emails to clients, newest first, then id."""
-    statement = select(OutboxMessage).where(
-        OutboxMessage.firm_id == staff.firm_id, OutboxMessage.kind.in_(_CLIENT_KINDS)
+    statement = (
+        select(OutboxMessage)
+        .options(_LISTED)
+        .where(OutboxMessage.firm_id == staff.firm_id, OutboxMessage.kind.in_(_CLIENT_KINDS))
     )
     if query.status is not None:
         statement = statement.where(OutboxMessage.status == query.status)

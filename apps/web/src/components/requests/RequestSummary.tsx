@@ -5,15 +5,19 @@ import { Card } from "@/components/ui/Card";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import type { RequestOut } from "@/lib/api/generated";
 import { formatDate, formatDay } from "@/lib/format";
+import { EVERY_LABEL } from "@/lib/requests/recurrence";
+import { describeReminders } from "@/lib/requests/reminders";
 
 /** Due date, progress, assignee, reminders and period, with the edit button. */
 export function RequestSummary({
   request,
   assigneeName,
+  timeZone,
   onEdit,
 }: {
   request: RequestOut;
   assigneeName: string;
+  timeZone?: string;
   onEdit?: () => void;
 }) {
   const period =
@@ -45,11 +49,26 @@ export function RequestSummary({
         <div>
           <dt className="text-muted">Reminders</dt>
           <dd>
-            {request.reminders.enabled
-              ? `Every ${request.reminders.interval_days} days`
-              : "Off"}
+            {describeReminders(request.reminders)}
+            {request.sent_at ? (
+              <span className="block text-muted">
+                {request.reminder_count} sent
+                {request.next_reminder_at
+                  ? `, next on ${formatDate(request.next_reminder_at, timeZone)}`
+                  : ""}
+              </span>
+            ) : null}
           </dd>
         </div>
+        {request.recurrence ? (
+          <div>
+            <dt className="text-muted">Repeats</dt>
+            <dd>
+              {EVERY_LABEL[request.recurrence.every]}
+              {request.recurrence.active ? "" : " (stopped)"}
+            </dd>
+          </div>
+        ) : null}
         {period ? (
           <div>
             <dt className="text-muted">Period</dt>

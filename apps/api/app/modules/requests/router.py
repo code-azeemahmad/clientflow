@@ -20,6 +20,7 @@ from app.modules.requests.schemas import (
     ItemUpdate,
     LinkEmailOut,
     PreviewOut,
+    RecurringList,
     ReminderResult,
     RequestCreate,
     RequestDetail,
@@ -82,6 +83,12 @@ def create_request(body: RequestCreate, request: Request, staff: Staff) -> Reque
     are all in use. `send_now` also sends it, as `POST /requests/{id}/send` does."""
     send = sending.send_on_create(staff, request_meta(request)) if body.send_now else None
     return service.create_request(staff, body, send, request_meta(request))
+
+
+@requests_router.get("/recurring")  # before `/{request_id}`, which would take it as an id
+def list_recurring(staff: Staff) -> RecurringList:
+    """Requests that repeat until stopped, the next to go out first."""
+    return recurrence.list_running(staff)
 
 
 @requests_router.get("/{request_id}", responses=_NOT_FOUND)

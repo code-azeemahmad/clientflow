@@ -13,6 +13,7 @@ import {
   api,
   useGetRequestQuery,
   useListMembersQuery,
+  useMeQuery,
 } from "@/lib/api/generated";
 import { errorMessage, statusOf } from "@/lib/forms";
 import { useItemWritePending } from "@/lib/requests/useItemWritePending";
@@ -22,31 +23,36 @@ import { useAppSelector } from "@/store";
 import { AddItemForm } from "./AddItemForm";
 import { CancelRequest } from "./CancelRequest";
 import { ClientAccess } from "./ClientAccess";
+import { EmailTimeline } from "./EmailTimeline";
 import { FileRow } from "./FileRow";
 import { ItemRow } from "./ItemRow";
 import { RequestEditForm } from "./RequestEditForm";
 import { RequestSummary } from "./RequestSummary";
+import { StopRecurrence } from "./StopRecurrence";
 
 const SCANNING_POLL_MS = 5_000;
+const SENDING_POLL_MS = 30_000;
 
-/** A request: header, edit and cancel, and its checklist with review actions. */
+/** A request: header, edit and cancel, its checklist with review actions, and its emails. */
 export function RequestDetailView({ requestId }: { requestId: string }) {
-  const scanning = useAppSelector((state) =>
-    Boolean(
-      api.endpoints.getRequest
-        .select({ requestId })(state)
-        .data?.uploads.some((upload) => upload.status === "scanning"),
-    ),
-  );
+  const pollingInterval = useAppSelector((state) => {
+    const { data } = api.endpoints.getRequest.select({ requestId })(state);
+    if (data?.uploads.some((upload) => upload.status === "scanning"))
+      return SCANNING_POLL_MS;
+    return data?.emails.some((email) => email.status === "queued")
+      ? SENDING_POLL_MS
+      : 0;
+  });
   const { data, error, isLoading } = useGetRequestQuery(
     { requestId },
     {
       // Opened from a notification: what it announces may be newer than the cache.
       refetchOnMountOrArgChange: true,
-      pollingInterval: scanning ? SCANNING_POLL_MS : 0,
+      pollingInterval,
       skipPollingIfUnfocused: true,
     },
   );
+  const { data: me } = useMeQuery();
   const members = useListMembersQuery();
   const docTypes = useDocTypeOptions();
   const busy = useItemWritePending();
@@ -58,7 +64,7 @@ export function RequestDetailView({ requestId }: { requestId: string }) {
     return <NotFound what="request" back="/dashboard" />;
   if (error || !data) return <Alert tone="danger">{errorMessage(error)}</Alert>;
 
-  const { request, items, uploads } = data;
+  const { request, items, uploads, emails } = data;
   // Files whose item was removed: still listed, so they can be filed under another item.
   const unfiled = uploads.filter((upload) => upload.item_id === null);
   const closed = isClosed(request.status);
@@ -100,6 +106,7 @@ export function RequestDetailView({ requestId }: { requestId: string }) {
         <RequestSummary
           request={request}
           assigneeName={assigneeName}
+          timeZone={me?.firm.timezone}
           onEdit={closed ? undefined : () => setEditing(true)}
         />
       )}
@@ -168,6 +175,10 @@ export function RequestDetailView({ requestId }: { requestId: string }) {
           </ul>
         </section>
       ) : null}
+
+      <EmailTimeline emails={emails} />
+
+      <StopRecurrence request={request} />
 
       {closed ? null : <CancelRequest request={request} />}
     </div>

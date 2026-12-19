@@ -12,6 +12,7 @@ from app.modules.dashboard.cache import invalidates_summary
 from app.modules.firms.models import Firm
 from app.modules.firms.schemas import FirmSettings, FirmSettingsUpdate
 from app.modules.firms.service import confirm_owner, get_firm
+from app.modules.reminders.schemas import Reminders
 
 
 def read_settings(staff: StaffContext) -> FirmSettings:
@@ -36,6 +37,13 @@ def update_settings(
             select(Firm).where(Firm.id == staff.firm_id).with_for_update(key_share=True)
         ).scalar_one()
         confirm_owner(db, staff.firm_id, staff.user_id)  # removed since the session check?
+        if changes.reminder_defaults is not None:
+            current = Reminders.model_validate(firm.reminder_defaults)
+            merged = changes.reminder_defaults.over(current)
+            if merged == current:
+                del values["reminder_defaults"]
+            else:
+                values["reminder_defaults"] = merged.model_dump()
         changed = sorted(name for name, value in values.items() if getattr(firm, name) != value)
         for name in changed:
             setattr(firm, name, values[name])

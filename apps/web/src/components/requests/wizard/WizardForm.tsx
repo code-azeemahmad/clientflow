@@ -13,13 +13,12 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { PageHeading } from "@/components/ui/PageHeading";
-import { useCreateRequestMutation } from "@/lib/api/generated";
+import { useCreateRequestMutation, type Reminders } from "@/lib/api/generated";
 import { todayIn } from "@/lib/format";
-import { errorMessage, problemOf, zodResolver } from "@/lib/forms";
+import { errorMessage, problemOf, statusOf, zodResolver } from "@/lib/forms";
 import { isUuid } from "@/lib/ids";
 import {
   STEPS,
-  formField,
   stepOfField,
   toRequestCreate,
   wizardDefaults,
@@ -35,14 +34,23 @@ import { Stepper } from "./Stepper";
 
 const REVIEW = STEPS.length - 1;
 const RECHECK = "Some answers need another look.";
+const LIMIT_REACHED =
+  "A daily limit is reached, so this can't be sent now and nothing was created. Save it as a draft and send it later.";
 
-export function WizardForm({ timeZone }: { timeZone: string }) {
+export function WizardForm({
+  timeZone,
+  reminderDefaults,
+}: {
+  timeZone: string;
+  reminderDefaults: Reminders;
+}) {
   const router = useRouter();
   const params = useSearchParams();
   const preselected = params.get("client") ?? "";
   const today = todayIn(timeZone);
   const [step, setStep] = useState(0);
   const [formError, setFormError] = useState<string>();
+  const [sending, setSending] = useState(false);
   const [create] = useCreateRequestMutation();
   const stepHeading = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
@@ -51,6 +59,7 @@ export function WizardForm({ timeZone }: { timeZone: string }) {
     defaultValues: wizardDefaults(
       today,
       isUuid(preselected) ? preselected : "",
+      reminderDefaults,
     ),
   });
 
@@ -73,17 +82,22 @@ export function WizardForm({ timeZone }: { timeZone: string }) {
     }
   }
 
-  async function submit(values: WizardValues) {
+  async function submit(values: WizardValues, sendNow: boolean) {
     setFormError(undefined);
+    setSending(sendNow);
     try {
       const created = await create({
-        requestCreate: toRequestCreate(values),
+        requestCreate: toRequestCreate(values, sendNow),
       }).unwrap();
       router.push(`/requests/${created.request.id}`);
     } catch (error) {
-      showServerError(error);
+      if (sendNow && statusOf(error) === 429) setFormError(LIMIT_REACHED);
+      else showServerError(error);
     }
   }
+
+  const finish = (sendNow: boolean) =>
+    form.handleSubmit((values) => submit(values, sendNow), invalid)();
 
   /** Client-side check failed on the last step: open the first step with an error. */
   function invalid(errors: FieldErrors<WizardValues>) {
@@ -97,7 +111,7 @@ export function WizardForm({ timeZone }: { timeZone: string }) {
       (item) => stepOfField(item.field) !== REVIEW,
     );
     for (const item of fieldErrors) {
-      form.setError(formField(item.field) as Path<WizardValues>, {
+      form.setError(item.field as Path<WizardValues>, {
         type: item.code,
         message: item.message,
       });
@@ -111,6 +125,7 @@ export function WizardForm({ timeZone }: { timeZone: string }) {
   }
 
   const current = STEPS[step];
+  const submitting = form.formState.isSubmitting;
   return (
     <div className="flex flex-col gap-6">
       <PageHeading>New request</PageHeading>
@@ -124,7 +139,7 @@ export function WizardForm({ timeZone }: { timeZone: string }) {
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
-            if (step === REVIEW) void form.handleSubmit(submit, invalid)();
+            if (step === REVIEW) void finish(true);
             else void next();
           }}
           className="flex flex-col gap-6"
@@ -148,9 +163,27 @@ export function WizardForm({ timeZone }: { timeZone: string }) {
                 Back
               </Button>
             ) : null}
-            <Button type="submit" loading={form.formState.isSubmitting}>
-              {step === REVIEW ? "Create draft request" : "Continue"}
+            <Button
+              type="submit"
+              loading={submitting && sending}
+              disabled={submitting}
+              // A double click on the last "Continue" lands here: it must not email the client.
+              onClick={(event) => {
+                if (step === REVIEW && event.detail > 1) event.preventDefault();
+              }}
+            >
+              {step === REVIEW ? "Create and send" : "Continue"}
             </Button>
+            {step === REVIEW ? (
+              <Button
+                variant="secondary"
+                loading={submitting && !sending}
+                disabled={submitting}
+                onClick={() => void finish(false)}
+              >
+                Save as draft
+              </Button>
+            ) : null}
           </div>
         </form>
       </FormProvider>

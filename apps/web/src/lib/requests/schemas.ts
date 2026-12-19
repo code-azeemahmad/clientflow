@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import { MAX_TITLE } from "@/lib/templates/schemas";
 
+import { remindersSchema } from "./reminders";
+
 /** Mirrors the API caps (apps/api/app/modules/requests/schemas.py); the API has the last word. */
 export const MAX_NOTE = 1000;
 export const MAX_DUE_YEARS = 2;
@@ -20,6 +22,7 @@ export const requestEditSchema = z.object({
   title: requestTitle,
   due_date: dueDate,
   assigned_user_id: z.string(),
+  reminders: remindersSchema,
 });
 
 export type RequestEditValues = z.infer<typeof requestEditSchema>;
@@ -28,13 +31,7 @@ export const REQUEST_EDIT_FIELDS = [
   "title",
   "due_date",
   "assigned_user_id",
+  "reminders.interval_days",
+  "reminders.overdue_interval_days",
+  "reminders.max_reminders",
 ] as const;
-
-/** Reminder defaults shown in the form; the API applies the same when they are left out. */
-export const DEFAULT_REMINDERS = {
-  enabled: true,
-  interval_days: 3,
-  overdue_interval_days: 2,
-  send_on_due_date: true,
-  max_reminders: 6,
-} as const;

@@ -44,10 +44,12 @@ from app.modules.clients.errors import ClientArchivedError
 from app.modules.clients.models import Client
 from app.modules.dashboard.cache import invalidates_summary
 from app.modules.firms.models import Firm, Membership
-from app.modules.firms.service import firm_today
+from app.modules.firms.service import firm_today, get_firm
+from app.modules.outbox.listing import request_emails
 from app.modules.portal import links
 from app.modules.recurrence.periods import MAX_TITLE, first_period, next_boundary, titled
 from app.modules.reminders.schedule import next_reminder_at
+from app.modules.reminders.schemas import Reminders
 from app.modules.requests.models import (
     DocumentRequest,
     Recurrence,
@@ -60,7 +62,6 @@ from app.modules.requests.schemas import (
     Progress,
     RecurrenceIn,
     RecurrenceOut,
-    Reminders,
     RequestCreate,
     RequestDetail,
     RequestItemOut,
@@ -276,6 +277,7 @@ def create_request(
         )
         check_due_date(db, firm_id, data.due_date)
         check_active_client_limit(db, firm_id, data.client_id)
+        defaults = Reminders.model_validate(get_firm(db, firm_id).reminder_defaults)
         request = DocumentRequest(
             firm_id=firm_id,
             client_id=data.client_id,
@@ -285,7 +287,7 @@ def create_request(
             due_date=data.due_date,
             assigned_user_id=data.assigned_user_id,
             created_by=staff.user_id,
-            **_reminder_columns(data.reminders.model_dump()),
+            **_reminder_columns(data.reminders.over(defaults).model_dump()),
         )
         if data.recurrence is not None:
             _start_series(db, request, data.recurrence, data.template_id)
@@ -651,6 +653,7 @@ def to_detail(db: Session, request: DocumentRequest) -> RequestDetail:
         request=out,
         items=[RequestItemOut.model_validate(item) for item in items],
         uploads=_uploads(db, request),
+        emails=request_emails(db, request.firm_id, request.id),
     )
 
 
@@ -662,12 +665,11 @@ def _recurrence(db: Session, request: DocumentRequest) -> RecurrenceOut | None:
             RequestSeries.firm_id == request.firm_id, RequestSeries.id == request.series_id
         )
     ).one()
-    sends_on = series.next_period_start - timedelta(days=series.lead_days)
     return RecurrenceOut(
         every=cast("Recurrence", series.recurrence),  # limited by a CHECK
         lead_days=series.lead_days,
         active=series.active,
-        next_send_on=sends_on if series.active else None,
+        next_send_on=series.next_send_on if series.active else None,
     )
 
 

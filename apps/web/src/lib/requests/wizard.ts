@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { RequestCreate } from "@/lib/api/generated";
+import type { Reminders, RequestCreate } from "@/lib/api/generated";
 import { addDays } from "@/lib/format";
 import {
   itemSchema,
@@ -9,7 +9,14 @@ import {
   toItemBody,
 } from "@/lib/templates/schemas";
 
-import { DEFAULT_REMINDERS, dueDate, requestTitle } from "./schemas";
+import { dueDateProblem, type Every } from "./recurrence";
+import {
+  DEFAULT_REMINDERS,
+  remindersSchema,
+  toReminderValues,
+  toRemindersBody,
+} from "./reminders";
+import { dueDate, requestTitle } from "./schemas";
 
 export const DEFAULT_DUE_DAYS = 14;
 const OPTIONAL_DATE = /^(\d{4}-\d{2}-\d{2})?$/;
@@ -35,9 +42,8 @@ export const wizardSchema = z
     period_start: z.string().regex(OPTIONAL_DATE, "Enter a date."),
     period_end: z.string().regex(OPTIONAL_DATE, "Enter a date."),
     assigned_user_id: z.string(),
-    reminders_enabled: z.boolean(),
-    // Checked in superRefine, and only while reminders are on: the field is hidden otherwise.
-    interval_days: z.union([z.number(), z.nan()]),
+    recurrence: z.enum(["none", "monthly", "quarterly", "annual"]),
+    reminders: remindersSchema,
   })
   .superRefine((values, context) => {
     if (values.source === "template" && !values.template_id) {
@@ -48,7 +54,10 @@ export const wizardSchema = z
       });
     }
     if (values.source === "custom") checkItems(values.items, context);
-    if (values.reminders_enabled) checkInterval(values.interval_days, context);
+    if (values.recurrence !== "none") {
+      checkRecurrence(values, values.recurrence, context);
+      return; // the period's end follows from its start: the field is hidden
+    }
     if (values.period_end && !values.period_start) {
       context.addIssue({
         code: "custom",
@@ -71,23 +80,22 @@ export const wizardSchema = z
 
 export type WizardValues = z.infer<typeof wizardSchema>;
 
-export const MIN_INTERVAL_DAYS = 1;
-export const MAX_INTERVAL_DAYS = 30;
-
-const intervalSchema = z
-  .number({ error: "Enter a number of days." })
-  .int("Use whole days.")
-  .min(MIN_INTERVAL_DAYS, `At least ${MIN_INTERVAL_DAYS} day.`)
-  .max(MAX_INTERVAL_DAYS, `At most ${MAX_INTERVAL_DAYS} days.`);
-
-function checkInterval(days: number, context: z.RefinementCtx): void {
-  const issue = intervalSchema.safeParse(days).error?.issues[0];
-  if (issue) {
+function checkRecurrence(
+  values: { period_start: string; due_date: string },
+  every: Every,
+  context: z.RefinementCtx,
+): void {
+  if (!values.period_start) {
     context.addIssue({
       code: "custom",
-      path: ["interval_days"],
-      message: issue.message,
+      path: ["period_start"],
+      message: "Enter when the first period starts.",
     });
+    return;
+  }
+  const problem = dueDateProblem(values.period_start, every, values.due_date);
+  if (values.due_date && problem) {
+    context.addIssue({ code: "custom", path: ["due_date"], message: problem });
   }
 }
 
@@ -125,7 +133,8 @@ export const STEPS = [
       "period_start",
       "period_end",
       "assigned_user_id",
-      "interval_days",
+      "recurrence",
+      "reminders",
     ],
   },
   { id: "review", label: "Review", fields: [] },
@@ -135,7 +144,11 @@ export const STEPS = [
   fields: readonly (keyof WizardValues)[];
 }[];
 
-export function wizardDefaults(today: string, clientId = ""): WizardValues {
+export function wizardDefaults(
+  today: string,
+  clientId = "",
+  reminders: Reminders = DEFAULT_REMINDERS,
+): WizardValues {
   return {
     client_id: clientId,
     source: "template",
@@ -146,47 +159,40 @@ export function wizardDefaults(today: string, clientId = ""): WizardValues {
     period_start: "",
     period_end: "",
     assigned_user_id: "",
-    reminders_enabled: DEFAULT_REMINDERS.enabled,
-    interval_days: DEFAULT_REMINDERS.interval_days,
+    recurrence: "none",
+    reminders: toReminderValues(reminders),
   };
 }
 
 /** The API takes exactly one of `template_id` and `items`. */
-export function toRequestCreate(values: WizardValues): RequestCreate {
+export function toRequestCreate(
+  values: WizardValues,
+  sendNow = false,
+): RequestCreate {
   const source =
     values.source === "template"
       ? { template_id: values.template_id }
       : { items: values.items.map(toItemBody) };
+  const repeats = values.recurrence === "none" ? null : values.recurrence;
   return {
     client_id: values.client_id,
     ...source,
     title: values.title.trim(),
     due_date: values.due_date,
     period_start: values.period_start || null,
-    period_end: values.period_end || null,
+    period_end: repeats ? null : values.period_end || null,
     assigned_user_id: values.assigned_user_id || null,
-    reminders: {
-      ...DEFAULT_REMINDERS,
-      enabled: values.reminders_enabled,
-      // Off: whatever is in the hidden field does not matter; keep the API's default.
-      interval_days: values.reminders_enabled
-        ? values.interval_days
-        : DEFAULT_REMINDERS.interval_days,
-    },
+    recurrence: repeats ? { every: repeats } : null,
+    reminders: toRemindersBody(values.reminders),
+    send_now: sendNow,
   };
 }
 
 /** Which step shows an API field error (`items.3.title`, `reminders.interval_days`, …). */
 export function stepOfField(field: string): number {
-  const name =
-    field.split(".")[0] === "reminders" ? "interval_days" : field.split(".")[0];
+  const name = field.split(".")[0];
   const index = STEPS.findIndex((step) =>
     (step.fields as readonly string[]).includes(name ?? ""),
   );
   return index === -1 ? STEPS.length - 1 : index;
-}
-
-/** API field names → form field names, for applyServerErrors. */
-export function formField(field: string): string {
-  return field.startsWith("reminders.") ? "interval_days" : field;
 }

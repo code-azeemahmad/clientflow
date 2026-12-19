@@ -15,8 +15,18 @@ async function getJson<T>(url: string): Promise<T> {
   return (await response.json()) as T;
 }
 
-/** The link in the newest email to `to` whose path matches `path`, waiting for it to arrive. */
-export async function linkFromEmail(to: string, path: RegExp): Promise<string> {
+/** A client's private link. */
+export const PORTAL_LINK = /^\/p\/[A-Za-z0-9_-]{43}$/;
+
+type Email = { subject?: RegExp; timeout?: number };
+
+/** The link in the newest email to `to` (about `subject`) whose path matches `path`, waiting for
+ * it to arrive. */
+export async function linkFromEmail(
+  to: string,
+  path: RegExp,
+  { subject = /./, timeout = 30_000 }: Email = {},
+): Promise<string> {
   let link: string | undefined;
   await expect
     .poll(
@@ -25,6 +35,7 @@ export async function linkFromEmail(to: string, path: RegExp): Promise<string> {
           `${MAILPIT_URL}/api/v1/search?query=${encodeURIComponent(`to:${to}`)}`,
         );
         for (const message of messages) {
+          if (!subject.test(message.Subject)) continue;
           const { Text } = await getJson<{ Text: string }>(
             `${MAILPIT_URL}/api/v1/message/${message.ID}`,
           );
@@ -35,7 +46,7 @@ export async function linkFromEmail(to: string, path: RegExp): Promise<string> {
         }
         return false;
       },
-      { message: `an email to ${to} with a ${path} link`, timeout: 30_000 },
+      { message: `an email to ${to} with a ${path} link`, timeout },
     )
     .toBe(true);
   return link as string;

@@ -5,9 +5,11 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 ## [Unreleased]
 
 ### Added
+- Reminders and recurring requests in the app: set how often a request is chased and how often it repeats when creating it, change reminders or send one at once from its page, and see every email the client got. A Recurring page lists everything that repeats and can stop it, and owners set the practice's reminder defaults in Settings.
+- New requests can be sent straight from the last step of the wizard, or saved as a draft.
 - Outbox page: staff see every email to their clients, its status, why one was not sent, and what it said. The client's private link is never shown; "Open as client" opens the portal instead.
-- Recurring requests (API; the settings follow): a monthly, quarterly or annual request is sent again by itself as each period ends, with the period in its title, until staff stop it.
-- Automatic reminders: clients are emailed what is still missing every few days, on the due date and after it, on weekday mornings in the practice's time zone, until everything is in or the maximum is reached. Staff can also send one at once (API; the button follows).
+- Recurring requests: a monthly, quarterly or annual request is sent again by itself as each period ends, with the period in its title, until staff stop it.
+- Automatic reminders: clients are emailed what is still missing every few days, on the due date and after it, on weekday mornings in the practice's time zone, until everything is in or the maximum is reached. Staff can also send one at once.
 - Clients are emailed when a document needs replacing, with the reviewer's note, and when everything is in. Rejections made within five minutes go out as one email, and the link they already have keeps working.
 
 ### Changed

@@ -10,11 +10,11 @@ again.
 
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 from uuid import UUID
 
 import structlog
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, true
 from sqlalchemy.orm import Session
 
 from app.core.db import system_session, tenant_session
@@ -29,6 +29,7 @@ from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Actor, Entity, record
 from app.modules.auth.models import User
 from app.modules.clients.errors import ClientArchivedError
+from app.modules.clients.models import Client
 from app.modules.dashboard.cache import invalidate_summary
 from app.modules.firms.models import Firm, Membership
 from app.modules.firms.service import firm_today
@@ -38,8 +39,13 @@ from app.modules.recurrence.periods import Period, next_boundary, period_ending_
 from app.modules.reminders.schedule import is_working_time, working_day
 from app.modules.reminders.service import signer
 from app.modules.requests import service as requests_service
-from app.modules.requests.models import DocumentRequest, RequestItem, RequestSeries
-from app.modules.requests.schemas import RequestDetail
+from app.modules.requests.models import DocumentRequest, Recurrence, RequestItem, RequestSeries
+from app.modules.requests.schemas import (
+    ClientRef,
+    RecurringList,
+    RecurringRequest,
+    RequestDetail,
+)
 from app.modules.requests.sending import audit_request, mark_sent
 from app.modules.templates import service as templates_service
 from app.modules.templates.schemas import TemplateItemIn
@@ -172,7 +178,7 @@ def _last_sign_in(db: Session, firm_id: UUID) -> datetime:
 
 
 def _is_due(series: RequestSeries, today: date) -> bool:
-    return series.active and series.next_period_start - timedelta(days=series.lead_days) <= today
+    return series.active and series.next_send_on <= today
 
 
 def _next_request(series: RequestSeries, previous: DocumentRequest, today: date) -> DocumentRequest:
@@ -258,9 +264,48 @@ def _tell_staff(
     today = firm_today(db, firm_id)
     if previous is None or not _is_due(series, today):  # sent meanwhile
         return
-    first_day = working_day(series.next_period_start - timedelta(days=series.lead_days))
+    first_day = working_day(series.next_send_on)
     if kind == "recurrence_blocked" or today > first_day:
         notify_recurrence_waiting(db, previous, kind, series.next_period_start)
+
+
+def list_running(staff: StaffContext) -> RecurringList:
+    """The firm's running series, the next to go out first. `ACTIVE_SERIES_LIMITS` bounds it."""
+    firm_id = staff.firm_id
+    latest = (
+        select(DocumentRequest.id, DocumentRequest.title)
+        .where(
+            DocumentRequest.firm_id == firm_id,
+            DocumentRequest.series_id == RequestSeries.id,
+        )
+        .order_by(DocumentRequest.period_start.desc())
+        .limit(1)
+        .lateral("latest")
+    )
+    statement = (
+        select(RequestSeries, latest.c.id, latest.c.title, Client.display_name)
+        .select_from(RequestSeries)
+        .join(latest, true())
+        .join(
+            Client,
+            (Client.firm_id == RequestSeries.firm_id) & (Client.id == RequestSeries.client_id),
+        )
+        .where(RequestSeries.firm_id == firm_id, RequestSeries.active.is_(True))
+        .order_by(RequestSeries.next_period_start - RequestSeries.lead_days, RequestSeries.id)
+    )
+    with tenant_session(firm_id) as db:
+        return RecurringList(
+            items=[
+                RecurringRequest(
+                    request_id=request_id,
+                    title=title,
+                    client=ClientRef(id=series.client_id, display_name=client),
+                    every=cast("Recurrence", series.recurrence),  # limited by a CHECK
+                    next_send_on=series.next_send_on,
+                )
+                for series, request_id, title, client in db.execute(statement).all()
+            ]
+        )
 
 
 def stop(staff: StaffContext, request_id: UUID, request_meta: RequestMeta) -> RequestDetail:

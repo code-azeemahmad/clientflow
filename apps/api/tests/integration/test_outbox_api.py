@@ -138,6 +138,20 @@ def test_lists_the_firms_emails() -> None:
     }
 
 
+def test_the_request_page_gets_its_own_emails_newest_first() -> None:
+    case = Case()
+    case.queue("reminder")
+    case.change("request_initial", created_at=datetime(2026, 1, 1, tzinfo=UTC))
+    other = make_request(case.firm_id, case.client_id, case.staff_id)
+    path = "/api/v1/requests"
+
+    emails = case.browser.get(f"{path}/{case.request_id}").json()["emails"]
+
+    assert [email["kind"] for email in emails] == ["reminder", "request_initial"]
+    assert emails == case.emails()
+    assert case.browser.get(f"{path}/{other}").json()["emails"] == []
+
+
 def test_filters_by_status_and_pages() -> None:
     case = Case()
     case.reject()

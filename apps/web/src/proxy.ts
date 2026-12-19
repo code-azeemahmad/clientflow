@@ -34,6 +34,7 @@ export const config = {
     "/templates/:path*",
     "/notifications/:path*",
     "/outbox/:path*",
+    "/recurring/:path*",
     "/settings/:path*",
     "/billing/:path*",
     "/audit/:path*",

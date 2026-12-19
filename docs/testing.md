@@ -46,8 +46,8 @@ Coverage target: ≥ 80 % lines on `app/modules/*/service.py` and `app/core/`; d
 ## 4. E2E scenarios (Playwright)
 
 1. **staff-onboarding:** signup → open Mailpit → verify → login → MFA enrol (TOTP generated in test with the secret) → recovery codes → dashboard → settings → invite a colleague → the colleague accepts in a second browser context and signs in → the owner sees the member → sign out. Email links must point at the E2E base URL (`APP_BASE_URL`).
-2. **request-loop:** create client → request from *UK MTD quarterly* → send → read portal link from Mailpit → portal upload PDF → "Looks good" → staff accepts all → request complete → report CSV downloads.
-3. **reject-loop:** staff rejects with note → client email in Mailpit → client re-uploads → accepted.
+2. **request-loop:** create client → request from *UK MTD quarterly* → send → read portal link from Mailpit → portal upload PDF → "Looks good" → staff accepts all → request complete → the client is told → the series is stopped. The report CSV joins with T7.1.
+3. **reject-loop:** staff rejects with note → client email in Mailpit → client re-uploads → accepted. Takes 6 to 8 minutes: rejections are collected for 5 minutes before the email goes out (D-43).
    **portal-upload** (the link is read from Mailpit): staff open the preview and send → the client opens the link on a 360 px screen, uploads a PDF and a PNG ("Looks good" after the real worker's scan) and says they don't have the other document → staff see the bell, preview, download and review → "All done" in the portal.
 4. **mismatch-warning:** fake LLM returns wrong_type for filename `*-wrongtype.pdf` → portal warning visible.
 5. **demo:** landing → "Try the demo" → dashboard with seeded data → "Open as client" → portal preview banner → Outbox shows suppressed email.

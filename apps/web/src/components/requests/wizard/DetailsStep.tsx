@@ -2,23 +2,26 @@
 
 import { useFormContext } from "react-hook-form";
 
-import { CheckboxField } from "@/components/ui/CheckboxField";
+import { ReminderFields } from "@/components/reminders/ReminderFields";
 import { SelectField } from "@/components/ui/SelectField";
 import { TextField } from "@/components/ui/TextField";
 import { useListMembersQuery } from "@/lib/api/generated";
-import { addDays } from "@/lib/format";
+import { addDays, formatDay } from "@/lib/format";
 import { memberOptions } from "@/lib/members";
+import { periodEnd } from "@/lib/requests/recurrence";
 import type { WizardValues } from "@/lib/requests/wizard";
 import { MAX_DUE_YEARS } from "@/lib/requests/schemas";
-import { MAX_TITLE } from "@/lib/templates/schemas";
+import { MAX_TITLE, RECURRENCES } from "@/lib/templates/schemas";
 
 const DAYS_PER_YEAR = 365;
 
-/** Title, due date (firm's today or later), optional period, assignee and reminders. */
+/** Title, due date (firm's today or later), period, recurrence, assignee and reminders. */
 export function DetailsStep({ today }: { today: string }) {
   const { register, watch, formState } = useFormContext<WizardValues>();
   const members = useListMembersQuery();
-  const remindersOn = watch("reminders_enabled");
+  const recurrence = watch("recurrence");
+  const start = watch("period_start");
+  const repeats = recurrence !== "none";
   const errors = formState.errors;
   return (
     <fieldset className="flex flex-col gap-4">
@@ -32,6 +35,23 @@ export function DetailsStep({ today }: { today: string }) {
         error={errors.title?.message}
         {...register("title")}
       />
+      <div className="max-w-sm">
+        <SelectField
+          label="Repeats"
+          options={RECURRENCES}
+          {...register("recurrence")}
+        />
+      </div>
+      {repeats ? (
+        <p className="text-sm text-muted">
+          {start
+            ? `The first period ends on ${formatDay(periodEnd(start, recurrence))}.`
+            : "Each request asks for one period."}{" "}
+          The next requests are created and emailed by themselves, a few days
+          before each period ends, until you stop them. The period is added to
+          the title.
+        </p>
+      ) : null}
       <div className="grid gap-4 sm:grid-cols-3">
         <TextField
           label="Due date"
@@ -42,17 +62,19 @@ export function DetailsStep({ today }: { today: string }) {
           {...register("due_date")}
         />
         <TextField
-          label="Period start (optional)"
+          label={repeats ? "First period starts" : "Period start (optional)"}
           type="date"
           error={errors.period_start?.message}
           {...register("period_start")}
         />
-        <TextField
-          label="Period end (optional)"
-          type="date"
-          error={errors.period_end?.message}
-          {...register("period_end")}
-        />
+        {repeats ? null : (
+          <TextField
+            label="Period end (optional)"
+            type="date"
+            error={errors.period_end?.message}
+            {...register("period_end")}
+          />
+        )}
       </div>
       <div className="max-w-sm">
         <SelectField
@@ -62,28 +84,7 @@ export function DetailsStep({ today }: { today: string }) {
           {...register("assigned_user_id")}
         />
       </div>
-      <div className="flex flex-wrap items-end gap-4">
-        <CheckboxField
-          label="Send reminders"
-          {...register("reminders_enabled")}
-        />
-        {remindersOn ? (
-          <div className="w-40">
-            <TextField
-              label="Every (days)"
-              type="number"
-              min={1}
-              max={30}
-              error={errors.interval_days?.message}
-              {...register("interval_days", { valueAsNumber: true })}
-            />
-          </div>
-        ) : null}
-      </div>
-      <p className="text-xs text-muted">
-        Reminders start once the request is sent. Recurring requests arrive in a
-        later release.
-      </p>
+      <ReminderFields />
     </fieldset>
   );
 }

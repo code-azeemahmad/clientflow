@@ -98,6 +98,7 @@ function detail(
       item("payroll", "Payroll", "missing"),
     ],
     uploads,
+    emails: [],
   };
 }
 

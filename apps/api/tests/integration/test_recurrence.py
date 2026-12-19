@@ -472,6 +472,42 @@ def test_create_and_stop_through_the_api() -> None:
     ]
 
 
+def test_lists_running_series_the_next_to_go_out_first(case: Case) -> None:
+    case.run_at(Q2_OUT)
+    case.body |= {"title": "Payroll", "recurrence": {"every": "monthly"}, "send_now": False}
+    case.body |= {"due_date": "2027-02-14"}
+    case.create()
+    other = Case()  # another firm's
+    other.create()
+    browser = case.browser()
+
+    listed = browser.get("/api/v1/requests/recurring")
+
+    assert listed.status_code == 200
+    assert listed.headers["Cache-Control"] == "no-store"
+    first, second = listed.json()["items"]
+    assert (first["title"], first["every"], first["next_send_on"]) == (
+        "Payroll: Jan 2027",
+        "monthly",
+        "2027-02-26",
+    )
+    latest = case.requests()[-1]  # not the first request of that series
+    assert second == {
+        "request_id": str(latest.id),
+        "title": latest.title,
+        "client": {"id": str(case.client_id), "display_name": second["client"]["display_name"]},
+        "every": "quarterly",
+        "next_send_on": "2027-09-28",
+    }
+    assert "2027" in latest.title
+
+    stopped = browser.post(f"/api/v1/requests/{latest.id}/stop-recurrence")
+
+    assert stopped.status_code == 200
+    (left,) = browser.get("/api/v1/requests/recurring").json()["items"]
+    assert left["title"] == "Payroll: Jan 2027"
+
+
 def test_a_one_off_request_has_no_recurrence_to_stop() -> None:
     case = Case(**(_current_body() | {"recurrence": None}))
     browser = case.browser()

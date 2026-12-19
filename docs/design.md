@@ -70,13 +70,14 @@ Status mapping (one source: `src/lib/status.ts`):
 | `/login`, `/signup`, `/verify-email?token=`, `/mfa`, `/reset`, `/invite/[token]` | Auth | Single card, 400 px |
 | `/dashboard` | Overview | 4 stat cards (overdue, due 7 d, awaiting review, completion %), "Needs attention" table, recent activity |
 | `/clients`, `/clients/[id]` | Clients + workspace | Search table; workspace header + requests list + "New request" |
-| `/requests/new` | Create request | Stepper: client → template/items → dates & recurrence → reminders → review & send |
+| `/requests/new` | Create request | Stepper: client → template/items → dates, recurrence & reminders → review; "Create and send" or "Save as draft" |
+| `/recurring` | Requests that repeat | Every running series: latest request, client, how often, next send date, stop button |
 | `/requests/[id]` | Request detail | Header (status, due, progress, actions: Send, Remind, Open as client, Rotate link, Report), items list with uploads, AI result chips, accept/reject inline, email timeline |
 | `/review` | Review queue | Split view: list left, preview + AI result + accept/reject right; keyboard `j/k`, `a` accept, `r` reject |
 | `/templates`, `/templates/[id]` | Templates | Drag-to-reorder items (keyboard alternative: up/down buttons) |
 | `/notifications` | All notifications | Newest first, "Unread only", "Mark all as read", "Load more"; opening one marks it read |
 | `/outbox` | Emails to clients (demo: held back) | List with status filter and why an email was not sent; HTML preview in a sandboxed iframe, "Open as client" beside it |
-| `/settings` | Firm, members, AI, reminders, retention | Tabs |
+| `/settings` | Practice (with AI and retention), members, reminder defaults | Tabs |
 | `/billing` | Plan & usage (sandbox) | Usage meters, plan cards, Paddle checkout overlay, "Sandbox — no real payments" banner |
 | `/audit` | Audit log (owner) | Filterable table |
 | `/p/[token]` | Portal landing | Neutral text ("Your accountant needs some documents from you") and the "Open my request" button only: the firm name shows after it, since no API names the firm before a session exists |

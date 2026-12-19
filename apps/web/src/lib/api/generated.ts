@@ -347,6 +347,12 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["requests"],
       }),
+      listRecurring: build.query<ListRecurringApiResponse, ListRecurringApiArg>(
+        {
+          query: () => ({ url: `/api/v1/requests/recurring` }),
+          providesTags: ["requests"],
+        },
+      ),
       getRequest: build.query<GetRequestApiResponse, GetRequestApiArg>({
         query: (queryArg) => ({
           url: `/api/v1/requests/${queryArg.requestId}`,
@@ -715,6 +721,9 @@ export type CreateRequestApiResponse =
 export type CreateRequestApiArg = {
   requestCreate: RequestCreate;
 };
+export type ListRecurringApiResponse =
+  /** status 200 Successful Response */ RecurringList;
+export type ListRecurringApiArg = void;
 export type GetRequestApiResponse =
   /** status 200 Successful Response */ RequestDetail;
 export type GetRequestApiArg = {
@@ -999,6 +1008,13 @@ export type DocTypeOut = {
 export type DocTypeList = {
   items: DocTypeOut[];
 };
+export type Reminders = {
+  enabled?: boolean;
+  interval_days?: number;
+  max_reminders?: number;
+  overdue_interval_days?: number;
+  send_on_due_date?: boolean;
+};
 export type FirmSettings = {
   ai_confidence_threshold: string;
   ai_enabled: boolean;
@@ -1007,15 +1023,24 @@ export type FirmSettings = {
   is_demo: boolean;
   name: string;
   plan_code: "trial" | "solo" | "practice" | "firm" | "demo";
+  reminder_defaults: Reminders;
   retention_months: number;
   slug: string;
   timezone: string;
   trial_ends_at: string | null;
 };
+export type RemindersUpdate = {
+  enabled?: boolean | null;
+  interval_days?: number | null;
+  max_reminders?: number | null;
+  overdue_interval_days?: number | null;
+  send_on_due_date?: boolean | null;
+};
 export type FirmSettingsUpdate = {
   ai_confidence_threshold?: number | string | null;
   ai_enabled?: boolean | null;
   name?: string | null;
+  reminder_defaults?: RemindersUpdate | null;
   retention_months?: number | null;
   timezone?: string | null;
 };
@@ -1217,13 +1242,6 @@ export type RecurrenceOut = {
   lead_days: number;
   next_send_on: string | null;
 };
-export type Reminders = {
-  enabled?: boolean;
-  interval_days?: number;
-  max_reminders?: number;
-  overdue_interval_days?: number;
-  send_on_due_date?: boolean;
-};
 export type RequestOut = {
   assigned_user_id: string | null;
   cancelled_at: string | null;
@@ -1260,6 +1278,7 @@ export type UploadOut = {
   uploaded_by_kind: "client" | "staff" | "seed";
 };
 export type RequestDetail = {
+  emails: EmailOut[];
   items: RequestItemOut[];
   request: RequestOut;
   uploads: UploadOut[];
@@ -1283,17 +1302,20 @@ export type RequestCreate = {
   period_end?: string | null;
   period_start?: string | null;
   recurrence?: RecurrenceIn | null;
-  reminders?: Reminders;
+  reminders?: RemindersUpdate;
   send_now?: boolean;
   template_id?: string | null;
   title: string;
 };
-export type RemindersUpdate = {
-  enabled?: boolean | null;
-  interval_days?: number | null;
-  max_reminders?: number | null;
-  overdue_interval_days?: number | null;
-  send_on_due_date?: boolean | null;
+export type RecurringRequest = {
+  client: ClientRef;
+  every: "monthly" | "quarterly" | "annual";
+  next_send_on: string;
+  request_id: string;
+  title: string;
+};
+export type RecurringList = {
+  items: RecurringRequest[];
 };
 export type RequestUpdate = {
   assigned_user_id?: string | null;
@@ -1422,6 +1444,8 @@ export const {
   useListRequestsQuery,
   useLazyListRequestsQuery,
   useCreateRequestMutation,
+  useListRecurringQuery,
+  useLazyListRecurringQuery,
   useGetRequestQuery,
   useLazyGetRequestQuery,
   useUpdateRequestMutation,

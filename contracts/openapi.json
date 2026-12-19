@@ -699,6 +699,9 @@
             "title": "Plan Code",
             "type": "string"
           },
+          "reminder_defaults": {
+            "$ref": "#/components/schemas/Reminders"
+          },
           "retention_months": {
             "title": "Retention Months",
             "type": "integer"
@@ -733,6 +736,7 @@
           "ai_enabled",
           "ai_confidence_threshold",
           "retention_months",
+          "reminder_defaults",
           "plan_code",
           "trial_ends_at",
           "is_demo"
@@ -742,7 +746,7 @@
       },
       "FirmSettingsUpdate": {
         "additionalProperties": false,
-        "description": "Only the fields sent are changed. `reminder_defaults` arrives with P5 (D-30).",
+        "description": "Only the fields sent are changed. So are those of `reminder_defaults`.",
         "properties": {
           "ai_confidence_threshold": {
             "anyOf": [
@@ -783,6 +787,16 @@
               }
             ],
             "title": "Name"
+          },
+          "reminder_defaults": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemindersUpdate"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "retention_months": {
             "anyOf": [
@@ -1854,6 +1868,64 @@
         "title": "RecurrenceOut",
         "type": "object"
       },
+      "RecurringList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecurringRequest"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "RecurringList",
+        "type": "object"
+      },
+      "RecurringRequest": {
+        "additionalProperties": false,
+        "description": "A running series, through its latest request (stop it with that request's id).",
+        "properties": {
+          "client": {
+            "$ref": "#/components/schemas/ClientRef"
+          },
+          "every": {
+            "enum": [
+              "monthly",
+              "quarterly",
+              "annual"
+            ],
+            "title": "Every",
+            "type": "string"
+          },
+          "next_send_on": {
+            "format": "date",
+            "title": "Next Send On",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "title",
+          "client",
+          "every",
+          "next_send_on"
+        ],
+        "title": "RecurringRequest",
+        "type": "object"
+      },
       "ReminderResult": {
         "additionalProperties": false,
         "description": "A reminder sent by hand. `next_reminder_at`: the next automatic one, if any.",
@@ -1888,7 +1960,7 @@
       },
       "Reminders": {
         "additionalProperties": false,
-        "description": "How a request is chased once sent (P5 acts on these).",
+        "description": "The defaults here hold until a practice sets its own (`firms.reminder_defaults`).",
         "properties": {
           "enabled": {
             "default": true,
@@ -2071,14 +2143,8 @@
             ]
           },
           "reminders": {
-            "$ref": "#/components/schemas/Reminders",
-            "default": {
-              "enabled": true,
-              "interval_days": 3,
-              "max_reminders": 6,
-              "overdue_interval_days": 2,
-              "send_on_due_date": true
-            }
+            "$ref": "#/components/schemas/RemindersUpdate",
+            "default": {}
           },
           "send_now": {
             "default": false,
@@ -2114,8 +2180,14 @@
       },
       "RequestDetail": {
         "additionalProperties": false,
-        "description": "Emails (P5) join this when they exist.",
         "properties": {
+          "emails": {
+            "items": {
+              "$ref": "#/components/schemas/EmailOut"
+            },
+            "title": "Emails",
+            "type": "array"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/RequestItemOut"
@@ -2137,7 +2209,8 @@
         "required": [
           "request",
           "items",
-          "uploads"
+          "uploads",
+          "emails"
         ],
         "title": "RequestDetail",
         "type": "object"
@@ -6758,6 +6831,68 @@
           }
         },
         "summary": "Create Request",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/api/v1/requests/recurring": {
+      "get": {
+        "description": "Requests that repeat until stopped, the next to go out first.",
+        "operationId": "list_recurring",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecurringList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not allowed or CSRF failed"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "List Recurring",
         "tags": [
           "requests"
         ]

@@ -143,7 +143,13 @@ def test_any_member_can_read_the_settings(app: FastAPI, firm_id: UUID, owner_id:
     body = response.json()
     assert (body["id"], body["name"], body["retention_months"]) == (str(firm_id), "Smith & Co", 12)
     assert body["plan_code"] == "trial"
-    assert "reminder_defaults" not in body
+    assert body["reminder_defaults"] == {
+        "enabled": True,
+        "interval_days": 3,
+        "overdue_interval_days": 2,
+        "send_on_due_date": True,
+        "max_reminders": 6,
+    }
 
 
 def test_the_owner_changes_only_the_fields_sent(owner: TestClient, firm_id: UUID) -> None:
@@ -167,6 +173,22 @@ def test_an_unchanged_patch_writes_no_audit_event(owner: TestClient, firm_id: UU
     assert _audit(firm_id, "firm.settings_updated") == []
 
 
+def test_reminder_defaults_change_field_by_field(owner: TestClient, firm_id: UUID) -> None:
+    owner.patch(FIRM, json={"reminder_defaults": {"interval_days": 7}})
+    body = owner.patch(FIRM, json={"reminder_defaults": {"max_reminders": 2}}).json()
+    again = owner.patch(FIRM, json={"reminder_defaults": {"max_reminders": 2}})
+
+    assert again.status_code == 200
+    assert body["reminder_defaults"] == {
+        "enabled": True,
+        "interval_days": 7,
+        "overdue_interval_days": 2,
+        "send_on_due_date": True,
+        "max_reminders": 2,
+    }
+    assert _audit(firm_id, "firm.settings_updated") == [{"fields": ["reminder_defaults"]}] * 2
+
+
 def test_a_legacy_timezone_is_stored_under_its_current_name(owner: TestClient) -> None:
     assert owner.patch(FIRM, json={"timezone": "Asia/Calcutta"}).json()["timezone"] == (
         "Asia/Kolkata"
@@ -184,7 +206,9 @@ def test_a_legacy_timezone_is_stored_under_its_current_name(owner: TestClient) -
         {"timezone": "Mars/Olympus"},
         {"name": ""},
         {"name": "visit https://evil.example"},
-        {"reminder_defaults": {}},  # P5 (D-30)
+        {"reminder_defaults": {"interval_days": 0}},
+        {"reminder_defaults": {"max_reminders": None}},
+        {"reminder_defaults": {"surprise": 1}},
         {"plan_code": "firm"},
         {"is_demo": True},
     ],

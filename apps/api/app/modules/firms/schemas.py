@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from app.modules.auth.schemas import MAX_PASSWORD_INPUT, EmailAddress, Name, Timezone
 from app.modules.firms.models import MemberRole, PlanCode
+from app.modules.reminders.schemas import Reminders, RemindersUpdate
 
 
 class FirmSettings(BaseModel):
@@ -21,13 +22,14 @@ class FirmSettings(BaseModel):
     ai_enabled: bool
     ai_confidence_threshold: Decimal
     retention_months: int
+    reminder_defaults: Reminders  # what new requests start from
     plan_code: PlanCode
     trial_ends_at: datetime | None
     is_demo: bool
 
 
 class FirmSettingsUpdate(BaseModel):
-    """Only the fields sent are changed. `reminder_defaults` arrives with P5 (D-30)."""
+    """Only the fields sent are changed. So are those of `reminder_defaults`."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -38,6 +40,7 @@ class FirmSettingsUpdate(BaseModel):
         default=None, ge=Decimal("0.50"), le=Decimal("0.99"), decimal_places=2
     )
     retention_months: int | None = Field(default=None, ge=3, le=24)
+    reminder_defaults: RemindersUpdate | None = None
 
 
 class Member(BaseModel):
