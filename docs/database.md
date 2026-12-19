@@ -227,22 +227,29 @@ uploads(                                                -- migration 0006
   CHECK ((uploaded_by_kind = 'staff') = (uploaded_by_user IS NOT NULL)),
   CHECK (status <> 'deleted' OR deleted_at IS NOT NULL),
   CHECK (uploaded_by_kind = 'client' OR link_id IS NULL),  -- one-way: the link's SET NULL never violates it
-  UNIQUE (firm_id, id))                                 -- target for classifications (P6)
+  UNIQUE (firm_id, id))                                 -- target for classifications
   INDEX (firm_id, request_id, created_at); INDEX (firm_id, request_id, item_id) WHERE item_id IS NOT NULL
   INDEX (firm_id, request_id, link_id) WHERE link_id IS NOT NULL
   INDEX (status, created_at) WHERE status IN ('pending_upload','scanning')
   INDEX (uploaded_by_user) WHERE uploaded_by_user IS NOT NULL
 
-classifications(
-  id uuid PK, firm_id uuid NOT NULL, upload_id uuid NOT NULL → uploads ON DELETE CASCADE,
-  provider text NOT NULL, model text NOT NULL, prompt_version text NOT NULL,
-  doc_type text, period_start date, period_end date, document_year smallint,
-  name_match_score numeric(3,2), is_legible bool, confidence numeric(3,2),
+classifications(                                        -- migration 0013; one row per run, the newest counts
+  id uuid PK, firm_id uuid NOT NULL,
+  upload_id uuid NOT NULL, FK (firm_id, upload_id) → uploads(firm_id, id) ON DELETE CASCADE,
+  provider text NOT NULL CHECK (provider IN ('gemini','anthropic','fake')),
+  model text NOT NULL CHECK (length(model) BETWEEN 1 AND 100),
+  prompt_version text NOT NULL CHECK (length(prompt_version) BETWEEN 1 AND 20),
+  expected_doc_type text CHECK (length(expected_doc_type) <= 64),  -- the item's type when checked (D-47); NULL: no item
+  doc_type text CHECK (length(doc_type) <= 64),         -- what the model saw; code: seed/doc_types.json
+  period_start date, period_end date,                   -- as the model gave them: can be reversed, no CHECK
+  document_year smallint CHECK (2000..2100),
+  name_match_score numeric(3,2) CHECK (0..1), is_legible bool, confidence numeric(3,2) CHECK (0..1),
   decision text NOT NULL CHECK (decision IN ('verified','mismatch','needs_review','unreadable','error')),
-  reason_codes text[] NOT NULL DEFAULT '{}', reasons text CHECK (length(reasons) <= 500),
-  input_tokens int, output_tokens int, cost_usd numeric(10,6), latency_ms int,
+  reason_codes text[] NOT NULL DEFAULT '{}' CHECK (cardinality(reason_codes) <= 10),  -- values checked in code
+  reasons text CHECK (length(reasons) <= 500),
+  input_tokens int, output_tokens int, cost_usd numeric(10,6), latency_ms int,        -- each CHECK (>= 0)
   created_at timestamptz NOT NULL DEFAULT now())
-  INDEX (upload_id, created_at DESC); INDEX (firm_id, decision, created_at)
+  INDEX (firm_id, upload_id, created_at DESC); INDEX (firm_id, decision, created_at)
 
 portal_links(                                           -- migration 0006
   id uuid PK, firm_id uuid NOT NULL,
@@ -319,7 +326,7 @@ audit_events(                                           -- append-only
   -- firm hard-delete cascades: audit history does not outlive a deleted firm
 ```
 
-**21 tables** (19 built through migration 0010; `classifications` and `subscriptions` come later). Request status `complete` is derived in `requests/service.py::recompute_status()` after every item change, never set directly by clients.
+**21 tables** (20 built through migration 0013; `subscriptions` comes later). Request status `complete` is derived in `requests/service.py::recompute_status()` after every item change, never set directly by clients.
 
 `na_proposed` = client said "I don't have this"; staff confirms → `not_applicable` or reverts → `missing`.
 

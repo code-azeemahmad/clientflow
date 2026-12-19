@@ -5,6 +5,7 @@ Add each new `app/modules/*/models.py` here.
 
 from app.modules.audit.models import AuditEvent
 from app.modules.auth.models import AuthToken, MfaRecoveryCode, StaffSession, User
+from app.modules.classification.models import Classification
 from app.modules.clients.models import Client
 from app.modules.firms.models import Firm, Membership
 from app.modules.notifications.models import Notification
@@ -19,6 +20,7 @@ __all__ = [
     "AuditEvent",
     "AuthToken",
     "ChecklistTemplate",
+    "Classification",
     "Client",
     "DocumentRequest",
     "Firm",

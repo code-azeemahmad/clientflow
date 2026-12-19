@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P6 — AI validation (P5 closed 2026-12-19; P0 only has the manual T0.7 left)
-- **Current task:** none (P5 reviewed and closed 2026-12-19)
-- **Next task:** T6.1; T0.7 in parallel
+- **Current task:** none (T6.1 done 2026-12-19)
+- **Next task:** T6.2; T0.7 in parallel
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -20,7 +20,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | P3 Core domain | done | 2026-12-16 (`/phase-review P3`; tag `v0.3.0`) |
 | P4 Portal & uploads | done | 2026-12-18 (`/phase-review P4`) |
 | P5 Email & jobs | done | 2026-12-19 (`/phase-review P5`) |
-| P6 AI validation | todo | |
+| P6 AI validation | doing | |
 | P7 Reports, billing, demo | todo | |
 | P8 Deploy & polish | todo | |
 
@@ -50,6 +50,14 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-19 — T6.1 AI check results table
+
+- **Done:** `classifications` (migration 0013) and `modules/classification/models.py`: one row per check, the newest counts; composite FK to `uploads`; limits on every value the model supplies except the order of the period dates. Nothing writes to it yet.
+- **Owner decision (D-47):** a result stores the type the file was checked against (`expected_doc_type`), so it goes out of date when the upload moves or the item changes.
+- **Reviews:** database and code: no Must fix. Security: no Critical, High or Medium; the notes for later tasks are in tasks.md.
+- **Tests:** 2,528 backend passed (3 skipped, real clamd), 246 web; lint and types clean. The local dev database still needs `make migrate` (0013).
+- **Next:** T6.2.
 
 ### 2026-12-19 — Phase review P5
 

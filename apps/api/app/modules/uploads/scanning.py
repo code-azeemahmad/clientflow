@@ -191,7 +191,7 @@ def _mark_clean(firm_id: UUID, upload_id: UUID, target: _Target, findings: _Find
                 item_title=item.title if item is not None else None,
                 payload={"upload_id": str(upload_id)},
             )
-        # TODO(T6.1): enqueue classification.validate when the firm has AI checks on.
+        # TODO(T6.3): enqueue classification.validate when the firm has AI checks on.
         _audit(db, firm_id, upload_id, findings)
 
 

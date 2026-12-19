@@ -146,7 +146,7 @@ Legend: 📁 files · ✅ done when.
 
 ## P6 — AI validation
 
-**T6.1 Migration 0005** — `classifications` + RLS. ✅
+**T6.1 Migration 0013** — `classifications` + RLS. ✅
 
 **T6.2 Adapters** — `integrations/llm/base.py` (`validate(file_bytes, mime, expected, period, names) -> ValidatorResult(output, tokens, latency_ms, model)`), `fake.py` (deterministic by filename suffix: `-wrongtype`, `-wrongperiod`, `-blurry`, `-inject`), `gemini.py` (google-genai, inline bytes, `response_mime_type="application/json"` + `response_schema`, temperature 0; **verify current param names and model id**), optional `anthropic.py`. ✅ adapter contract tests (fake) + one manual live call script.
 
