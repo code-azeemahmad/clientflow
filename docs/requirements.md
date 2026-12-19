@@ -35,7 +35,7 @@ IDs are stable: reference them in code comments, tests and commits (e.g. `test_f
 |---|---|---|
 | FR-REQ-01 | Create a request for a client from a template or ad hoc; title, optional period start/end, due date (must be today or later). | M |
 | FR-REQ-02 | Request status machine: `draft → sent → in_progress → complete`, any non-complete → `cancelled`. `complete` is set automatically when every required item is `accepted` or `not_applicable`. | M |
-| FR-REQ-03 | Item status machine: `missing → received → accepted | rejected`; `rejected → received` on new upload; `missing → not_applicable` (client proposes with note; staff confirms). | M |
+| FR-REQ-03 | Item status machine: `missing → received → accepted | rejected`; `rejected → received` on new upload; back to `rejected` if that upload is removed; `missing → not_applicable` (client proposes with note; staff confirms). | M |
 | FR-REQ-04 | Send: generates a portal link and queues the initial email. | M |
 | FR-REQ-05 | Staff can add/remove/reorder items (cannot remove an item with accepted uploads). | M |
 | FR-REQ-06 | Reject requires a note (≤ 1000 chars) and queues an `item_rejected` email to the client (rejections within 5 minutes share one email). A completed request queues `request_complete`. | M |

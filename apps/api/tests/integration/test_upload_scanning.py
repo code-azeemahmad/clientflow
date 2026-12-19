@@ -135,7 +135,8 @@ def test_a_clean_photo_for_a_rejected_item_makes_it_received_again(env: Scan) ->
     scanning.scan(env.firm_id, upload_id)
 
     item = _get(env.firm_id, RequestItem, env.item_id)
-    assert (item.status, item.status_note) == ("received", None)
+    # The note stays: deleting this file must bring the rejection back (T5.7).
+    assert (item.status, item.status_note) == ("received", "Too blurry")
     assert _get(env.firm_id, Upload, upload_id).page_count is None
 
 

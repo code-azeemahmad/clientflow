@@ -29,6 +29,7 @@ class AuditAction(StrEnum):
     MEMBER_REMOVED = "member.removed"
     # sending, portal, uploads, review (P3-P4)
     REQUEST_SENT = "request.sent"
+    REQUEST_CANCELLED = "request.cancelled"  # one request; an archive lists its own
     REMINDER_REQUESTED = "request.reminder_requested"  # "Send reminder now", by staff
     RECURRENCE_STARTED = "request.recurrence_started"  # metadata: series_id, every
     RECURRENCE_STOPPED = "request.recurrence_stopped"

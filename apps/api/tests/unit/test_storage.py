@@ -687,3 +687,13 @@ def test_get_storage_builds_the_r2_adapter_from_settings(monkeypatch: pytest.Mon
     assert storage is get_storage()  # one client per process
     url = storage.presign_put(staging_key(_key()), "image/png", 10, FIVE_MINUTES)
     assert urlsplit(url).netloc == "account.r2.cloudflarestorage.com"
+
+
+@pytest.mark.parametrize("code", ["404", "NotFound", "NoSuchBucket"])
+def test_a_404_on_delete_is_not_taken_for_a_deleted_object(code: str) -> None:
+    """A wrong endpoint or bucket: the object may remain, so the cleanup must not stamp it."""
+    storage, stubber = _stubbed()
+    stubber.add_client_error("delete_object", code, "not here", 404)
+
+    with stubber, pytest.raises(StorageError):
+        storage.delete(_key())

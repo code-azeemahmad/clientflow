@@ -1134,6 +1134,7 @@ export type PortalFirm = {
 export type PortalUpload = {
   filename: string;
   id: string;
+  removable: boolean;
   state:
     | "uploading"
     | "checking"

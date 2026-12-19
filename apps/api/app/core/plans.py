@@ -79,4 +79,7 @@ STORAGE_LIMITS: dict[str, int] = {
 DEMO_MAX_UPLOAD_BYTES = 5 * 1024**2  # per file; others: uploads.models.MAX_UPLOAD_BYTES
 DEMO_MAX_UPLOADS = 20  # per demo firm, every upload started
 MAX_UPLOADS_PER_ITEM = 20  # abuse cap (not deleted ones), any plan
-UPLOAD_PRESIGN_RATE = "30/h"  # per portal session (docs/api.md §5), fails closed
+# Per portal link (docs/api.md §5), failing closed. Each upload may complete twice: the page
+# retries once when it got no answer.
+UPLOAD_PRESIGN_RATE = "30/h"
+UPLOAD_COMPLETE_RATE = "60/h"

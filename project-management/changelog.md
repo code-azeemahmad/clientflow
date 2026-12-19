@@ -15,6 +15,16 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 ### Changed
 - Sending a request now emails the client their private link; staff no longer copy it. "Email a new link" replaces the old one. Emails are capped per day, and demo practices send none.
 
+### Fixed
+- When a client removes the file they sent to replace a rejected one, the item asks for a new document again, with the reviewer's note.
+- Clients no longer see "Remove" on files sent from an earlier link, which only staff can remove.
+- A file that has just arrived shows as "Checking…" instead of "Not finished".
+
+### Security
+- Replacing or revoking a portal link also stops an upload or other change already in progress.
+- Signing in ends any "Open as client" preview left open.
+- The audit log records cancelled requests, and the link, address and browser behind each client action.
+
 ## [0.4.0] - 2026-12-18  (P4 Portal & uploads)
 
 ### Fixed

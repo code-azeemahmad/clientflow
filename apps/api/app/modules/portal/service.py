@@ -1,14 +1,16 @@
 """The client's view of their request (`GET /portal/request`). Never imports FastAPI."""
 
 from collections import defaultdict
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
 
 from app.core.db import tenant_session
 from app.core.errors import NotFoundError
+from app.core.request_context import RequestMeta
 from app.modules.audit.actions import AuditAction
-from app.modules.audit.service import Actor, Entity, record
+from app.modules.audit.service import Entity
 from app.modules.firms.models import Firm
 from app.modules.notifications.service import notify_request
 from app.modules.portal.schemas import (
@@ -19,12 +21,21 @@ from app.modules.portal.schemas import (
     PortalView,
     UploadState,
 )
-from app.modules.portal.sessions import PortalContext, require_client
+from app.modules.portal.sessions import (
+    PortalContext,
+    audit_client,
+    lock_live_link,
+    require_client,
+)
 from app.modules.requests.items import InvalidReviewError
 from app.modules.requests.models import DocumentRequest, RequestItem
 from app.modules.requests.service import CHASING_STATUSES, load_request
-from app.modules.requests.status import RequestClosedError, recompute_status
-from app.modules.uploads.models import Upload
+from app.modules.requests.status import (
+    DONE_ITEM_STATUSES,
+    RequestClosedError,
+    recompute_status,
+)
+from app.modules.uploads.models import Upload, shown_status
 
 HIDDEN_UPLOADS = ("abandoned", "deleted")  # never finished, or removed
 CLIENT_UPLOADERS = ("client", "seed")  # staff uploads are the practice's own files
@@ -66,7 +77,14 @@ def get_view(portal: PortalContext) -> PortalView:
             .order_by(RequestItem.position)
         ).all()
         rows = db.execute(
-            select(Upload.id, Upload.item_id, Upload.original_filename, Upload.status)
+            select(
+                Upload.id,
+                Upload.item_id,
+                Upload.original_filename,
+                Upload.status,
+                Upload.completed_at,
+                Upload.link_id,
+            )
             .where(
                 Upload.firm_id == portal.firm_id,
                 Upload.request_id == portal.request_id,
@@ -76,9 +94,10 @@ def get_view(portal: PortalContext) -> PortalView:
             )
             .order_by(Upload.created_at, Upload.id)
         ).all()
-        uploads: dict[UUID | None, list[tuple[UUID, str, str]]] = defaultdict(list)
+        uploads: dict[UUID | None, list[Any]] = defaultdict(list)
         for row in rows:
-            uploads[row.item_id].append((row.id, row.original_filename, row.status))
+            uploads[row.item_id].append(row)
+        changeable = not portal.is_preview and request.status in CHASING_STATUSES
         return PortalView(
             firm=PortalFirm(name=firm_name, is_demo=is_demo),
             request=PortalRequest.model_validate(
@@ -96,11 +115,18 @@ def get_view(portal: PortalContext) -> PortalView:
                         "status_note": item.status_note if item.status in CLIENT_NOTES else None,
                         "uploads": [
                             PortalUpload(
-                                id=upload_id,
-                                filename=filename,
-                                state=upload_state(status, item.status),
+                                id=upload.id,
+                                filename=upload.original_filename,
+                                state=upload_state(
+                                    shown_status(upload.status, upload.completed_at), item.status
+                                ),
+                                # What `uploads.service.delete` takes: files of this link only.
+                                removable=changeable
+                                and upload.link_id == portal.link_id
+                                and item.status not in DONE_ITEM_STATUSES
+                                and not (upload.status == "pending_upload" and upload.completed_at),
                             )
-                            for upload_id, filename, status in uploads[item.id]
+                            for upload in uploads[item.id]
                         ],
                     }
                 )
@@ -113,15 +139,18 @@ def get_view(portal: PortalContext) -> PortalView:
 NA_FROM = ("missing", "rejected")  # what a client may mark "I don't have this"
 
 
-def propose_not_applicable(portal: PortalContext, item_id: UUID, note: str) -> PortalView:
+def propose_not_applicable(
+    portal: PortalContext, item_id: UUID, note: str, request_meta: RequestMeta
+) -> PortalView:
     """The client says they don't have a document (FR-PORT-05): `na_proposed` with their note,
     for staff to confirm or undo. Leaving `missing` moves a sent request to in progress."""
     require_client(portal)
     with tenant_session(portal.firm_id) as db:
-        # Lock order request -> item, as staff reviews take them.
+        # Lock order request -> link -> item, as staff reviews take them.
         request = load_request(db, portal.firm_id, portal.request_id, lock=True)
         if request.status not in CHASING_STATUSES:
             raise RequestClosedError
+        lock_live_link(db, portal)
         item = db.execute(
             select(RequestItem)
             .where(
@@ -147,13 +176,13 @@ def propose_not_applicable(portal: PortalContext, item_id: UUID, note: str) -> P
             item_title=item.title,
             payload={"item_id": str(item.id)},
         )
-        record(
+        audit_client(
             db,
-            portal.firm_id,
-            Actor.client(portal.client_id),
+            portal,
             AuditAction.ITEM_NA_PROPOSED,
             Entity("request_item", item.id),
+            request_meta,
             # Statuses only, as for staff reviews: the notes stay out of the audit log.
-            metadata={"request_id": str(request.id), "from": previous},
+            metadata={"from": previous},
         )
     return get_view(portal)

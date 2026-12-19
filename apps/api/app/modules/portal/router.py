@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from app.core.cookies import PORTAL, clear_portal_cookie, cookie_name, set_portal_cookie
 from app.core.deps import current_portal, rate_limit, request_meta
 from app.core.errors import Problem
-from app.core.plans import UPLOAD_PRESIGN_RATE
+from app.core.plans import UPLOAD_COMPLETE_RATE, UPLOAD_PRESIGN_RATE
 from app.core.ratelimit import enforce, identity, parse_rate
 from app.modules.portal import service, sessions
 from app.modules.portal.schemas import (
@@ -90,6 +90,7 @@ _UPLOAD_ERRORS: dict[int | str, dict[str, Any]] = _UNAUTHENTICATED | {
 
 
 _PRESIGN_RATE = parse_rate(UPLOAD_PRESIGN_RATE)
+_COMPLETE_RATE = parse_rate(UPLOAD_COMPLETE_RATE)
 
 
 def _presign_limit(portal: Portal) -> PortalContext:
@@ -99,7 +100,14 @@ def _presign_limit(portal: Portal) -> PortalContext:
     return portal
 
 
+def _complete_limit(portal: Portal) -> PortalContext:
+    """60 completions an hour per portal link: each one costs storage calls. Fails closed."""
+    enforce("portal.completes", _COMPLETE_RATE, identity(str(portal.link_id or portal.session_id)))
+    return portal
+
+
 Uploader = Annotated[PortalContext, Depends(_presign_limit)]
+Completer = Annotated[PortalContext, Depends(_complete_limit)]
 
 
 @portal_router.post(
@@ -129,12 +137,15 @@ def create_upload(body: UploadCreate, portal: Uploader) -> UploadCreated:
     "/uploads/{upload_id}/complete",
     status_code=HTTPStatus.ACCEPTED,
     responses=_UPLOAD_ERRORS
-    | {HTTPStatus.PAYMENT_REQUIRED.value: {"model": Problem, "description": "Storage full"}},
+    | {
+        HTTPStatus.PAYMENT_REQUIRED.value: {"model": Problem, "description": "Storage full"},
+        HTTPStatus.TOO_MANY_REQUESTS.value: {"model": Problem, "description": "Rate limited"},
+    },
 )
-def complete_upload(upload_id: UUID, portal: Portal) -> UploadCompleted:
+def complete_upload(upload_id: UUID, request: Request, portal: Completer) -> UploadCompleted:
     """The file is in storage: check it and queue the scan (`checking`), or refuse it
     (`file_rejected`: not the size or type declared)."""
-    return UploadCompleted(state=uploads.complete(portal, upload_id))
+    return UploadCompleted(state=uploads.complete(portal, upload_id, request_meta(request)))
 
 
 @portal_router.delete(
@@ -143,12 +154,14 @@ def complete_upload(upload_id: UUID, portal: Portal) -> UploadCompleted:
     response_class=Response,
     responses=_UPLOAD_ERRORS,
 )
-def delete_upload(upload_id: UUID, portal: Portal) -> None:
+def delete_upload(upload_id: UUID, request: Request, portal: Portal) -> None:
     """Remove one of the client's own uploads while its item is not accepted."""
-    uploads.delete(portal, upload_id)
+    uploads.delete(portal, upload_id, request_meta(request))
 
 
 @portal_router.post("/items/{item_id}/not-applicable", responses=_UPLOAD_ERRORS)
-def propose_not_applicable(item_id: UUID, body: NotApplicableIn, portal: Portal) -> PortalView:
+def propose_not_applicable(
+    item_id: UUID, body: NotApplicableIn, request: Request, portal: Portal
+) -> PortalView:
     """I don't have this: the item goes to staff as proposed not applicable, with the note."""
-    return service.propose_not_applicable(portal, item_id, body.note)
+    return service.propose_not_applicable(portal, item_id, body.note, request_meta(request))

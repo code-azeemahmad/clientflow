@@ -5,7 +5,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, Response
 
-from app.core.cookies import SESSION, cookie_name
+from app.core.cookies import PORTAL, SESSION, cookie_name
 from app.core.csrf import set_csrf_cookie
 from app.core.deps import (
     client_ip,
@@ -81,6 +81,7 @@ def login(body: LoginRequest, request: Request, response: Response) -> LoginResp
         request_meta(request),
         client=client_ip(request),
         previous_token=request.cookies.get(cookie_name(SESSION)),
+        portal_token=request.cookies.get(cookie_name(PORTAL)),
     )
     _set_session_cookie(response, result.token)
     set_csrf_cookie(response)

@@ -76,7 +76,7 @@ from app.modules.requests.schemas import (
 from app.modules.requests.status import CLOSED_STATUSES, DONE_ITEM_STATUSES, RequestClosedError
 from app.modules.templates import service as templates_service
 from app.modules.templates.schemas import TemplateItemIn
-from app.modules.uploads.models import Upload
+from app.modules.uploads.models import Upload, shown_status
 
 if TYPE_CHECKING:  # sessions -> firms.service -> ...: a runtime import would be circular
     from app.modules.auth.sessions import StaffContext
@@ -428,7 +428,9 @@ def update_request(staff: StaffContext, request_id: UUID, changes: RequestUpdate
 
 
 @invalidates_summary
-def cancel_request(staff: StaffContext, request_id: UUID) -> RequestDetail:
+def cancel_request(
+    staff: StaffContext, request_id: UUID, request_meta: RequestMeta
+) -> RequestDetail:
     """Cancel an open request (reminders stop); `409 request_closed` when complete.
     Cancelling a cancelled request changes nothing."""
     firm_id = staff.firm_id
@@ -437,7 +439,17 @@ def cancel_request(staff: StaffContext, request_id: UUID) -> RequestDetail:
         if request.status == "complete":
             raise RequestClosedError
         if request.status != "cancelled":
+            previous = request.status
             cancel_requests(db, firm_id, [request.id])
+            record(
+                db,
+                firm_id,
+                Actor.user(staff.user_id),
+                AuditAction.REQUEST_CANCELLED,
+                Entity("request", request.id),
+                metadata={"from": previous},
+                request_meta=request_meta,
+            )
             db.refresh(request)
         return to_detail(db, request)
 
@@ -690,7 +702,7 @@ def _uploads(db: Session, request: DocumentRequest) -> list[UploadOut]:
                 "id": upload.id,
                 "item_id": upload.item_id,
                 "filename": upload.original_filename,
-                "status": upload.status,
+                "status": shown_status(upload.status, upload.completed_at),
                 "content_type": upload.detected_content_type or upload.declared_content_type,
                 "size_bytes": upload.size_bytes,
                 "page_count": upload.page_count,

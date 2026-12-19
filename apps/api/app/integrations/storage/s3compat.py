@@ -183,7 +183,9 @@ class S3CompatStorage:
         try:
             self._client.delete_object(Bucket=self._bucket, Key=checked_key(key))
         except ClientError as error:
-            if _code(error) not in _NOT_FOUND_CODES:
+            # S3 answers 204 for a key that is not there. A bare 404 or `NoSuchBucket` means a
+            # wrong endpoint or bucket: the object may well remain, so it is not "deleted".
+            if _code(error) != "NoSuchKey":
                 raise StorageError("delete failed") from error
         except BotoCoreError as error:
             raise StorageError("delete failed") from error

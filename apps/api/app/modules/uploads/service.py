@@ -9,8 +9,9 @@
    second `complete` from copying another version over the first.
 4. `delete`: the client's own upload, while its item is not accepted.
 
-Lock order (docs/database.md): firms -> document_requests -> request_items -> uploads, the
-same as staff item writes and sending. Keys, URLs and filenames are never logged.
+Lock order (docs/database.md): firms -> document_requests -> portal_links ->
+request_items -> uploads, the same as staff item writes and sending. Keys, URLs and filenames
+are never logged.
 """
 
 from dataclasses import dataclass
@@ -38,6 +39,7 @@ from app.core.plans import (
     MAX_UPLOADS_PER_ITEM,
     STORAGE_LIMITS,
 )
+from app.core.request_context import RequestMeta
 from app.integrations.storage import get_storage
 from app.integrations.storage.base import (
     STAGING_SUFFIX,
@@ -47,9 +49,15 @@ from app.integrations.storage.base import (
     staging_key,
 )
 from app.modules.audit.actions import AuditAction
-from app.modules.audit.service import Actor, Entity, record
+from app.modules.audit.service import Entity
 from app.modules.firms.models import Firm
-from app.modules.portal.sessions import PortalContext, require_client
+from app.modules.portal.sessions import (
+    PortalContext,
+    PortalSessionError,
+    audit_client,
+    lock_live_link,
+    require_client,
+)
 from app.modules.requests.models import DocumentRequest, RequestItem
 from app.modules.requests.service import CHASING_STATUSES
 from app.modules.requests.status import DONE_ITEM_STATUSES, RequestClosedError
@@ -129,7 +137,7 @@ def presign(
         # serialises presigns of one item (single-file rule, per-item cap).
         plan, is_demo, used = lock_firm(db, firm_id)
         _check_size(size, is_demo=is_demo)
-        _lock_open_request(db, firm_id, request_id)
+        _lock_open_request(db, portal)
         item = _lock_item(db, firm_id, request_id, item_id, share=False)
         check_item_takes_upload(db, item)
         if is_demo:
@@ -223,15 +231,17 @@ def check_item_takes_upload(db: Session, item: RequestItem) -> None:
         raise ItemUploadLimitError
 
 
-def _lock_open_request(db: Session, firm_id: UUID, request_id: UUID) -> None:
-    """FOR SHARE: waits for a cancel or status change in progress."""
+def _lock_open_request(db: Session, portal: PortalContext) -> None:
+    """The request, open, and the session's link, still live. FOR SHARE: waits for a cancel,
+    a status change or a new link in progress."""
     status = db.execute(
         select(DocumentRequest.status)
-        .where(DocumentRequest.firm_id == firm_id, DocumentRequest.id == request_id)
+        .where(DocumentRequest.firm_id == portal.firm_id, DocumentRequest.id == portal.request_id)
         .with_for_update(read=True)
     ).scalar_one()
     if status not in CHASING_STATUSES:
         raise RequestClosedError
+    lock_live_link(db, portal)
 
 
 def _lock_item(
@@ -262,7 +272,9 @@ class _Claimed:
     content_type: str
 
 
-def complete(portal: PortalContext, upload_id: UUID) -> Literal["checking", "file_rejected"]:
+def complete(
+    portal: PortalContext, upload_id: UUID, request_meta: RequestMeta
+) -> Literal["checking", "file_rejected"]:
     link_id = require_client(portal)
     firm_id = portal.firm_id
     claimed = _claim(portal, link_id, upload_id)
@@ -276,7 +288,7 @@ def complete(portal: PortalContext, upload_id: UUID) -> Literal["checking", "fil
         raise
     if not accepted:
         return "file_rejected"
-    refusal = _mark_scanning(portal, upload_id, claimed)
+    refusal = _mark_scanning(portal, upload_id, claimed, request_meta)
     if refusal is not None:
         delete_quietly(claimed.final_key)  # the row is abandoned or gone: nothing points here
         raise refusal
@@ -312,7 +324,7 @@ def _check_and_copy(firm_id: UUID, upload_id: UUID, claimed: _Claimed) -> bool:
 def _claim(portal: PortalContext, link_id: UUID, upload_id: UUID) -> _Claimed:
     """Mark the upload as being completed (`completed_at`), once."""
     with tenant_session(portal.firm_id) as db:
-        _lock_open_request(db, portal.firm_id, portal.request_id)
+        _lock_open_request(db, portal)
         # The item before the upload (lock order, as `delete`); an item lock held keeps the
         # upload's `item_id` from changing (it is only nulled by deleting the item).
         _check_item_open(db, portal, _find_item_id(db, portal, link_id, upload_id))
@@ -365,10 +377,12 @@ def _reject(firm_id: UUID, upload_id: UUID, final_key: str, *, reason: str) -> N
     log.info("upload_rejected", upload_id=str(upload_id), reason=reason)
 
 
-def _mark_scanning(portal: PortalContext, upload_id: UUID, claimed: _Claimed) -> DomainError | None:
+def _mark_scanning(
+    portal: PortalContext, upload_id: UUID, claimed: _Claimed, request_meta: RequestMeta
+) -> DomainError | None:
     """`scanning` and counted in the firm's storage, under the firm row lock, if the request
-    and item are still open and the storage limit holds; otherwise the upload is abandoned and
-    the refusal returned (raising here would roll the abandon back)."""
+    and item are still open, the link works and the storage limit holds; otherwise the
+    upload is abandoned and the refusal returned (raising here would roll the abandon back)."""
     firm_id = portal.firm_id
     with tenant_session(firm_id) as db:
         plan, _, used = lock_firm(db, firm_id)
@@ -392,12 +406,12 @@ def _mark_scanning(portal: PortalContext, upload_id: UUID, claimed: _Claimed) ->
             .where(Firm.id == firm_id)
             .values(storage_bytes_used=Firm.storage_bytes_used + claimed.size)
         )
-        record(
+        audit_client(
             db,
-            firm_id,
-            Actor.client(portal.client_id),
+            portal,
             AuditAction.UPLOAD_COMPLETED,
             Entity("upload", upload_id),
+            request_meta,
             metadata={"size_bytes": claimed.size},
         )
     return None
@@ -408,9 +422,9 @@ def _refusal(
 ) -> DomainError | None:
     """Why the claimed upload can no longer be counted, re-checked under the locks."""
     try:
-        _lock_open_request(db, portal.firm_id, portal.request_id)
+        _lock_open_request(db, portal)
         _check_item_open(db, portal, claimed.item_id)
-    except (RequestClosedError, ItemClosedError, NotFoundError) as refused:
+    except (RequestClosedError, PortalSessionError, ItemClosedError, NotFoundError) as refused:
         return refused
     if used + claimed.size > limit:
         return StorageFullError(limit)
@@ -427,16 +441,16 @@ def _enqueue_scan(firm_id: UUID, upload_id: UUID) -> None:
 # --- delete -----------------------------------------------------------------------------------
 
 
-def delete(portal: PortalContext, upload_id: UUID) -> None:
+def delete(portal: PortalContext, upload_id: UUID, request_meta: RequestMeta) -> None:
     """The client's own upload, while its item is not accepted (FR-PORT-05)."""
     link_id = require_client(portal)
     firm_id = portal.firm_id
     with tenant_session(firm_id) as db:
         # An unlocked read for the item id, so the locks below follow the lock order
-        # firms -> document_requests -> request_items -> uploads; `_own_upload` re-reads it.
+        # (module docstring); `_own_upload` re-reads it.
         item_id = _find_item_id(db, portal, link_id, upload_id)
         lock_firm(db, firm_id)
-        _lock_open_request(db, firm_id, portal.request_id)
+        _lock_open_request(db, portal)
         item = (
             _lock_item(db, firm_id, portal.request_id, item_id, share=False)
             if item_id is not None
@@ -457,13 +471,9 @@ def delete(portal: PortalContext, upload_id: UUID) -> None:
         key = upload.object_key
         db.flush()
         if item is not None:
-            reopen_if_emptied(db, item)
-        record(
-            db,
-            firm_id,
-            Actor.client(portal.client_id),
-            AuditAction.UPLOAD_DELETED,
-            Entity("upload", upload_id),
+            reopen_if_unanswered(db, item)
+        audit_client(
+            db, portal, AuditAction.UPLOAD_DELETED, Entity("upload", upload_id), request_meta
         )
     # After commit, so no row ever points at nothing; `uploads.expire_pending` retries a
     # failed delete.
@@ -499,21 +509,22 @@ def release_storage(db: Session, upload: Upload) -> None:
         )
 
 
-def reopen_if_emptied(db: Session, item: RequestItem) -> None:
-    """A received item whose last clean file went is missing again."""
+def reopen_if_unanswered(db: Session, item: RequestItem) -> None:
+    """After a file left a received item: `missing` again without a clean file. An item that
+    was rejected still has its note (the scan keeps it): it is `rejected` again, with the
+    reason, once no clean file is newer than the rejection."""
     if item.status != "received":
         return
-    has_clean = db.execute(
-        select(Upload.id)
-        .where(
-            Upload.firm_id == item.firm_id,
-            Upload.item_id == item.id,
-            Upload.status == "clean",
-        )
-        .limit(1)
-    ).first()
-    if has_clean is None:
-        item.status = "missing"
+    was_rejected = item.status_note is not None
+    answers = select(Upload.id).where(
+        Upload.firm_id == item.firm_id,
+        Upload.item_id == item.id,
+        Upload.status == "clean",
+    )
+    if was_rejected:
+        answers = answers.where(Upload.scanned_at > item.reviewed_at)
+    if db.execute(answers.limit(1)).first() is None:
+        item.status = "rejected" if was_rejected else "missing"
 
 
 def _own_upload(db: Session, portal: PortalContext, link_id: UUID, upload_id: UUID) -> Upload:

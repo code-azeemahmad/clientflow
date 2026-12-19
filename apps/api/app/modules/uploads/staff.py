@@ -4,7 +4,7 @@ imports FastAPI.
 - `download_url`: a 60 s presigned GET of a `clean` file, as an attachment; audited.
 - `preview_url`: the same, shown in the browser instead of saved (D-39); audited.
 - `move`: a `clean` file to another item of the same request; the target item is received,
-  the old one goes back to `missing` if it has no clean file left.
+  the old one goes back to `missing` (or `rejected`) if no file answers it any more.
 - `delete`: marks the upload `deleted`, frees its counted size, reopens an emptied item, then
   deletes its objects.
 
@@ -48,7 +48,7 @@ from app.modules.uploads.service import (
     delete_quietly,
     lock_firm,
     release_storage,
-    reopen_if_emptied,
+    reopen_if_unanswered,
 )
 
 DOWNLOAD_LIFETIME = timedelta(seconds=60)
@@ -131,9 +131,10 @@ def move(
         db.flush()
         if target.status in RECEIVABLE_ITEMS:  # as the scan does for a new clean file
             target.status = "received"
-            target.status_note = None
+        if target.status == "received":
+            target.status_note = None  # filed by staff: an earlier rejection is settled
         if source is not None:
-            reopen_if_emptied(db, source)
+            reopen_if_unanswered(db, source)
         _audit(
             db,
             staff,
@@ -172,7 +173,7 @@ def delete(staff: StaffContext, upload_id: UUID, request_meta: RequestMeta) -> N
         key = upload.object_key
         db.flush()
         if item is not None:
-            reopen_if_emptied(db, item)
+            reopen_if_unanswered(db, item)
         _audit(db, staff, AuditAction.UPLOAD_DELETED, upload, request_meta)
         _recompute(db, request, staff)
     # After commit, so no row ever points at nothing; `uploads.expire_pending` retries a

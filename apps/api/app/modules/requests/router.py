@@ -104,9 +104,9 @@ def update_request(request_id: UUID, body: RequestUpdate, staff: Staff) -> Reque
 
 
 @requests_router.post("/{request_id}/cancel", responses=_NOT_FOUND | _CONFLICT)
-def cancel_request(request_id: UUID, staff: Staff) -> RequestDetail:
+def cancel_request(request_id: UUID, request: Request, staff: Staff) -> RequestDetail:
     """Cancel (reminders stop); `409 request_closed` when complete."""
-    return service.cancel_request(staff, request_id)
+    return service.cancel_request(staff, request_id, request_meta(request))
 
 
 @requests_router.post(

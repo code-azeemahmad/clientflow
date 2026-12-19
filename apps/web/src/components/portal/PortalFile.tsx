@@ -12,13 +12,13 @@ import { useEnsureCsrf } from "@/lib/auth/useEnsureCsrf";
 import { errorMessage, statusOf } from "@/lib/forms";
 import { PORTAL_UPLOAD_STATE } from "@/lib/status";
 
-/** One file the client sent: its name, state and, while the item is open, "Remove". */
+/** One file the client sent: its name, state and, when the API takes it, "Remove". */
 export function PortalFile({
   upload,
-  removable,
+  open,
 }: {
   upload: PortalUpload;
-  removable: boolean;
+  open: boolean;
 }) {
   const ensureCsrf = useEnsureCsrf();
   const [remove, { isLoading }] = useDeleteUploadMutation();
@@ -42,7 +42,7 @@ export function PortalFile({
           {upload.filename}
         </span>
         <StatusPill view={PORTAL_UPLOAD_STATE[upload.state]} />
-        {removable ? (
+        {open && upload.removable ? (
           <Button
             size="touch"
             variant="ghost"
@@ -58,6 +58,15 @@ export function PortalFile({
         <p className="text-sm text-muted">
           It may be damaged or not really a PDF, JPG or PNG. Please send another
           copy.
+        </p>
+      ) : null}
+      {/* Sent through an earlier link: without this, a one-file item is a dead end. */}
+      {open &&
+      !upload.removable &&
+      (upload.state === "looks_good" || upload.state === "warning") ? (
+        <p className="text-sm text-muted">
+          Wrong file? It was sent from an earlier link, so ask your accountant
+          to remove it.
         </p>
       ) : null}
       {upload.warning ? (

@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P5 — Email & jobs (P4 closed 2026-12-18; P0 only has the manual T0.7 left)
-- **Current task:** none (T5.6 done 2026-12-19)
-- **Next task:** T5.7; T0.7 in parallel
+- **Current task:** none (T5.7 done 2026-12-19; every P5 task is done)
+- **Next task:** `/phase-review P5`, then P6; T0.7 in parallel
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -50,6 +50,14 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-19 — T5.7 Portal and upload security follow-ups
+
+- **Done:** portal writes check their link again under a lock (`lock_live_link`); removing the replacement of a rejected file brings the rejection and its note back; client actions audited with link, visit, IP and browser; `request.cancelled` audited; sign-in ends open previews; `removable` per file in the portal; `/complete` limited per link; a 404 from storage no longer counts as deleted; a file being completed shows as "Checking…", so the page polls.
+- **Choice:** the scan keeps the note of a rejected item on the `received` one, hidden from the client, instead of adding a column.
+- **Reviews:** no Critical, High, Medium or Must fix. Fixed: a database error while ending a preview could fail a sign-in; a crashed `/complete` looked like a check in progress; a file filed by staff could be ignored. One rare case left (tasks.md).
+- **Tests:** 2,495 backend passed (3 skipped, real clamd), 246 web; lint and types clean. Playwright *portal-upload* and *reject-loop* pass on the local stack.
+- **Next:** `/phase-review P5`.
 
 ### 2026-12-19 — T5.6 Reminders and recurrence in the app
 

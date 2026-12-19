@@ -16,6 +16,7 @@ from app.core.config import get_settings
 from app.core.db import tenant_session
 from app.core.security import hash_token
 from app.main import create_app
+from app.modules.audit.models import AuditEvent
 from app.modules.firms.models import Firm
 from app.modules.requests.models import DocumentRequest
 from app.modules.requests.status import recompute_status
@@ -533,6 +534,14 @@ def test_cancel_stops_an_open_request(
     request = response.json()["request"]
     assert (request["status"], request["next_reminder_at"]) == ("cancelled", None)
     assert request["cancelled_at"] is not None
+    with tenant_session(firm_id) as db:
+        event = db.scalars(select(AuditEvent)).one()
+    assert (event.action, event.actor_id, event.entity_id, event.metadata_) == (
+        "request.cancelled",
+        staff_id,
+        request_id,
+        {"from": status},
+    )
 
 
 def test_cancelling_twice_changes_nothing_and_complete_cannot_be_cancelled(

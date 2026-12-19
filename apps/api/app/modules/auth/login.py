@@ -10,6 +10,7 @@ from uuid import UUID
 
 import structlog
 from sqlalchemy import select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.db import system_session, tenant_session
@@ -38,11 +39,18 @@ class LoggedIn:
 
 
 def log_in(
-    data: LoginRequest, request_meta: RequestMeta, *, client: str, previous_token: str | None = None
+    data: LoginRequest,
+    request_meta: RequestMeta,
+    *,
+    client: str,
+    previous_token: str | None = None,
+    portal_token: str | None = None,
 ) -> LoggedIn:
     """Check the password and open a session that still has to pass MFA.
 
     `previous_token` is the session cookie the browser already held; a successful login ends it.
+    `portal_token` is its portal cookie: a staff preview left open there ends too, whoever
+    opened it.
     """
     enforce("auth.login_email", _PER_CLIENT_AND_EMAIL_LIMIT, identity(client, data.email))
     password = data.password.get_secret_value()
@@ -67,6 +75,7 @@ def log_in(
         if refusal is None:
             if previous_token:
                 sessions.revoke_token(db, previous_token)
+            portal_sessions.end_staff_previews(db, firm_id, user.id)
             logged_in = _open_session(db, firm_id, user, request_meta)
             current_hash = user.password_hash
         else:
@@ -74,8 +83,19 @@ def log_in(
     # Raised outside the block: raising inside would roll back the count and the audit event.
     if logged_in is None:
         raise _bad_credentials()
+    if portal_token:
+        _end_preview(portal_token)
     _upgrade_hash(firm_id, found.id, current_hash, password)
     return logged_in
+
+
+def _end_preview(portal_token: str) -> None:
+    try:
+        portal_sessions.end_preview(portal_token)
+    except SQLAlchemyError as error:
+        # The session exists: failing now would leave it without a cookie. The preview is
+        # read-only and ends by itself within 2 hours.
+        log.warning("auth.end_preview_failed", error_type=type(error).__name__)
 
 
 def _upgrade_hash(firm_id: UUID, user_id: UUID, old_hash: str | None, password: str) -> None:

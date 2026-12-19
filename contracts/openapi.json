@@ -1637,6 +1637,10 @@
             "title": "Id",
             "type": "string"
           },
+          "removable": {
+            "title": "Removable",
+            "type": "boolean"
+          },
           "state": {
             "enum": [
               "uploading",
@@ -1665,7 +1669,8 @@
         "required": [
           "id",
           "filename",
-          "state"
+          "state",
+          "removable"
         ],
         "title": "PortalUpload",
         "type": "object"
@@ -6541,6 +6546,16 @@
               }
             },
             "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Rate limited"
           },
           "500": {
             "content": {

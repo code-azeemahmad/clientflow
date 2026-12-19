@@ -14,6 +14,7 @@ from sqlalchemy import Connection, select, update
 
 from app.core.config import get_settings
 from app.core.db import tenant_session
+from app.core.request_context import RequestMeta
 from app.core.security import new_token
 from app.integrations.storage import get_storage
 from app.integrations.storage.base import (
@@ -26,8 +27,12 @@ from app.integrations.storage.fake import FakeStorage
 from app.main import create_app
 from app.modules.audit.models import AuditEvent
 from app.modules.firms.models import Firm
-from app.modules.portal.models import PortalLink
+from app.modules.portal.models import PortalLink, PortalSession
+from app.modules.portal.service import propose_not_applicable
+from app.modules.portal.sessions import PortalSessionError, resolve
 from app.modules.requests.models import DocumentRequest, RequestItem
+from app.modules.uploads import scanning
+from app.modules.uploads import service as uploads_service
 from app.modules.uploads.models import MAX_UPLOAD_BYTES, Upload, object_key
 from app.workers.tasks import uploads as upload_tasks
 from tests.factories import (
@@ -555,6 +560,111 @@ def test_an_accepted_items_file_stays(env: Env) -> None:
     assert _upload(env.firm_id, upload_id).status == "clean"
 
 
+def _reject(env: Env, note: str = "That is last year's") -> None:
+    """What a staff rejection leaves on the item."""
+    now = datetime.now(UTC)
+    _set(env.firm_id, RequestItem, status="rejected", status_note=note, reviewed_at=now)
+
+
+def _scanned(env: Env, upload_id: str) -> None:
+    scanning.scan(env.firm_id, UUID(upload_id))
+
+
+def _sent(env: Env) -> str:
+    upload_id = env.start()
+    env.put(upload_id)
+    assert env.complete(upload_id).status_code == 202
+    _scanned(env, upload_id)
+    return upload_id
+
+
+def test_deleting_the_replacement_rejects_the_item_again_with_its_note(env: Env) -> None:
+    _sent(env)
+    _reject(env)
+    replacement = _sent(env)
+    assert _item(env.firm_id, env.item_id).status == "received"
+
+    assert env.portal.delete(f"{PORTAL}/uploads/{replacement}").status_code == 204
+
+    shown = env.portal.get(f"{PORTAL}/request").json()["items"][0]
+    assert (shown["status"], shown["status_note"]) == ("rejected", "That is last year's")
+
+
+def test_deleting_the_rejected_file_keeps_the_replacement_received(env: Env) -> None:
+    rejected = _sent(env)
+    _reject(env)
+    _sent(env)
+
+    assert env.portal.delete(f"{PORTAL}/uploads/{rejected}").status_code == 204
+
+    assert _item(env.firm_id, env.item_id).status == "received"
+
+
+def test_the_kept_note_is_not_shown_to_the_client_of_a_received_item(env: Env) -> None:
+    _sent(env)
+    _reject(env)
+    _sent(env)
+
+    shown = env.portal.get(f"{PORTAL}/request").json()["items"][0]
+
+    assert (shown["status"], shown["status_note"]) == ("received", None)
+
+
+def test_only_files_the_client_can_remove_are_removable(env: Env) -> None:
+    def removable(browser: TestClient) -> list[bool]:
+        item = browser.get(f"{PORTAL}/request").json()["items"][0]
+        return [upload["removable"] for upload in item["uploads"]]
+
+    _sent(env)
+    assert removable(env.portal) == [True]
+    assert removable(env.preview()) == [False]
+    _set(env.firm_id, RequestItem, status="accepted")
+    assert removable(env.portal) == [False]
+    _set(env.firm_id, RequestItem, status="received")
+    _set(env.firm_id, PortalLink, revoked_at=datetime.now(UTC))  # rotated
+    newer_link = make_portal_link(env.firm_id, env.request_id)
+    newer = _browser(env.app, env.firm_id, env.request_id, link_id=newer_link)
+    assert removable(newer) == [False]
+
+
+def test_a_preview_never_offers_to_remove_a_file_without_a_link(env: Env) -> None:
+    make_upload(env.firm_id, env.request_id, env.item_id, uploaded_by_kind="seed", status="clean")
+
+    item = env.preview().get(f"{PORTAL}/request").json()["items"][0]
+
+    assert [upload["removable"] for upload in item["uploads"]] == [False]
+
+
+def test_client_actions_are_audited_with_their_link_and_visit(env: Env) -> None:
+    upload_id = _sent(env)
+    env.portal.delete(f"{PORTAL}/uploads/{upload_id}")
+    env.portal.post(f"{PORTAL}/items/{env.item_id}/not-applicable", json={"note": "None"})
+
+    with tenant_session(env.firm_id) as db:
+        visit_id = db.execute(select(PortalSession.id)).scalar_one()
+        events = {
+            event.action: event.metadata_
+            for event in db.scalars(select(AuditEvent).where(AuditEvent.actor_kind == "client"))
+        }
+    assert set(events) == {"upload.completed", "upload.deleted", "item.na_proposed"}
+    for metadata in events.values():
+        assert metadata["request_id"] == str(env.request_id)
+        assert metadata["link_id"] == str(env.link_id)
+        assert metadata["visit_id"] == str(visit_id)
+
+
+def test_client_actions_are_audited_with_ip_and_browser(env: Env) -> None:
+    upload_id = env.start()
+    portal = resolve(env.portal.cookies["cf_portal"])
+    assert portal is not None
+
+    uploads_service.delete(portal, UUID(upload_id), RequestMeta("203.0.113.9", "Firefox"))
+
+    with tenant_session(env.firm_id) as db:
+        event = db.scalars(select(AuditEvent)).one()
+    assert (str(event.ip), event.user_agent) == ("203.0.113.9", "Firefox")
+
+
 def test_deleting_an_unfinished_upload_frees_nothing(env: Env) -> None:
     _set(env.firm_id, Firm, storage_bytes_used=500)
     upload_id = env.start()
@@ -580,7 +690,8 @@ def test_the_client_proposes_not_applicable_with_a_note(env: Env) -> None:
     with tenant_session(env.firm_id) as db:
         (event,) = db.scalars(select(AuditEvent))
     assert event.action == "item.na_proposed"
-    assert event.metadata_ == {"request_id": str(env.request_id), "from": "missing"}
+    assert event.metadata_["from"] == "missing"
+    assert "No payroll" not in str(event.metadata_)
 
 
 @pytest.mark.parametrize(
@@ -630,8 +741,9 @@ def test_an_item_closed_after_the_presign_takes_no_file(env: Env) -> None:
             {"status": "complete", "completed_at": datetime.now(UTC)},
             "request_closed",
         ),
+        (PortalLink, {"revoked_at": datetime.now(UTC)}, "unauthenticated"),
     ],
-    ids=["item accepted", "request complete"],
+    ids=["item accepted", "request complete", "link replaced"],
 )
 def test_closing_while_the_file_is_copied_abandons_it(
     env: Env, monkeypatch: pytest.MonkeyPatch, model: Any, values: dict[str, Any], code: str
@@ -648,7 +760,8 @@ def test_closing_while_the_file_is_copied_abandons_it(
 
     response = env.complete(upload_id)
 
-    assert (response.status_code, response.json()["code"]) == (409, code)
+    expected = 401 if code == "unauthenticated" else 409
+    assert (response.status_code, response.json()["code"]) == (expected, code)
     assert _upload(env.firm_id, upload_id).status == "abandoned"
     assert (env.storage.objects, env.scans, _used(env.firm_id)) == ({}, [], 0)
 
@@ -670,6 +783,77 @@ def test_a_delete_racing_the_copy_leaves_no_object(
 
     assert (response.status_code, response.json()["code"]) == (409, "upload_not_pending")
     assert (env.storage.objects, env.scans, _used(env.firm_id)) == ({}, [], 0)
+
+
+@pytest.mark.parametrize("change", [{"revoked_at": True}, {"expires_at": True}])
+def test_a_link_that_ended_after_the_session_check_writes_nothing(
+    env: Env, change: dict[str, bool]
+) -> None:
+    upload_id = env.start()
+    env.put(upload_id)
+    portal = resolve(env.portal.cookies["cf_portal"])
+    assert portal is not None
+    ended = datetime.now(UTC) - timedelta(minutes=1)
+    _set(env.firm_id, PortalLink, **dict.fromkeys(change, ended))
+    meta = RequestMeta()
+
+    for write in (
+        lambda: uploads_service.presign(portal, env.item_id, "a.pdf", "application/pdf", 10),
+        lambda: uploads_service.complete(portal, UUID(upload_id), meta),
+        lambda: uploads_service.delete(portal, UUID(upload_id), meta),
+        lambda: propose_not_applicable(portal, env.item_id, "None", meta),
+    ):
+        with pytest.raises(PortalSessionError):
+            write()
+
+    upload = _upload(env.firm_id, upload_id)
+    assert (upload.status, upload.completed_at) == ("pending_upload", None)
+    assert len(_uploads(env.firm_id)) == 1
+    assert _item(env.firm_id, env.item_id).status == "missing"
+
+
+def test_completions_are_rate_limited_per_link(env: Env) -> None:
+    for _ in range(60):
+        assert env.complete(str(uuid4())).status_code == 404
+
+    limited = env.complete(str(uuid4()))
+    again = _browser(env.app, env.firm_id, env.request_id, link_id=env.link_id)
+
+    assert (limited.status_code, limited.json()["code"]) == (429, "rate_limited")
+    assert again.post(f"{PORTAL}/uploads/{uuid4()}/complete").status_code == 429
+
+
+def test_completions_stop_when_the_limiter_is_down(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    upload_id = env.start()
+    env.put(upload_id)
+
+    def down() -> None:
+        raise redis.ConnectionError
+
+    monkeypatch.setattr("app.core.ratelimit.get_valkey", down)
+
+    assert env.complete(upload_id).status_code == 503
+    assert _upload(env.firm_id, upload_id).completed_at is None
+
+
+def test_a_file_being_completed_shows_as_checking(env: Env) -> None:
+    env.start()
+    _set(env.firm_id, Upload, completed_at=datetime.now(UTC))  # a `/complete` in flight
+
+    item = env.portal.get(f"{PORTAL}/request").json()["items"][0]
+
+    assert [(u["state"], u["removable"]) for u in item["uploads"]] == [("checking", False)]
+
+
+def test_a_completion_that_crashed_does_not_show_as_checking(env: Env) -> None:
+    env.start()
+    _set(env.firm_id, Upload, completed_at=datetime.now(UTC) - timedelta(minutes=6))
+
+    item = env.portal.get(f"{PORTAL}/request").json()["items"][0]
+
+    assert [upload["state"] for upload in item["uploads"]] == ["uploading"]
 
 
 def test_an_upload_being_completed_cannot_be_deleted(env: Env) -> None:

@@ -123,16 +123,12 @@ def firm_write_limit(scope: str, rate: str) -> Callable[[StaffContext], StaffCon
     return dependency
 
 
-class PortalSessionError(UnauthenticatedError):
-    default_detail = "Your session has ended. Open the link from your email again."
-
-
 def current_portal(request: Request) -> PortalContext:
     """The client portal session (or staff preview) behind the `cf_portal` cookie. Every
     failure gives the same `401`. Fails open if only the rate limiter is down."""
     token = request.cookies.get(cookie_name(PORTAL))
     portal = portal_sessions.resolve(token) if token else None
     if portal is None:
-        raise PortalSessionError
+        raise portal_sessions.PortalSessionError
     enforce("portal.session", SESSION_RATE, identity(str(portal.session_id)), fail_open=True)
     return portal

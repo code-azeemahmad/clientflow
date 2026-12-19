@@ -112,6 +112,27 @@ afterEach(() => {
 });
 
 describe("files on a request", () => {
+  it("says why a file was sent again", async () => {
+    stubApi({
+      [`GET /api/v1/requests/${REQUEST_ID}`]: ok(
+        detail([], {
+          items: [
+            {
+              ...item("bank", "Bank statements", "received"),
+              status_note: "Send March too.",
+            },
+          ],
+        }),
+      ),
+    });
+    show();
+
+    expect(
+      await screen.findByText("Sent again after you asked:"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Send March too\./)).toBeInTheDocument();
+  });
+
   const PREVIEW = `GET /api/v1/uploads/${UPLOAD_ID}/preview-url`;
   const URL_ = {
     url: "https://storage.example/inline",
