@@ -39,8 +39,9 @@ ITEM_STATUSES = get_args(ItemStatus)
 
 
 class RequestSeries(Base):
-    """A recurring request: `recurrence.generate_due` (T5.4) creates the next period's request
-    `lead_days` before `next_period_start`, found through `due_recurrences(today)`."""
+    """A recurring request. `next_period_start` is the day after the period the next request
+    asks for: `recurrence.generate_due` creates and sends that request `lead_days` before it
+    (found through `due_recurrences(today)`), due `due_offset_days` after the period ends."""
 
     __tablename__ = "request_series"
     __table_args__ = (

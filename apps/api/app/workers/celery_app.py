@@ -19,6 +19,7 @@ QUEUES = ("default", "emails", "ai")
 TASK_MODULES = (
     "app.workers.tasks.emails",
     "app.workers.tasks.portal",
+    "app.workers.tasks.recurrence",
     "app.workers.tasks.reminders",
     "app.workers.tasks.uploads",
 )
@@ -30,6 +31,7 @@ PURGE_PORTAL_SESSIONS_EVERY_SECONDS = 3600
 EXPIRE_PENDING_UPLOADS_EVERY_SECONDS = 3600
 REQUEUE_STALE_EMAILS_EVERY_SECONDS = 300
 SCAN_REMINDERS_EVERY_SECONDS = 300
+GENERATE_RECURRENCES_EVERY_SECONDS = 3600
 
 
 class RedactedRequest(Request):  # type: ignore[misc]  # celery has no type hints
@@ -96,6 +98,10 @@ def celery_settings() -> dict[str, Any]:
             "reminders-scan-due": {
                 "task": "reminders.scan_due",
                 "schedule": SCAN_REMINDERS_EVERY_SECONDS,
+            },
+            "recurrence-generate-due": {
+                "task": "recurrence.generate_due",
+                "schedule": GENERATE_RECURRENCES_EVERY_SECONDS,
             },
             "emails-requeue-stale": {
                 "task": "emails.requeue_stale",

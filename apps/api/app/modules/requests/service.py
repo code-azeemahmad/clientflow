@@ -2,8 +2,8 @@
 
 Every query runs in `tenant_session(staff.firm_id)` and also filters by `firm_id`; another
 firm's request (or client, template, member) is `404`/`422`, the same as a missing one.
-Sending (portal link + email) arrives in P4, recurrence in T5.4; the status machine is in
-`status.py`.
+Sending is in `sending.py`, later periods of a recurring request in `modules/recurrence`; the
+status machine is in `status.py`.
 
 Rules (owner 2026-12-15):
 - open: `draft`, `sent` or `in_progress`;
@@ -13,7 +13,7 @@ Rules (owner 2026-12-15):
 
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 from uuid import UUID
 
 from sqlalchemy import Select, func, insert, select, tuple_, update
@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import tenant_session
 from app.core.errors import (
+    ConflictError,
     FieldError,
     ForbiddenError,
     NotFoundError,
@@ -29,16 +30,24 @@ from app.core.errors import (
     ValidationFailedError,
 )
 from app.core.pagination import decode_cursor, encode_cursor
-from app.core.plans import ACTIVE_CLIENT_LIMITS, DAILY_REQUEST_LIMIT, DEMO_DAILY_REQUEST_LIMIT
+from app.core.plans import (
+    ACTIVE_CLIENT_LIMITS,
+    DAILY_REQUEST_LIMIT,
+    DEMO_DAILY_REQUEST_LIMIT,
+    DEMO_MAX_ACTIVE_SERIES,
+    MAX_ACTIVE_SERIES,
+)
 from app.modules.clients.errors import ClientArchivedError
 from app.modules.clients.models import Client
 from app.modules.dashboard.cache import invalidates_summary
 from app.modules.firms.models import Firm, Membership
 from app.modules.firms.service import firm_today
 from app.modules.portal import links
+from app.modules.recurrence.periods import MAX_TITLE, first_period, next_boundary, titled
 from app.modules.reminders.schedule import next_reminder_at
 from app.modules.requests.models import (
     DocumentRequest,
+    Recurrence,
     RequestItem,
     RequestSeries,
     RequestStatus,
@@ -46,6 +55,8 @@ from app.modules.requests.models import (
 from app.modules.requests.schemas import (
     ClientRef,
     Progress,
+    RecurrenceIn,
+    RecurrenceOut,
     Reminders,
     RequestCreate,
     RequestDetail,
@@ -60,6 +71,7 @@ from app.modules.requests.schemas import (
 )
 from app.modules.requests.status import CLOSED_STATUSES, DONE_ITEM_STATUSES, RequestClosedError
 from app.modules.templates import service as templates_service
+from app.modules.templates.schemas import TemplateItemIn
 from app.modules.uploads.models import Upload
 
 if TYPE_CHECKING:  # sessions -> firms.service -> ...: a runtime import would be circular
@@ -67,6 +79,11 @@ if TYPE_CHECKING:  # sessions -> firms.service -> ...: a runtime import would be
 
 OPEN_STATUSES = ("draft", "sent", "in_progress")
 CHASING_STATUSES = ("sent", "in_progress")  # visible to the client, reminders running
+
+
+class RecurrenceLimitError(ConflictError):
+    code = "recurrence_limit_reached"
+    default_detail = "This practice has reached its limit of recurring requests."
 
 
 def is_overdue(status: str, due_date: date, today: date) -> bool:
@@ -239,7 +256,7 @@ def create_request(
     with tenant_session(firm_id) as db:
         # Lock order: firm -> memberships -> client -> request (member removal takes
         # memberships -> document_requests, archive client -> document_requests).
-        _check_daily_limit(db, firm_id)
+        check_daily_limit(db, firm_id)
         if not lock_member(db, firm_id, staff.user_id):
             raise ForbiddenError  # removed since the session was checked
         if data.assigned_user_id is not None:
@@ -264,25 +281,80 @@ def create_request(
             created_by=staff.user_id,
             **_reminder_columns(data.reminders.model_dump()),
         )
-        db.add(request)
-        db.flush()
-        db.execute(
-            insert(RequestItem),
-            [
-                {
-                    "firm_id": firm_id,
-                    "request_id": request.id,
-                    "position": position,
-                    **item.model_dump(),
-                }
-                for position, item in enumerate(items)
-            ],
-        )
+        if data.recurrence is not None:
+            _start_series(db, request, data.recurrence, data.template_id)
+        add_request(db, request, items)
         after_commit = send(db, request) if send is not None else None
         detail = to_detail(db, request)
     if after_commit is not None:
         after_commit()
     return detail
+
+
+def add_request(db: Session, request: DocumentRequest, items: Sequence[TemplateItemIn]) -> None:
+    db.add(request)
+    db.flush()
+    db.execute(
+        insert(RequestItem),
+        [
+            {
+                "firm_id": request.firm_id,
+                "request_id": request.id,
+                "position": position,
+                **item.model_dump(),
+            }
+            for position, item in enumerate(items)
+        ],
+    )
+
+
+MAX_DUE_OFFSET_DAYS = 90  # ck_request_series_due_offset_days_range
+
+
+def _start_series(
+    db: Session, request: DocumentRequest, recurrence: RecurrenceIn, template_id: UUID | None
+) -> None:
+    """Make a new request the first of a series: its period, title and due date set the
+    pattern (D-45). Call with the firm locked (`check_daily_limit`)."""
+    start = request.period_start
+    if start is None:  # the schema requires it
+        raise ValueError("a recurring request needs a period_start")
+    period = first_period(start, recurrence.every)
+    title = titled(request.title, period)
+    offset = (request.due_date - period.end).days
+    if request.period_end not in (None, period.end):
+        _refuse("period_end", "period_mismatch", f"This period ends on {period.end}.")
+    if not 1 <= offset <= MAX_DUE_OFFSET_DAYS:
+        message = f"Choose a due date 1 to {MAX_DUE_OFFSET_DAYS} days after {period.end}."
+        _refuse("due_date", "due_date_outside_period", message)
+    if len(title) > MAX_TITLE:
+        _refuse("title", "title_too_long", "Too long with the period added.")
+    is_demo = db.execute(select(Firm.is_demo).where(Firm.id == request.firm_id)).scalar_one()
+    running = db.execute(
+        select(func.count()).where(
+            RequestSeries.firm_id == request.firm_id, RequestSeries.active.is_(True)
+        )
+    ).scalar_one()
+    if running >= (DEMO_MAX_ACTIVE_SERIES if is_demo else MAX_ACTIVE_SERIES):
+        raise RecurrenceLimitError
+    series = RequestSeries(
+        firm_id=request.firm_id,
+        client_id=request.client_id,
+        template_id=template_id,
+        recurrence=recurrence.every,
+        anchor_date=start,
+        due_offset_days=offset,
+        lead_days=recurrence.lead_days,
+        # The second period's request goes out as that period ends.
+        next_period_start=next_boundary(start, recurrence.every, period.end + timedelta(days=1)),
+    )
+    db.add(series)
+    db.flush()
+    request.series_id, request.title, request.period_end = series.id, title, period.end
+
+
+def _refuse(field: str, code: str, message: str) -> NoReturn:
+    raise ValidationFailedError([FieldError(field=field, code=code, message=message)])
 
 
 def get_request(staff: StaffContext, request_id: UUID) -> RequestDetail:
@@ -458,7 +530,7 @@ def lock_member(db: Session, firm_id: UUID, user_id: UUID) -> bool:
     return found is not None
 
 
-def _check_daily_limit(db: Session, firm_id: UUID) -> None:
+def check_daily_limit(db: Session, firm_id: UUID) -> None:
     """`429` once the firm created its daily share of requests (counted under the firm lock)."""
     is_demo = db.execute(
         select(Firm.is_demo).where(Firm.id == firm_id).with_for_update(key_share=True)
@@ -543,6 +615,7 @@ def to_detail(db: Session, request: DocumentRequest) -> RequestDetail:
             ),
             "reminder_count": request.reminder_count,
             "next_reminder_at": request.next_reminder_at,
+            "recurrence": _recurrence(db, request),
             "sent_at": request.sent_at,
             "completed_at": request.completed_at,
             "cancelled_at": request.cancelled_at,
@@ -554,6 +627,23 @@ def to_detail(db: Session, request: DocumentRequest) -> RequestDetail:
         request=out,
         items=[RequestItemOut.model_validate(item) for item in items],
         uploads=_uploads(db, request),
+    )
+
+
+def _recurrence(db: Session, request: DocumentRequest) -> RecurrenceOut | None:
+    if request.series_id is None:
+        return None
+    series = db.scalars(
+        select(RequestSeries).where(
+            RequestSeries.firm_id == request.firm_id, RequestSeries.id == request.series_id
+        )
+    ).one()
+    sends_on = series.next_period_start - timedelta(days=series.lead_days)
+    return RecurrenceOut(
+        every=cast("Recurrence", series.recurrence),  # limited by a CHECK
+        lead_days=series.lead_days,
+        active=series.active,
+        next_send_on=sends_on if series.active else None,
     )
 
 

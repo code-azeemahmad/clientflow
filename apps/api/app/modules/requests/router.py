@@ -13,6 +13,7 @@ from app.core.plans import ITEM_WRITE_RATE, LINK_WRITE_RATE
 from app.modules.auth.sessions import StaffContext
 from app.modules.portal import sessions as portal_sessions
 from app.modules.portal.links import PREVIEW_LIFETIME
+from app.modules.recurrence import service as recurrence
 from app.modules.reminders import service as reminders
 from app.modules.requests import items, sending, service
 from app.modules.requests.schemas import (
@@ -127,6 +128,13 @@ def remind(request_id: UUID, request: Request, staff: LinkWriter) -> ReminderRes
     `409 request_not_sent`, `request_closed`, `nothing_to_remind`; `429` also past the daily
     email caps."""
     return reminders.nudge(staff, request_id, request_meta(request))
+
+
+@requests_router.post("/{request_id}/stop-recurrence", responses=_NOT_FOUND | _CONFLICT)
+def stop_recurrence(request_id: UUID, request: Request, staff: Staff) -> RequestDetail:
+    """Create no more requests in this series; this one is not changed.
+    `409 request_not_recurring` for a one-off request."""
+    return recurrence.stop(staff, request_id, request_meta(request))
 
 
 @requests_router.post("/{request_id}/preview-portal", responses=_NOT_FOUND | _CONFLICT)

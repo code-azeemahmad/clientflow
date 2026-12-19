@@ -39,7 +39,7 @@ IDs are stable: reference them in code comments, tests and commits (e.g. `test_f
 | FR-REQ-04 | Send: generates a portal link and queues the initial email. | M |
 | FR-REQ-05 | Staff can add/remove/reorder items (cannot remove an item with accepted uploads). | M |
 | FR-REQ-06 | Reject requires a note (≤ 1000 chars) and queues an `item_rejected` email to the client (rejections within 5 minutes share one email). A completed request queues `request_complete`. | M |
-| FR-REQ-07 | Recurrence (monthly/quarterly/annual): the next period's request is created `lead_days` before the period opens, sent automatically; idempotent per (series, period_start). | M |
+| FR-REQ-07 | Recurrence (monthly/quarterly/annual): each period's request is created and sent automatically as that period ends, `lead_days` before the next one starts, with the period in its title; staff can stop the series; idempotent per (series, period_start) (D-45). | M |
 | FR-REQ-08 | Cancel stops reminders and revokes portal links. | M |
 | FR-REQ-09 | Rotate portal link (old one revoked) and email the new one to the client. | M |
 | FR-REQ-10 | Dashboard summary: open, overdue, due in 7 days, awaiting review, completion %. | M |

@@ -28,6 +28,9 @@ ACTIVE_CLIENT_LIMITS: dict[str, int | None] = {
 # clients, so without it a script could fill the disk). Not a plan feature: same for paid plans.
 DAILY_REQUEST_LIMIT = 500
 DEMO_DAILY_REQUEST_LIMIT = 50
+# Recurring requests a firm may have running (abuse cap): the hourly scan reads all that are due.
+MAX_ACTIVE_SERIES = 500
+DEMO_MAX_ACTIVE_SERIES = 20
 
 # Rows a firm may keep (archived ones included: they stay on disk). Abuse caps, not plan
 # features (owner 2026-12-15): demo firms are anonymous, so they get far less.

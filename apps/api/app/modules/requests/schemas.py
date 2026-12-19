@@ -19,7 +19,7 @@ from pydantic_core import PydanticCustomError
 
 from app.core.pagination import DEFAULT_PAGE_SIZE, MAX_CURSOR_LENGTH, MAX_PAGE_SIZE
 from app.core.validation import clean_note, raw_cap
-from app.modules.requests.models import ItemStatus, RequestStatus
+from app.modules.requests.models import MAX_LEAD_DAYS, ItemStatus, Recurrence, RequestStatus
 from app.modules.templates.schemas import ItemTitle, TemplateItemIn
 from app.modules.uploads.models import UploaderKind
 from app.seed.catalog import MAX_ITEMS_PER_TEMPLATE
@@ -78,9 +78,29 @@ class RemindersUpdate(BaseModel):
         return self
 
 
+class RecurrenceIn(BaseModel):
+    """Repeat the request every period. Each one goes out as its period ends: `lead_days` before
+    the first day of the following period."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    every: Recurrence
+    lead_days: Annotated[int, Field(ge=0, le=MAX_LEAD_DAYS)] = 3
+
+
+class RecurrenceOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    every: Recurrence
+    lead_days: int
+    active: bool
+    next_send_on: date | None  # null once stopped
+
+
 class RequestCreate(BaseModel):
-    """A one-off request (recurrence arrives in T5.4, sending in P4): items come from exactly
-    one of `template_id` (copied) or `items`."""
+    """Items come from exactly one of `template_id` (copied) or `items`. With `recurrence`,
+    `period_start` is required, the period's end follows from it, and the title gets the period
+    added ("VAT return: Jan-Mar 2027")."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -96,6 +116,7 @@ class RequestCreate(BaseModel):
     due_date: date  # today or later in the firm's time zone (checked by the service)
     assigned_user_id: UUID | None = None
     reminders: Reminders = Reminders()
+    recurrence: RecurrenceIn | None = None
     send_now: bool = False  # create and send in one step
 
     @model_validator(mode="after")
@@ -105,6 +126,10 @@ class RequestCreate(BaseModel):
                 "template_or_items", "give exactly one of template_id or items"
             )
         _check_period(self.period_start, self.period_end)
+        if self.recurrence is not None and self.period_start is None:
+            raise PydanticCustomError(
+                "recurrence_needs_period", "a recurring request needs a period_start"
+            )
         return self
 
 
@@ -229,6 +254,7 @@ class RequestOut(BaseModel):
     reminders: Reminders
     reminder_count: int
     next_reminder_at: datetime | None
+    recurrence: RecurrenceOut | None  # null for a one-off request
     sent_at: datetime | None
     completed_at: datetime | None
     cancelled_at: datetime | None

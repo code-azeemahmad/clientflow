@@ -413,6 +413,16 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["requests"],
       }),
+      stopRecurrence: build.mutation<
+        StopRecurrenceApiResponse,
+        StopRecurrenceApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}/stop-recurrence`,
+          method: "POST",
+        }),
+        invalidatesTags: ["requests"],
+      }),
       listTemplates: build.query<ListTemplatesApiResponse, ListTemplatesApiArg>(
         {
           query: (queryArg) => ({
@@ -718,6 +728,11 @@ export type RemindApiArg = {
 export type SendRequestApiResponse =
   /** status 200 Successful Response */ SendResult;
 export type SendRequestApiArg = {
+  requestId: string;
+};
+export type StopRecurrenceApiResponse =
+  /** status 200 Successful Response */ RequestDetail;
+export type StopRecurrenceApiArg = {
   requestId: string;
 };
 export type ListTemplatesApiResponse =
@@ -1125,6 +1140,12 @@ export type RequestItemOut = {
   status_note: string | null;
   title: string;
 };
+export type RecurrenceOut = {
+  active: boolean;
+  every: "monthly" | "quarterly" | "annual";
+  lead_days: number;
+  next_send_on: string | null;
+};
 export type Reminders = {
   enabled?: boolean;
   interval_days?: number;
@@ -1146,6 +1167,7 @@ export type RequestOut = {
   period_end: string | null;
   period_start: string | null;
   progress: Progress;
+  recurrence: RecurrenceOut | null;
   reminder_count: number;
   reminders: Reminders;
   sent_at: string | null;
@@ -1178,6 +1200,10 @@ export type TemplateItemIn = {
   required?: boolean;
   title: string;
 };
+export type RecurrenceIn = {
+  every: "monthly" | "quarterly" | "annual";
+  lead_days?: number;
+};
 export type RequestCreate = {
   assigned_user_id?: string | null;
   client_id: string;
@@ -1185,6 +1211,7 @@ export type RequestCreate = {
   items?: TemplateItemIn[] | null;
   period_end?: string | null;
   period_start?: string | null;
+  recurrence?: RecurrenceIn | null;
   reminders?: Reminders;
   send_now?: boolean;
   template_id?: string | null;
@@ -1331,6 +1358,7 @@ export const {
   usePreviewPortalMutation,
   useRemindMutation,
   useSendRequestMutation,
+  useStopRecurrenceMutation,
   useListTemplatesQuery,
   useLazyListTemplatesQuery,
   useCreateTemplateMutation,

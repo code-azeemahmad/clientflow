@@ -99,7 +99,7 @@ def _remind_if_due(
         return None
     try:
         queued = outbox.queue_reminder(
-            db, request, _sender(db, request), now, number=request.reminder_count + 1
+            db, request, signer(db, request), now, number=request.reminder_count + 1
         )
     except (RateLimitedError, UpstreamUnavailableError) as exc:
         wait = exc.retry_after_seconds if isinstance(exc, RateLimitedError) else 0
@@ -164,8 +164,8 @@ def nudge(staff: StaffContext, request_id: UUID, request_meta: RequestMeta) -> R
     return result
 
 
-def _sender(db: Session, request: DocumentRequest) -> UUID:
-    """Who a reminder is from: whoever last emailed the link, else the assignee, else the
+def signer(db: Session, request: DocumentRequest) -> UUID:
+    """Who an automatic email is from: whoever last emailed the link, else the assignee, else the
     longest-standing owner (a firm always has one)."""
     members: dict[UUID, str] = {
         row.user_id: row.role

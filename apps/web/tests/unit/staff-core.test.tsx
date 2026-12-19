@@ -100,6 +100,7 @@ function detail(
       reminders: { enabled: true, interval_days: 3 },
       reminder_count: 0,
       next_reminder_at: null,
+      recurrence: null,
       sent_at: "2026-12-10T10:00:00Z",
       completed_at: null,
       cancelled_at: null,

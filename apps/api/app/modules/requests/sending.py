@@ -74,26 +74,21 @@ def send_request(staff: StaffContext, request_id: UUID, request_meta: RequestMet
         check_due_date(db, firm_id, request.due_date)  # a draft may have sat past its due date
         check_active_client_limit(db, firm_id, request.client_id)
         now = datetime.now(UTC)
-        queued, expires_at = mark_sent(db, staff, request, now, request_meta)
+        queued, expires_at = mark_sent(db, request, staff.user_id, now)
+        audit_request(db, staff, request, AuditAction.REQUEST_SENT, request_meta)
     outbox.dispatch(firm_id, queued)
     return SendResult(sent_at=now, email_status=email_status(queued), expires_at=expires_at)
 
 
 def mark_sent(
-    db: Session,
-    staff: StaffContext,
-    request: DocumentRequest,
-    now: datetime,
-    request_meta: RequestMeta,
+    db: Session, request: DocumentRequest, sender_user_id: UUID, now: datetime
 ) -> tuple[QueuedEmail, datetime]:
     """A checked, locked draft becomes `sent`, with its link and email. Returns the email (to
-    `outbox.dispatch` after the commit) and the link's expiry."""
+    `outbox.dispatch` after the commit) and the link's expiry. The caller audits it."""
     apply_status(request, "sent", now)
     request.updated_at = now
     request.next_reminder_at = next_reminder_at(request, firm_timezone(db, request.firm_id), now)
-    queued, expires_at = outbox.queue_link_email(db, request, staff.user_id, now, first=True)
-    audit_request(db, staff, request, AuditAction.REQUEST_SENT, request_meta)
-    return queued, expires_at
+    return outbox.queue_link_email(db, request, sender_user_id, now, first=True)
 
 
 def send_on_create(
@@ -103,7 +98,8 @@ def send_on_create(
     client limit."""
 
     def send(db: Session, request: DocumentRequest) -> Callable[[], None]:
-        queued, _ = mark_sent(db, staff, request, datetime.now(UTC), request_meta)
+        queued, _ = mark_sent(db, request, staff.user_id, datetime.now(UTC))
+        audit_request(db, staff, request, AuditAction.REQUEST_SENT, request_meta)
         return partial(outbox.dispatch, staff.firm_id, queued)
 
     return send

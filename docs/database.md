@@ -150,6 +150,8 @@ request_series(
   recurrence text NOT NULL CHECK (recurrence IN ('monthly','quarterly','annual')),
   anchor_date date NOT NULL, due_offset_days smallint NOT NULL DEFAULT 14 CHECK (due_offset_days BETWEEN 1 AND 90),
   lead_days smallint NOT NULL DEFAULT 3 CHECK (lead_days BETWEEN 0 AND 30),   -- 30 = MAX_LEAD_DAYS, used by due_recurrences()
+  -- next_period_start: the day after the period the NEXT request asks for; that request goes out lead_days
+  -- before it and is due due_offset_days after the period ends (D-45)
   next_period_start date NOT NULL, active bool NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(), UNIQUE (firm_id, id))
   INDEX (next_period_start) WHERE active

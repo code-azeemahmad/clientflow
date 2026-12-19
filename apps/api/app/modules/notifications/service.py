@@ -10,7 +10,7 @@ write here also filters by the signed-in user.
 """
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -27,7 +27,11 @@ from app.modules.notifications.models import Notification
 from app.modules.requests.models import DocumentRequest
 
 NotificationKind = Literal[
-    "upload_received", "upload_infected", "item_na_proposed", "request_complete"
+    "upload_received",
+    "upload_infected",
+    "item_na_proposed",
+    "request_complete",
+    "recurrence_blocked",
 ]
 MAX_TITLE = 200
 MAX_NAME = 80  # each name in a title, so two names and the wording still fit
@@ -108,6 +112,24 @@ def notify_if_completed(
         notify_request(db, request, "request_complete", actor_id=actor_id)
 
 
+def notify_recurrence_blocked(db: Session, request: DocumentRequest, period: date) -> None:
+    """The request after `request` waits for room in the plan. Once per `period`, read or not:
+    the caller tries every hour. Call with the series locked."""
+    payload = {"period": period.isoformat()}
+    told = db.execute(
+        select(Notification.id)
+        .where(
+            Notification.firm_id == request.firm_id,
+            Notification.kind == "recurrence_blocked",
+            Notification.link_path == f"/requests/{request.id}",
+            Notification.payload.contains(payload),
+        )
+        .limit(1)
+    ).first()
+    if told is None:
+        notify_request(db, request, "recurrence_blocked", payload=payload)
+
+
 def _recipients(db: Session, request: DocumentRequest, actor_id: UUID | None) -> list[UUID]:
     """The assignee, or every member when nobody is assigned (or the assignee is being removed
     right now); without the actor."""
@@ -142,6 +164,8 @@ def _title(kind: NotificationKind, client: str, item: str, request: str) -> str:
         "upload_infected": f"{client}'s file for {item or request} was infected and removed",
         "item_na_proposed": f"{client} says they don't have {item}",
         "request_complete": f"{client}: {request} is complete",
+        "recurrence_blocked": f"{client}: the request after {request} is waiting, because your"
+        " plan's active clients are all in use",
     }
     return titles[kind][:MAX_TITLE]
 

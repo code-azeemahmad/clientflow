@@ -188,7 +188,7 @@ def test_later_template_edits_do_not_change_a_request(
         ({"reminders": {"interval_days": 0}}, ("reminders.interval_days", "greater_than_equal")),
         ({"reminders": {"max_reminders": 21}}, ("reminders.max_reminders", "less_than_equal")),
         ({"reminders": {"quiet": True}}, ("reminders.quiet", "extra_forbidden")),
-        ({"recurrence": {"rule": "quarterly"}}, ("recurrence", "extra_forbidden")),  # T5.4
+        ({"recurrence": {"rule": "quarterly"}}, ("recurrence.every", "missing")),
         ({"send_now": "maybe"}, ("send_now", "bool_parsing")),
         ({"status": "sent"}, ("status", "extra_forbidden")),
     ],

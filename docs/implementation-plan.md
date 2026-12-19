@@ -136,7 +136,7 @@ Legend: 📁 files · ✅ done when.
 
 **T5.3 Reminder engine** — `reminders/service.py::next_reminder_at(request, now, firm_tz)` pure function (interval, due-date send, overdue interval, quiet hours Mon–Fri 09–17 firm tz, max count); set on send and after each reminder; `due_reminder_requests` function; tasks `scan_due` (beat 5 min) and `send_one` (`SELECT … FOR UPDATE`, re-check, idempotency key `reminder:{rid}:{n}`); manual nudge endpoint (1/h). ✅ 30-day freezegun timeline test; stop-on-complete test.
 
-**T5.4 Recurrence** — on create with `recurrence`, create `request_series` + first request; `recurrence.generate_due` (hourly) creates next request `lead_days` before `next_period_start`, copies items from template (or previous request), sends it, advances `next_period_start`; unique `(series_id, period_start)` makes it idempotent. ✅ 1-year quarterly test → exactly 4.
+**T5.4 Recurrence** — on create with `recurrence`, create `request_series` + first request; `recurrence.generate_due` (hourly) creates next request `lead_days` before `next_period_start` (the day after the period it asks for: D-45), copies items from template (or previous request), sends it, advances `next_period_start`; unique `(series_id, period_start)` makes it idempotent. ✅ 1-year quarterly test → exactly 4.
 
 **T5.5 Outbox UI** — `GET /outbox`, `GET /outbox/{id}/preview` (render template with context; portal link replaced by "Open as client" button); `/outbox` page with sandboxed iframe preview. ✅ tests.
 
