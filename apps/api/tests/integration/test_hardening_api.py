@@ -232,7 +232,8 @@ def test_archiving_a_client_is_audited_with_the_requests_it_cancelled(
     staff.post(f"{API}/clients/{client}/archive", json={"cancel_open_requests": True})
     staff.post(f"{API}/clients/{client}/archive")  # again: nothing new
 
-    assert _audit(firm_id) == [("client.archived", {"cancelled_request_ids": [str(open_request)]})]
+    details = {"cancelled_request_ids": [str(open_request)], "stopped_series_ids": []}
+    assert _audit(firm_id) == [("client.archived", details)]
 
 
 def test_item_not_applicable_note_change_and_removal_are_audited(

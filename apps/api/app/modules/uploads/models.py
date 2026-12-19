@@ -13,7 +13,7 @@ Only `clean` uploads are downloadable (T4.7); `pending_upload` rows older than 1
 through `stale_pending_uploads()` and marked `abandoned`.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal, get_args
 from uuid import UUID
 
@@ -54,6 +54,26 @@ def object_key(firm_id: UUID, request_id: UUID, upload_id: UUID) -> str:
     """The only key an upload row accepts: must stay in step with `_OBJECT_KEY_SQL` (the CHECK
     ck_uploads_object_key_matches_ids)."""
     return f"firms/{firm_id}/req/{request_id}/{upload_id}"
+
+
+# `/complete` takes seconds; a claim older than this was left by a crash (the hourly cleanup
+# abandons it).
+COMPLETING_FOR = timedelta(minutes=5)
+
+
+def is_completing(status: str, completed_at: datetime | None) -> bool:
+    """`/complete` is checking the file right now."""
+    return (
+        status == "pending_upload"
+        and completed_at is not None
+        and datetime.now(UTC) - completed_at < COMPLETING_FOR
+    )
+
+
+def shown_status(status: str, completed_at: datetime | None) -> str:
+    """The status people see: a file being completed is still stored as `pending_upload`, but
+    it has arrived, so it shows as `scanning`."""
+    return "scanning" if is_completing(status, completed_at) else status
 
 
 class Upload(Base):

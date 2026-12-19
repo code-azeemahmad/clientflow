@@ -44,6 +44,9 @@ def test_beat_only_triggers_the_scans_and_results_are_not_stored() -> None:
             "task": "uploads.expire_pending",
             "schedule": 3600,
         },
+        "reminders-scan-due": {"task": "reminders.scan_due", "schedule": 300},
+        "recurrence-generate-due": {"task": "recurrence.generate_due", "schedule": 3600},
+        "emails-requeue-stale": {"task": "emails.requeue_stale", "schedule": 300},
     }
     assert celery_app.conf.task_ignore_result is True
     assert celery_app.conf.result_backend is None
@@ -54,6 +57,9 @@ def test_tasks_are_registered() -> None:
 
     assert "emails.send_auth_email" in celery_app.tasks
     assert "portal.purge_expired_sessions" in celery_app.tasks
+    assert {"emails.send", "emails.requeue_stale"} <= set(celery_app.tasks)
+    assert {"reminders.scan_due", "reminders.send_one"} <= set(celery_app.tasks)
+    assert {"recurrence.generate_due", "recurrence.generate_one"} <= set(celery_app.tasks)
 
 
 def test_broker_is_valkey(monkeypatch: pytest.MonkeyPatch) -> None:

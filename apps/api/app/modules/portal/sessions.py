@@ -10,15 +10,16 @@ resolve a session looks the same to the caller.
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID
 
 import structlog
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import Row, delete, func, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.db import system_session, tenant_session
-from app.core.errors import ForbiddenError, NotFoundError
+from app.core.errors import ForbiddenError, NotFoundError, UnauthenticatedError
 from app.core.request_context import RequestMeta
 from app.core.security import hash_token, new_token
 from app.modules.audit.actions import AuditAction
@@ -58,6 +59,10 @@ class PortalContext:
         return self.link_id is None
 
 
+class PortalSessionError(UnauthenticatedError):
+    default_detail = "Your session has ended. Open the link from your email again."
+
+
 class PreviewReadOnlyError(ForbiddenError):
     code = "preview_read_only"
     default_detail = "This is a preview: clients upload here, staff cannot."
@@ -68,6 +73,55 @@ def require_client(portal: PortalContext) -> UUID:
     if portal.link_id is None:
         raise PreviewReadOnlyError
     return portal.link_id
+
+
+def lock_live_link(db: Session, portal: PortalContext) -> None:
+    """Check again, under a lock, that the session's link still works: it may have been
+    replaced or revoked since the cookie was resolved. Every portal write calls this after
+    locking the request (lock order request -> link). FOR SHARE waits for a revoke in
+    progress; a revoke that comes later waits for this write."""
+    live = db.execute(
+        select(PortalLink.id)
+        .where(
+            PortalLink.firm_id == portal.firm_id,
+            PortalLink.id == require_client(portal),
+            PortalLink.revoked_at.is_(None),
+            PortalLink.expires_at > func.now(),
+        )
+        .with_for_update(read=True)
+    ).scalar_one_or_none()
+    if live is None:
+        raise PortalSessionError
+
+
+def audit_client(  # noqa: PLR0913 - what audit.record needs
+    db: Session,
+    portal: PortalContext,
+    action: AuditAction,
+    entity: Entity,
+    request_meta: RequestMeta,
+    *,
+    metadata: dict[str, Any] | None = None,
+) -> None:
+    """Record what a client did, with the link and the visit it came through."""
+    record(
+        db,
+        portal.firm_id,
+        Actor.client(portal.client_id),
+        action,
+        entity,
+        metadata={
+            "request_id": str(portal.request_id),
+            **_came_through(require_client(portal), portal.session_id),
+            **(metadata or {}),
+        },
+        request_meta=request_meta,
+    )
+
+
+def _came_through(link_id: UUID, session_id: UUID) -> dict[str, str]:
+    # `visit_id` is the portal session's id: the audit log redacts keys named "session".
+    return {"link_id": str(link_id), "visit_id": str(session_id)}
 
 
 @dataclass(frozen=True)
@@ -120,18 +174,17 @@ def start(raw_token: str, request_meta: RequestMeta) -> StartedSession:
             raise PortalLinkInvalidError
         token, token_hash = new_token()
         now = datetime.now(UTC)
-        db.add(
-            PortalSession(
-                firm_id=found.firm_id,
-                request_id=request_id,
-                link_id=found.link_id,
-                token_hash=token_hash,
-                created_at=now,  # one clock with expires_at: the CHECK compares them
-                expires_at=now + SLIDING_LIFETIME,
-                ip=request_meta.ip,
-                user_agent=request_meta.user_agent,
-            )
+        session = PortalSession(
+            firm_id=found.firm_id,
+            request_id=request_id,
+            link_id=found.link_id,
+            token_hash=token_hash,
+            created_at=now,  # one clock with expires_at: the CHECK compares them
+            expires_at=now + SLIDING_LIFETIME,
+            ip=request_meta.ip,
+            user_agent=request_meta.user_agent,
         )
+        db.add(session)
         db.flush()
         record(
             db,
@@ -139,6 +192,7 @@ def start(raw_token: str, request_meta: RequestMeta) -> StartedSession:
             Actor.client(found.client_id),
             AuditAction.PORTAL_SESSION_STARTED,
             Entity("request", request_id),
+            metadata=_came_through(found.link_id, session.id),
             request_meta=request_meta,
         )
         firm_name, title = db.execute(
@@ -153,11 +207,7 @@ def resolve(raw_token: str) -> PortalContext | None:
     """The live portal session behind a cookie, or None. A client session slides."""
     if not well_formed(raw_token):
         return None
-    with system_session() as db:
-        found = db.execute(
-            text("SELECT portal_session_id, firm_id FROM resolve_portal_session(:h)"),
-            {"h": hash_token(raw_token)},
-        ).one_or_none()
+    found = _lookup(raw_token)
     if found is None:
         return None
     with tenant_session(found.firm_id) as db:
@@ -190,6 +240,15 @@ def resolve(raw_token: str) -> PortalContext | None:
         link_id=row.link_id,
         client_id=row.client_id,
     )
+
+
+def _lookup(raw_token: str) -> Row[Any] | None:
+    """The live session's `portal_session_id` and `firm_id` (before any firm is known)."""
+    with system_session() as db:
+        return db.execute(
+            text("SELECT portal_session_id, firm_id FROM resolve_portal_session(:h)"),
+            {"h": hash_token(raw_token)},
+        ).one_or_none()
 
 
 def _slide(
@@ -228,8 +287,27 @@ def end_token(raw_token: str) -> None:
         end(portal)
 
 
+def end_preview(raw_token: str) -> None:
+    """End the staff preview behind a browser's portal cookie, whoever opened it: somebody is
+    signing in there. A client's own session is left alone."""
+    if not well_formed(raw_token):
+        return
+    found = _lookup(raw_token)
+    if found is None:
+        return
+    with tenant_session(found.firm_id) as db:
+        db.execute(
+            delete(PortalSession).where(
+                PortalSession.firm_id == found.firm_id,
+                PortalSession.id == found.portal_session_id,
+                PortalSession.created_by_staff.is_not(None),
+            )
+        )
+
+
 def end_staff_previews(db: Session, firm_id: UUID, user_id: UUID) -> None:
-    """Delete a staff member's previews in the transaction's firm (logout, password reset)."""
+    """Delete a staff member's previews in the transaction's firm (sign-in, logout, password
+    reset)."""
     db.execute(
         delete(PortalSession).where(
             PortalSession.firm_id == firm_id, PortalSession.created_by_staff == user_id

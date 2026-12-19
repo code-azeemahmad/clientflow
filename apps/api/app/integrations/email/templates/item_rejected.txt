@@ -1,0 +1,15 @@
+Hello {{ client_name }},
+
+{{ staff_name }} at {{ firm_name }} looked at what you sent for {{ request_title }} and needs {{ "a replacement" if items | length == 1 else "replacements" }}:
+{% for item in items %}
+- {{ item.title }}
+  {{ item.note | indent(2) }}
+{% endfor %}
+Upload from your phone or computer, no account needed:
+
+{{ link }}
+
+This link is private: anyone who has it can open the request, so please do not forward it.
+{%- if can_reply %}
+Questions? Reply to this email.
+{%- endif %}

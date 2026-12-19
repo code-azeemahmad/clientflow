@@ -10,7 +10,7 @@ and removing the member unassigns. `created_by`/`reviewed_by` are history and re
 Request status `complete` is derived by `requests/service.py::recompute_status()` (T3.5).
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Literal, get_args
 from uuid import UUID
 
@@ -39,8 +39,9 @@ ITEM_STATUSES = get_args(ItemStatus)
 
 
 class RequestSeries(Base):
-    """A recurring request: `recurrence.generate_due` (T5.4) creates the next period's request
-    `lead_days` before `next_period_start`, found through `due_recurrences(today)`."""
+    """A recurring request. `next_period_start` is the day after the period the next request
+    asks for: `recurrence.generate_due` creates and sends that request `lead_days` before it
+    (found through `due_recurrences(today)`), due `due_offset_days` after the period ends."""
 
     __tablename__ = "request_series"
     __table_args__ = (
@@ -80,6 +81,10 @@ class RequestSeries(Base):
     next_period_start: Mapped[date]
     active: Mapped[bool] = mapped_column(server_default=true())
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    @property
+    def next_send_on(self) -> date:
+        return self.next_period_start - timedelta(days=self.lead_days)
 
 
 class DocumentRequest(Base):

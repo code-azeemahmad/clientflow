@@ -13,11 +13,15 @@ from app.core.plans import ITEM_WRITE_RATE, LINK_WRITE_RATE
 from app.modules.auth.sessions import StaffContext
 from app.modules.portal import sessions as portal_sessions
 from app.modules.portal.links import PREVIEW_LIFETIME
+from app.modules.recurrence import service as recurrence
+from app.modules.reminders import service as reminders
 from app.modules.requests import items, sending, service
 from app.modules.requests.schemas import (
     ItemUpdate,
-    PortalLinkOut,
+    LinkEmailOut,
     PreviewOut,
+    RecurringList,
+    ReminderResult,
     RequestCreate,
     RequestDetail,
     RequestListQuery,
@@ -39,6 +43,12 @@ _CONFLICT: dict[int | str, dict[str, Any]] = {
 }
 _PLAN_LIMIT: dict[int | str, dict[str, Any]] = {
     HTTPStatus.PAYMENT_REQUIRED.value: {"model": Problem, "description": "Plan limit reached"},
+}
+_EMAIL_LIMIT: dict[int | str, dict[str, Any]] = {
+    HTTPStatus.TOO_MANY_REQUESTS.value: {
+        "model": Problem,
+        "description": "Rate limited (email or daily caps)",
+    },
 }
 
 
@@ -66,12 +76,19 @@ def list_requests(query: Annotated[RequestListQuery, Query()], staff: Staff) -> 
 @requests_router.post(
     "",
     status_code=HTTPStatus.CREATED,
-    responses=_NOT_FOUND | _CONFLICT | _PLAN_LIMIT,
+    responses=_NOT_FOUND | _CONFLICT | _PLAN_LIMIT | _EMAIL_LIMIT,
 )
-def create_request(body: RequestCreate, staff: Staff) -> RequestDetail:
+def create_request(body: RequestCreate, request: Request, staff: Staff) -> RequestDetail:
     """A draft request from a template or ad hoc items; `402` when the plan's active clients
-    are all in use."""
-    return service.create_request(staff, body)
+    are all in use. `send_now` also sends it, as `POST /requests/{id}/send` does."""
+    send = sending.send_on_create(staff, request_meta(request)) if body.send_now else None
+    return service.create_request(staff, body, send, request_meta(request))
+
+
+@requests_router.get("/recurring")  # before `/{request_id}`, which would take it as an id
+def list_recurring(staff: Staff) -> RecurringList:
+    """Requests that repeat until stopped, the next to go out first."""
+    return recurrence.list_running(staff)
 
 
 @requests_router.get("/{request_id}", responses=_NOT_FOUND)
@@ -87,23 +104,44 @@ def update_request(request_id: UUID, body: RequestUpdate, staff: Staff) -> Reque
 
 
 @requests_router.post("/{request_id}/cancel", responses=_NOT_FOUND | _CONFLICT)
-def cancel_request(request_id: UUID, staff: Staff) -> RequestDetail:
+def cancel_request(request_id: UUID, request: Request, staff: Staff) -> RequestDetail:
     """Cancel (reminders stop); `409 request_closed` when complete."""
-    return service.cancel_request(staff, request_id)
+    return service.cancel_request(staff, request_id, request_meta(request))
 
 
-@requests_router.post("/{request_id}/send", responses=_NOT_FOUND | _CONFLICT | _PLAN_LIMIT)
+@requests_router.post(
+    "/{request_id}/send", responses=_NOT_FOUND | _CONFLICT | _PLAN_LIMIT | _EMAIL_LIMIT
+)
 def send_request(request_id: UUID, request: Request, staff: LinkWriter) -> SendResult:
-    """Send a draft and create its portal link. The URL is returned once and never stored:
-    copy it to the client (P5 emails it). `409 request_already_sent`, `request_closed`."""
+    """Send a draft: the client is emailed a private portal link, which is never returned.
+    `409 request_already_sent`, `request_closed`; `429` past the daily email caps."""
     return sending.send_request(staff, request_id, request_meta(request))
 
 
-@requests_router.post("/{request_id}/portal-link", responses=_NOT_FOUND | _CONFLICT)
-def rotate_portal_link(request_id: UUID, request: Request, staff: LinkWriter) -> PortalLinkOut:
-    """Replace the portal link: the old link and its sessions stop working at once.
+@requests_router.post("/{request_id}/portal-link", responses=_NOT_FOUND | _CONFLICT | _EMAIL_LIMIT)
+def rotate_portal_link(request_id: UUID, request: Request, staff: LinkWriter) -> LinkEmailOut:
+    """Email the client a new link: the old one and its sessions stop working at once.
     `409 request_not_sent` for a draft, `request_closed` once cancelled."""
     return sending.rotate_link(staff, request_id, request_meta(request))
+
+
+@requests_router.post(
+    "/{request_id}/remind",
+    status_code=HTTPStatus.ACCEPTED,
+    responses=_NOT_FOUND | _CONFLICT | _EMAIL_LIMIT,
+)
+def remind(request_id: UUID, request: Request, staff: LinkWriter) -> ReminderResult:
+    """Email the client what is still missing, now; at most once an hour per request.
+    `409 request_not_sent`, `request_closed`, `nothing_to_remind`; `429` also past the daily
+    email caps."""
+    return reminders.nudge(staff, request_id, request_meta(request))
+
+
+@requests_router.post("/{request_id}/stop-recurrence", responses=_NOT_FOUND | _CONFLICT)
+def stop_recurrence(request_id: UUID, request: Request, staff: Staff) -> RequestDetail:
+    """Create no more requests in this series; this one is not changed.
+    `409 request_not_recurring` for a one-off request."""
+    return recurrence.stop(staff, request_id, request_meta(request))
 
 
 @requests_router.post("/{request_id}/preview-portal", responses=_NOT_FOUND | _CONFLICT)

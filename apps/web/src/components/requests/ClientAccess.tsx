@@ -7,37 +7,39 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import {
-  api,
   usePreviewPortalMutation,
-  type PortalLinkOut,
+  useRemindMutation,
+  useRotatePortalLinkMutation,
+  useSendRequestMutation,
+  type LinkEmailOut,
   type RequestOut,
 } from "@/lib/api/generated";
-import { errorMessage } from "@/lib/forms";
-import { useAppDispatch } from "@/store";
+import { errorMessage, statusOf } from "@/lib/forms";
+import { isClosed } from "@/lib/status";
 
-import { ClientLink } from "./ClientLink";
-
-// Untracked: the store never holds the answer, which carries the link.
-const UNTRACKED = { track: false } as const;
+const REMINDER_LIMIT =
+  "You can send one reminder an hour by hand, and emails have a daily limit. Try again later.";
 
 /**
- * Send a draft, replace the client's link, or see what the client sees. The API gives a link
- * once; it is kept only in this component.
- * TODO(T5.1): the link goes out by email and the API stops returning it; drop `ClientLink`.
+ * Send a draft, email the client a reminder or a new link, or see what the client sees. The link goes out
+ * by email only: staff never see it.
  */
 export function ClientAccess({ request }: { request: RequestOut }) {
   const router = useRouter();
-  const dispatch = useAppDispatch();
-  const [linking, setLinking] = useState(false);
+  const [send, sending] = useSendRequestMutation();
+  const [rotate, rotating] = useRotatePortalLinkMutation();
   const [preview, previewing] = usePreviewPortalMutation();
-  const [link, setLink] = useState<PortalLinkOut>();
+  const [remind, reminding] = useRemindMutation();
+  const [notice, setNotice] = useState<string>();
   const [replacing, setReplacing] = useState(false);
   const [error, setError] = useState<string>();
   const draft = request.status === "draft";
+  const chasing = !draft && !isClosed(request.status);
   const name = request.client.display_name;
 
   async function run(call: () => Promise<void>) {
     setError(undefined);
+    setNotice(undefined);
     try {
       await call();
     } catch (callError) {
@@ -45,35 +47,37 @@ export function ClientAccess({ request }: { request: RequestOut }) {
     }
   }
 
-  async function runLink(call: () => Promise<void>) {
-    setLinking(true);
-    await run(call);
-    setLinking(false);
+  function announce(status: LinkEmailOut["email_status"], what: string) {
+    setNotice(
+      status === "suppressed"
+        ? "Demo practices send no email. Open it under “Emails to the client” to see what they would get."
+        : `We are emailing ${name} ${what}.`,
+    );
   }
 
   const sendIt = () =>
-    runLink(async () => {
-      const { url, expires_at } = await dispatch(
-        api.endpoints.sendRequest.initiate(
-          { requestId: request.id },
-          UNTRACKED,
-        ),
-      ).unwrap();
-      setLink({ url, expires_at });
+    run(async () => {
+      const sent = await send({ requestId: request.id }).unwrap();
+      announce(sent.email_status, "a private link");
     });
 
   const replaceIt = () =>
-    runLink(async () => {
-      setLink(
-        await dispatch(
-          api.endpoints.rotatePortalLink.initiate(
-            { requestId: request.id },
-            UNTRACKED,
-          ),
-        ).unwrap(),
-      );
+    run(async () => {
+      const sent = await rotate({ requestId: request.id }).unwrap();
+      announce(sent.email_status, "a new private link");
       setReplacing(false);
     });
+
+  async function remindNow() {
+    setError(undefined);
+    setNotice(undefined);
+    const { data, error: failed } = await remind({ requestId: request.id });
+    if (data) announce(data.email_status, "a reminder");
+    else if (failed)
+      setError(
+        statusOf(failed) === 429 ? REMINDER_LIMIT : errorMessage(failed),
+      );
+  }
 
   const openPreview = () =>
     run(async () => {
@@ -90,23 +94,23 @@ export function ClientAccess({ request }: { request: RequestOut }) {
           : `${name} uses a private link to send documents, without an account.`}
       </p>
       {error ? <Alert tone="danger">{error}</Alert> : null}
-      {link ? <ClientLink link={link} clientName={name} /> : null}
+      {notice ? <Alert tone="info">{notice}</Alert> : null}
       {replacing ? (
         <div
           role="group"
-          aria-label="Replace the client's link?"
+          aria-label="Email the client a new link?"
           className="flex flex-wrap items-center gap-2"
         >
           <span className="text-sm">
-            The current link stops working at once. Replace it?
+            The current link stops working at once. Email a new one?
           </span>
           <Button
             variant="danger"
             autoFocus
-            loading={linking}
+            loading={rotating.isLoading}
             onClick={() => void replaceIt()}
           >
-            Replace link
+            Email new link
           </Button>
           <Button variant="ghost" onClick={() => setReplacing(false)}>
             Keep it
@@ -115,14 +119,23 @@ export function ClientAccess({ request }: { request: RequestOut }) {
       ) : (
         <div className="flex flex-wrap gap-2">
           {draft ? (
-            <Button loading={linking} onClick={() => void sendIt()}>
+            <Button loading={sending.isLoading} onClick={() => void sendIt()}>
               Send to client
             </Button>
           ) : (
             <Button variant="secondary" onClick={() => setReplacing(true)}>
-              Get a new link
+              Email a new link
             </Button>
           )}
+          {chasing ? (
+            <Button
+              variant="secondary"
+              loading={reminding.isLoading}
+              onClick={() => void remindNow()}
+            >
+              Send reminder now
+            </Button>
+          ) : null}
           <Button
             variant="secondary"
             loading={previewing.isLoading}

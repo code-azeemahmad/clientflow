@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -100,6 +100,7 @@ function detail(
       reminders: { enabled: true, interval_days: 3 },
       reminder_count: 0,
       next_reminder_at: null,
+      recurrence: null,
       sent_at: "2026-12-10T10:00:00Z",
       completed_at: null,
       cancelled_at: null,
@@ -122,6 +123,7 @@ function detail(
       },
     ],
     uploads: [],
+    emails: [],
   };
 }
 
@@ -506,6 +508,13 @@ function wizardRoutes(overrides: Record<string, unknown> = {}) {
     "GET /api/v1/doc-types": DOC_TYPES,
     "GET /api/v1/firm/members": MEMBERS,
     "POST /api/v1/requests": { status: 201, body: detail("missing") },
+    "GET /api/v1/firm": {
+      status: 200,
+      body: {
+        timezone: "Europe/London",
+        reminder_defaults: { enabled: true, interval_days: 5 },
+      },
+    },
     ...overrides,
   } as Record<string, FakeResponse | FakeResponse[]>;
 }
@@ -528,10 +537,14 @@ describe("new request wizard", () => {
 
     expect(screen.getByLabelText("Title")).toHaveValue("UK year-end"); // suggested
     await user.click(screen.getByRole("button", { name: "Continue" }));
+    // The template repeats every year: a period is needed, and the due date must follow it.
+    expect(
+      await screen.findByText("Enter when the first period starts."),
+    ).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Repeats"), "none");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText("Check and create")).toBeInTheDocument();
-    await user.click(
-      screen.getByRole("button", { name: "Create draft request" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
 
     await waitFor(() =>
       expect(router.push).toHaveBeenCalledWith(`/requests/${REQUEST_ID}`),
@@ -543,7 +556,9 @@ describe("new request wizard", () => {
       template_id: TEMPLATE_ID,
       title: "UK year-end",
       assigned_user_id: null,
-      reminders: { enabled: true, interval_days: 3 },
+      reminders: { enabled: true, interval_days: 5 }, // the practice's default
+      recurrence: null,
+      send_now: false,
     });
     expect(body).not.toHaveProperty("items");
   });
@@ -556,6 +571,7 @@ describe("new request wizard, problems", () => {
     await screen.findByRole("option", { name: "UK year-end (8 items)" });
     await user.selectOptions(screen.getByLabelText("Template"), TEMPLATE_ID);
     await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.selectOptions(screen.getByLabelText("Repeats"), "none");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await screen.findByText("Check and create");
   }
@@ -577,9 +593,7 @@ describe("new request wizard, problems", () => {
     renderWithStore(<RequestWizard />);
     await reachReview(user);
 
-    await user.click(
-      screen.getByRole("button", { name: "Create draft request" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Create and send" }));
 
     expect(await screen.findByText("Due within 2 years")).toBeInTheDocument();
     expect(screen.getByText("Step 3 of 4: Dates and reminders")).toHaveFocus();
@@ -587,6 +601,48 @@ describe("new request wizard, problems", () => {
       "Some answers need another look.",
     );
     expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("creates nothing past a daily limit, and offers the draft", async () => {
+    window.history.replaceState(null, "", `/requests/new?client=${CLIENT_ID}`);
+    const calls = stubApi(
+      wizardRoutes({
+        "POST /api/v1/requests": [
+          problem(429, "rate_limited"),
+          { status: 201, body: detail("missing") },
+        ],
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithStore(<RequestWizard />);
+    await reachReview(user);
+
+    await user.click(screen.getByRole("button", { name: "Create and send" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /A daily limit is reached.*Save it as a draft/,
+    );
+    await user.click(screen.getByRole("button", { name: "Save as draft" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    const sent = calls
+      .filter((call) => call.route === "POST /api/v1/requests")
+      .map((call) => (call.body as { send_now: boolean }).send_now);
+    expect(sent).toEqual([true, false]);
+  });
+
+  it("does not send on a double click that started on the step before", async () => {
+    window.history.replaceState(null, "", `/requests/new?client=${CLIENT_ID}`);
+    const calls = stubApi(wizardRoutes());
+    const user = userEvent.setup();
+    renderWithStore(<RequestWizard />);
+    await reachReview(user);
+
+    const send = screen.getByRole("button", { name: "Create and send" });
+    fireEvent.click(send, { detail: 2 });
+    expect(calls.some((call) => call.route.startsWith("POST"))).toBe(false);
+
+    fireEvent.click(send, { detail: 1 });
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
   });
 
   it("drops an archived client named in the link", async () => {

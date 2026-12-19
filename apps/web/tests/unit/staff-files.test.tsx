@@ -86,6 +86,7 @@ function detail(
       reminders: { enabled: true, interval_days: 3 },
       reminder_count: 0,
       next_reminder_at: null,
+      recurrence: null,
       sent_at: null,
       completed_at: null,
       cancelled_at: null,
@@ -97,6 +98,7 @@ function detail(
       item("payroll", "Payroll", "missing"),
     ],
     uploads,
+    emails: [],
   };
 }
 
@@ -110,6 +112,27 @@ afterEach(() => {
 });
 
 describe("files on a request", () => {
+  it("says why a file was sent again", async () => {
+    stubApi({
+      [`GET /api/v1/requests/${REQUEST_ID}`]: ok(
+        detail([], {
+          items: [
+            {
+              ...item("bank", "Bank statements", "received"),
+              status_note: "Send March too.",
+            },
+          ],
+        }),
+      ),
+    });
+    show();
+
+    expect(
+      await screen.findByText("Sent again after you asked:"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Send March too\./)).toBeInTheDocument();
+  });
+
   const PREVIEW = `GET /api/v1/uploads/${UPLOAD_ID}/preview-url`;
   const URL_ = {
     url: "https://storage.example/inline",
@@ -341,9 +364,9 @@ describe("files on a request", () => {
 });
 
 describe("the client's link", () => {
-  const LINK = "https://app.example/p/secret-token";
+  const EXPIRES = "2027-01-28T23:59:59Z";
 
-  it("sends a draft and shows the link to copy", async () => {
+  it("sends a draft and says the link was emailed", async () => {
     stubApi({
       ...BASE,
       [REQUEST_ROUTE]: [
@@ -352,40 +375,41 @@ describe("the client's link", () => {
       ],
       [`POST /api/v1/requests/${REQUEST_ID}/send`]: ok({
         sent_at: "2026-12-18T10:00:00Z",
-        url: LINK,
-        expires_at: "2027-01-28T23:59:59Z",
+        email_status: "queued",
+        expires_at: EXPIRES,
       }),
     });
-    const user = userEvent.setup();
-    const { store } = show();
-    await user.click(
+    show();
+    await userEvent.click(
       await screen.findByRole("button", { name: "Send to client" }),
     );
-    expect(await screen.findByLabelText("Client link")).toHaveValue(LINK);
+    expect(
+      await screen.findByText(/We are emailing .+ a private link/),
+    ).toBeInTheDocument();
     // Still there once the refetched request is no longer a draft.
     expect(
-      await screen.findByRole("button", { name: "Get a new link" }),
+      await screen.findByRole("button", { name: "Email a new link" }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Copy link" }));
-    expect(await screen.findByText("Link copied.")).toBeInTheDocument();
-    expect(await navigator.clipboard.readText()).toBe(LINK);
-    expect(JSON.stringify(store.getState())).not.toContain("secret-token");
   });
 
-  it("replaces the link only after confirming", async () => {
+  it("emails a new link only after confirming", async () => {
     const route = `POST /api/v1/requests/${REQUEST_ID}/portal-link`;
     const calls = stubApi({
       ...BASE,
       [REQUEST_ROUTE]: ok(detail([])),
-      [route]: ok({ url: LINK, expires_at: "2027-01-28T23:59:59Z" }),
+      [route]: ok({ email_status: "suppressed", expires_at: EXPIRES }),
     });
     show();
     await userEvent.click(
-      await screen.findByRole("button", { name: "Get a new link" }),
+      await screen.findByRole("button", { name: "Email a new link" }),
     );
     expect(calls.some((call) => call.route === route)).toBe(false);
-    await userEvent.click(screen.getByRole("button", { name: "Replace link" }));
-    expect(await screen.findByLabelText("Client link")).toHaveValue(LINK);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Email new link" }),
+    );
+    expect(
+      await screen.findByText(/Demo practices send no email/),
+    ).toBeInTheDocument();
   });
 
   it("opens the preview as the client", async () => {

@@ -9,7 +9,12 @@ import http.client
 import json
 import re
 
-from app.integrations.email.base import EmailError, EmailMessage, EmailRejectedError
+from app.integrations.email.base import (
+    EmailError,
+    EmailMessage,
+    EmailQuotaError,
+    EmailRejectedError,
+)
 
 API_HOST = "api.resend.com"
 TIMEOUT_SECONDS = 10.0
@@ -19,7 +24,8 @@ _ERROR_NAME = re.compile(r"[a-z_]{1,64}")
 # A 409 is only worth retrying for these (a reused idempotency key with another payload is
 # not), and a 408 or 429 unless a daily or monthly quota is used up.
 _TRANSIENT_CONFLICTS = frozenset({"concurrent_idempotent_requests", "resource_locked"})
-_EXHAUSTED_QUOTAS = frozenset({"daily_quota_exceeded", "monthly_quota_exceeded"})
+_DAILY_QUOTA = "daily_quota_exceeded"
+_EXHAUSTED_QUOTAS = frozenset({_DAILY_QUOTA, "monthly_quota_exceeded"})
 _THROTTLED = frozenset({408, 429})  # also sent by proxies, with any body
 _CONFLICT = 409
 _SERVER_ERROR = 500
@@ -35,8 +41,7 @@ class ResendEmailSender:
         if status in _SUCCESS:
             return
         name = _error_name(body)
-        error = EmailError if _is_transient(status, name) else EmailRejectedError
-        raise error(f"resend returned {status} ({name})")
+        raise _error_type(status, name)(f"resend returned {status} ({name})")
 
     def _post(self, message: EmailMessage) -> tuple[int, bytes]:
         headers = {
@@ -46,13 +51,17 @@ class ResendEmailSender:
         }
         if message.idempotency_key is not None:
             headers["Idempotency-Key"] = message.idempotency_key
-        payload = {
+        payload: dict[str, object] = {
             "from": message.sender,
             "to": [message.to],
             "subject": message.subject,
             "text": message.text,
             "html": message.html,
         }
+        if message.reply_to is not None:
+            payload["reply_to"] = message.reply_to
+        if message.unsubscribe is not None:
+            payload["headers"] = {"List-Unsubscribe": message.unsubscribe}
         connection = http.client.HTTPSConnection(API_HOST, timeout=TIMEOUT_SECONDS)
         try:
             connection.request("POST", "/emails", json.dumps(payload).encode(), headers)
@@ -64,6 +73,12 @@ class ResendEmailSender:
             raise EmailRejectedError("resend request is invalid (check the API key)") from None
         finally:
             connection.close()
+
+
+def _error_type(status: int, name: str) -> type[EmailError]:
+    if _is_transient(status, name):
+        return EmailError
+    return EmailQuotaError if name == _DAILY_QUOTA else EmailRejectedError
 
 
 def _is_transient(status: int, name: str) -> bool:

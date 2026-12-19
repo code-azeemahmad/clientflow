@@ -55,7 +55,13 @@ function file(
   state: PortalUpload["state"],
   overrides: Partial<PortalUpload> = {},
 ): PortalUpload {
-  return { id: UPLOAD_ID, filename: "march.pdf", state, ...overrides };
+  return {
+    id: UPLOAD_ID,
+    filename: "march.pdf",
+    state,
+    removable: true,
+    ...overrides,
+  };
 }
 
 function view(
@@ -367,6 +373,39 @@ describe("the request page", () => {
     expect(calls.find((call) => call.route === route)?.body).toEqual({
       note: "No employees.",
     });
+  });
+
+  it("offers Remove only for files sent from this link", async () => {
+    stubApi({
+      "GET /api/v1/auth/csrf": CSRF,
+      [VIEW_ROUTE]: ok(
+        view([
+          item({
+            status: "received",
+            allow_multiple: true,
+            uploads: [
+              file("looks_good"),
+              file("looks_good", {
+                id: "older",
+                filename: "april.pdf",
+                removable: false,
+              }),
+            ],
+          }),
+        ]),
+      ),
+    });
+    renderWithStore(<PortalRequest />);
+
+    expect(
+      await screen.findByRole("button", { name: "Remove march.pdf" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Remove april.pdf" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getAllByText(/ask your accountant to remove it/),
+    ).toHaveLength(1);
   });
 
   it("is read-only in a preview and goes back to the request", async () => {

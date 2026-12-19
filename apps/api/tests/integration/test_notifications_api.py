@@ -14,6 +14,7 @@ from sqlalchemy import Connection, delete, select, update
 
 from app.core.config import get_settings
 from app.core.db import tenant_session
+from app.core.request_context import RequestMeta
 from app.core.security import hash_token
 from app.integrations.scanner.fake import EICAR
 from app.integrations.storage import get_storage
@@ -256,7 +257,7 @@ def test_a_client_saying_they_dont_have_a_document_is_reported(env: Env) -> None
     link_id = make_portal_link(env.firm_id, request_id)
     portal = PortalContext(uuid4(), env.firm_id, request_id, link_id, env.client_id)
 
-    propose_not_applicable(portal, item_id, "I was self-employed all year")
+    propose_not_applicable(portal, item_id, "I was self-employed all year", RequestMeta())
 
     assert _inbox(env.firm_id) == [
         (env.member_id, "item_na_proposed", "Acme Ltd says they don't have P60")

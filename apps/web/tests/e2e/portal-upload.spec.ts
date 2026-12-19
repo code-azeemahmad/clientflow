@@ -1,6 +1,6 @@
 /**
  * The client's journey against the local stack (`make dev`; fake scanner, moto storage):
- * staff create and send a request -> the client opens the link without an account, uploads a
+ * staff create and send a request -> the client opens the emailed link without an account, uploads a
  * PDF and says they don't have the other document -> the scan passes -> staff see the bell,
  * preview and accept -> the client sees it is all done.
  */
@@ -8,6 +8,7 @@ import { expect, test } from "@playwright/test";
 
 import { signUpOwner } from "./support/onboarding";
 import { PDF, PNG } from "./support/files";
+import { linkFromEmail } from "./support/mailpit";
 
 test.setTimeout(120_000);
 
@@ -69,8 +70,12 @@ test("a client uploads from the link and the practice reviews it", async ({
   await page.getByRole("button", { name: "Close preview" }).click();
   await expect(page).toHaveURL(new RegExp(`/requests/${requestId}$`));
   await page.getByRole("button", { name: "Send to client" }).click();
-  const link = await page.getByLabel("Client link").inputValue();
-  expect(new URL(link).pathname).toMatch(/^\/p\/[A-Za-z0-9_-]{43}$/);
+  await expect(page.getByText(/a private link/).first()).toBeVisible();
+  // The real worker sends it: the link exists only in the client's inbox.
+  const link = await linkFromEmail(
+    `client-${run}@example.com`,
+    /^\/p\/[A-Za-z0-9_-]{43}$/,
+  );
 
   // The client: another browser, no account, a phone-sized screen.
   const context = await browser.newContext({

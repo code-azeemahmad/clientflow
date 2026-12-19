@@ -38,7 +38,7 @@ Coverage target: ≥ 80 % lines on `app/modules/*/service.py` and `app/core/`; d
 | P2 Auth | signup no-enumeration; verify token single-use/expiry; login lockout; MFA enrol/verify/recovery; MFA required on S routes; session idle/absolute expiry; logout revokes; reset revokes all; invite flow; CSRF required |
 | P3 Core | client CRUD + uniqueness; template CRUD; request create from template copies items; status machine transitions (table-driven); plan limit 402; **cross-tenant 404 for every resource** |
 | P4 Portal/uploads | link → POST exchange only; GET doesn't create session; portal scope (other request 404); presign validation (type/size/item state); complete with wrong size → deleted; scan clean → received; EICAR → infected + deleted; download only clean + audited; expire_pending |
-| P5 Jobs | reminder due calc; quiet hours; max reminders; stop on complete; manual nudge 1/h; recurrence idempotent (run twice → 1 request); email idempotency key; demo emails suppressed; notifications created |
+| P5 Jobs | reminder due calc; quiet hours; max reminders; stop on complete; manual nudge 1/h; recurrence idempotent (run twice → 1 request); email idempotency key; rejections combined, retries identical, the live link reused; demo emails suppressed; notifications created |
 | P6 AI | checks table-driven (type/period/name/legible combos → decision); invalid JSON → retry → needs_review; quota error → graceful; injection fixture with fake provider returning injected text still validated by enum; demo AI cap |
 | P7 Reports/billing/demo | CSV columns; HTML report renders; audit entries for listed actions; Paddle webhook signature (valid/invalid), idempotent replay, plan update; demo start caps (per IP, global); demo cleanup deletes firm + objects |
 | P8 Deploy | Smoke test script against staging/prod; ZAP baseline; backup + restore drill |
@@ -46,9 +46,9 @@ Coverage target: ≥ 80 % lines on `app/modules/*/service.py` and `app/core/`; d
 ## 4. E2E scenarios (Playwright)
 
 1. **staff-onboarding:** signup → open Mailpit → verify → login → MFA enrol (TOTP generated in test with the secret) → recovery codes → dashboard → settings → invite a colleague → the colleague accepts in a second browser context and signs in → the owner sees the member → sign out. Email links must point at the E2E base URL (`APP_BASE_URL`).
-2. **request-loop:** create client → request from *UK MTD quarterly* → send → read portal link from Mailpit → portal upload PDF → "Looks good" → staff accepts all → request complete → report CSV downloads.
-3. **reject-loop:** staff rejects with note → client email in Mailpit → client re-uploads → accepted.
-   **portal-upload** (T4.9, until P5 emails the link): staff open the preview and send → the client opens the link on a 360 px screen, uploads a PDF and a PNG ("Looks good" after the real worker's scan) and says they don't have the other document → staff see the bell, preview, download and review → "All done" in the portal.
+2. **request-loop:** create client → request from *UK MTD quarterly* → send → read portal link from Mailpit → portal upload PDF → "Looks good" → staff accepts all → request complete → the client is told → the series is stopped. The report CSV joins with T7.1.
+3. **reject-loop:** staff rejects with note → client email in Mailpit → client re-uploads → accepted. Takes 6 to 8 minutes: rejections are collected for 5 minutes before the email goes out (D-43).
+   **portal-upload** (the link is read from Mailpit): staff open the preview and send → the client opens the link on a 360 px screen, uploads a PDF and a PNG ("Looks good" after the real worker's scan) and says they don't have the other document → staff see the bell, preview, download and review → "All done" in the portal.
 4. **mismatch-warning:** fake LLM returns wrong_type for filename `*-wrongtype.pdf` → portal warning visible.
 5. **demo:** landing → "Try the demo" → dashboard with seeded data → "Open as client" → portal preview banner → Outbox shows suppressed email.
 6. **a11y:** axe on landing, login, dashboard, request detail, portal (no serious/critical violations).

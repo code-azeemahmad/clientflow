@@ -8,7 +8,8 @@ client that keeps hammering is let in again as soon as its oldest allowed hit le
 The route dependency lives in `app/core/deps.py` (`rate_limit(...)`); services call
 `enforce(scope, rate, identity(...))` when the identity needs the parsed body (IP + email on
 login). When a request is checked against several scopes, enforce the wider one first (per IP
-before per IP + email) so refused requests do not also use up the narrower bucket.
+before per IP + email) so refused requests do not also use up the narrower bucket, or use
+`enforce_all`, which records the hit in every bucket or in none.
 
 Identities are keyed by HMAC-SHA256 under a key derived from `SECRET_KEY`, so a copy of Valkey
 reveals no IP or email (plain SHA-256 of an IPv4 address is reversible by brute force).
@@ -25,6 +26,7 @@ import json
 import math
 import re
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import redis
@@ -46,28 +48,36 @@ _UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86_400}
 _RATE_PATTERN = re.compile(r"^(?P<limit>[1-9]\d{0,5})/(?P<count>[1-9]\d{0,3})?(?P<unit>[smhd])$")
 _SCOPE_PATTERN = re.compile(r"^[a-z][a-z0-9_.]{0,63}$")
 
-# KEYS[1] bucket; ARGV: window_ms, limit, member, now_ms ('' → Valkey TIME; tests pass a value).
-# Returns {1, 0} when the hit is allowed, {0, retry_after_ms} when it is refused. Valkey
-# replicates script effects, so reading TIME before writing is allowed.
+# KEYS: buckets; ARGV: member, now_ms ('' → Valkey TIME; tests pass a value), then window_ms and
+# limit of each bucket. Returns {0, 0} when every bucket has room (the hit is recorded in all of
+# them), else {n, retry_after_ms}: bucket n is the last to have room again, and nothing is
+# recorded. Valkey replicates script effects, so reading TIME before writing is allowed.
 _SLIDING_WINDOW_LUA = """
-local window = tonumber(ARGV[1])
-local limit = tonumber(ARGV[2])
-local now = tonumber(ARGV[4])
+local now = tonumber(ARGV[2])
 if now == nil then
   local t = redis.call('TIME')
   now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 end
-redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - window)
-local count = redis.call('ZCARD', KEYS[1])
-if count < limit then
-  redis.call('ZADD', KEYS[1], now, ARGV[3])
-  redis.call('PEXPIRE', KEYS[1], window)
-  return {1, 0}
+local full, wait = 0, 0
+for i, key in ipairs(KEYS) do
+  local window, limit = tonumber(ARGV[2 * i + 1]), tonumber(ARGV[2 * i + 2])
+  redis.call('ZREMRANGEBYSCORE', key, '-inf', now - window)
+  local count = redis.call('ZCARD', key)
+  if count >= limit then
+    -- The hit that must leave for count to drop below limit (count can exceed limit after a
+    -- limit was lowered on deploy).
+    local entry = redis.call('ZRANGE', key, count - limit, count - limit, 'WITHSCORES')
+    local left = tonumber(entry[2]) + window - now
+    if full == 0 or left > wait then full, wait = i, left end
+  end
 end
--- The hit that must leave for count to drop below limit (count can exceed limit after a
--- limit was lowered on deploy).
-local entry = redis.call('ZRANGE', KEYS[1], count - limit, count - limit, 'WITHSCORES')
-return {0, tonumber(entry[2]) + window - now}
+if full == 0 then
+  for i, key in ipairs(KEYS) do
+    redis.call('ZADD', key, now, ARGV[1])
+    redis.call('PEXPIRE', key, tonumber(ARGV[2 * i + 1]))
+  end
+end
+return {full, wait}
 """
 
 
@@ -85,6 +95,14 @@ class Rate:
 class RateDecision:
     allowed: bool
     retry_after_seconds: int = 0
+    refused_by: str | None = None  # the scope whose bucket has room again last
+
+
+@dataclass(frozen=True)
+class Check:
+    scope: str
+    rate: Rate
+    identity_value: str
 
 
 def parse_rate(rate: str) -> Rate:
@@ -140,15 +158,29 @@ def hit(
 
     `now_ms` overrides Valkey's clock (tests only).
     """
-    now_arg = "" if now_ms is None else str(now_ms)
+    return hit_all(client, [Check(scope, rate, identity_value)], now_ms=now_ms)
+
+
+def hit_all(
+    client: redis.Redis, checks: Sequence[Check], *, now_ms: int | None = None
+) -> RateDecision:
+    """Record one hit in every bucket, or in none when one of them is full."""
     script = client.register_script(_SLIDING_WINDOW_LUA)
-    allowed, retry_ms = script(
-        keys=[bucket_key(scope, identity_value)],
-        args=[rate.window_ms, rate.limit, uuid.uuid4().hex, now_arg],
+    refused, retry_ms = script(
+        keys=[bucket_key(check.scope, check.identity_value) for check in checks],
+        args=[
+            uuid.uuid4().hex,
+            "" if now_ms is None else str(now_ms),
+            *(value for check in checks for value in (check.rate.window_ms, check.rate.limit)),
+        ],
     )
-    if allowed:
+    if not refused:
         return RateDecision(allowed=True)
-    return RateDecision(allowed=False, retry_after_seconds=max(1, math.ceil(int(retry_ms) / 1000)))
+    return RateDecision(
+        allowed=False,
+        retry_after_seconds=max(1, math.ceil(int(retry_ms) / 1000)),
+        refused_by=checks[int(refused) - 1].scope,
+    )
 
 
 def enforce(scope: str, rate: Rate, identity_value: str, *, fail_open: bool = False) -> None:
@@ -157,12 +189,17 @@ def enforce(scope: str, rate: Rate, identity_value: str, *, fail_open: bool = Fa
     Valkey unreachable: 503 `UpstreamUnavailableError`, or let the request through when
     `fail_open` (logged either way).
     """
+    enforce_all([Check(scope, rate, identity_value)], fail_open=fail_open)
+
+
+def enforce_all(checks: Sequence[Check], *, fail_open: bool = False) -> None:
+    """`enforce` for several buckets at once: a refusal uses up none of them."""
     try:
-        decision = hit(get_valkey(), scope, rate, identity_value)
+        decision = hit_all(get_valkey(), checks)
     except (redis.RedisError, ValkeyNotConfiguredError) as exc:
         log.error(
             "rate_limit_unavailable",
-            scope=scope,
+            scope=checks[0].scope,
             fail_open=fail_open,
             error_type=type(exc).__name__,
         )
@@ -170,5 +207,7 @@ def enforce(scope: str, rate: Rate, identity_value: str, *, fail_open: bool = Fa
             return
         raise UpstreamUnavailableError from None
     if not decision.allowed:
-        log.info("rate_limited", scope=scope, retry_after=decision.retry_after_seconds)
+        log.info(
+            "rate_limited", scope=decision.refused_by, retry_after=decision.retry_after_seconds
+        )
         raise RateLimitedError(decision.retry_after_seconds)

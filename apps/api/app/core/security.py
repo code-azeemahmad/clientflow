@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from functools import cache, lru_cache
 from importlib import resources
 from typing import Final
+from uuid import UUID
 
 import pyotp
 import segno
@@ -224,6 +225,19 @@ def new_recovery_code() -> str:
         raw[start : start + _RECOVERY_CODE_GROUP]
         for start in range(0, len(raw), _RECOVERY_CODE_GROUP)
     )
+
+
+def portal_token(message_id: UUID) -> str:
+    """The portal link token of one outbox email: HMAC-SHA256 under a key derived from
+    `SECRET_KEY`, in the shape of `new_token()`. The email task rebuilds it from the row's id,
+    so the raw token is never stored; a stolen database alone cannot produce it. Rotating
+    `SECRET_KEY` makes queued emails unsendable (their link no longer matches).
+    """
+    secret = get_settings().secret_key
+    seed = secret.get_secret_value().encode() if secret is not None else _DEV_RECOVERY_SEED
+    key = hmac.new(seed, b"clientflow:portal-link:v1", hashlib.sha256).digest()
+    digest = hmac.new(key, message_id.bytes, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(digest).decode().rstrip("=")
 
 
 def hash_recovery_code(typed: str) -> bytes:

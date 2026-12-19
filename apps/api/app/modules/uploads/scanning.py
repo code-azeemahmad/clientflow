@@ -177,8 +177,10 @@ def _mark_clean(firm_id: UUID, upload_id: UUID, target: _Target, findings: _Find
             return  # deleted meanwhile
         receivable = request.status in CHASING_STATUSES
         if item is not None and item.status in RECEIVABLE_ITEMS and receivable:
+            if item.status != "rejected":
+                item.status_note = None  # the client's "I don't have this"
+            # A rejection's note stays until the next review: `reopen_if_unanswered` needs it.
             item.status = "received"
-            item.status_note = None
             db.flush()
             recompute_status(db, request)
         if receivable:  # a closed or cancelled request's people are not chased about it

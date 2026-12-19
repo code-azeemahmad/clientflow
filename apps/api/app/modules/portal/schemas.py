@@ -73,6 +73,7 @@ class PortalUpload(BaseModel):
     id: UUID
     filename: str
     state: UploadState
+    removable: bool  # false for a file sent through an earlier link: only staff remove it
     warning: str | None = None  # friendly message for `warning` (P6)
 
 

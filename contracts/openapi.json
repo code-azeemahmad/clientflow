@@ -533,6 +533,109 @@
         "title": "DownloadUrlOut",
         "type": "object"
       },
+      "EmailOut": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "request_initial",
+              "reminder",
+              "item_rejected",
+              "request_complete"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "daily_email_limit",
+                  "email_limits_unavailable",
+                  "link_no_longer_works",
+                  "expired",
+                  "nothing_to_replace",
+                  "nothing_to_remind",
+                  "refused"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "sent",
+              "delivered",
+              "bounced",
+              "complained",
+              "failed",
+              "suppressed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "to_email": {
+            "title": "To Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "request_id",
+          "kind",
+          "to_email",
+          "subject",
+          "status",
+          "reason",
+          "created_at",
+          "sent_at"
+        ],
+        "title": "EmailOut",
+        "type": "object"
+      },
       "FieldError": {
         "additionalProperties": false,
         "properties": {
@@ -596,6 +699,9 @@
             "title": "Plan Code",
             "type": "string"
           },
+          "reminder_defaults": {
+            "$ref": "#/components/schemas/Reminders"
+          },
           "retention_months": {
             "title": "Retention Months",
             "type": "integer"
@@ -630,6 +736,7 @@
           "ai_enabled",
           "ai_confidence_threshold",
           "retention_months",
+          "reminder_defaults",
           "plan_code",
           "trial_ends_at",
           "is_demo"
@@ -639,7 +746,7 @@
       },
       "FirmSettingsUpdate": {
         "additionalProperties": false,
-        "description": "Only the fields sent are changed. `reminder_defaults` arrives with P5 (D-30).",
+        "description": "Only the fields sent are changed. So are those of `reminder_defaults`.",
         "properties": {
           "ai_confidence_threshold": {
             "anyOf": [
@@ -680,6 +787,16 @@
               }
             ],
             "title": "Name"
+          },
+          "reminder_defaults": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemindersUpdate"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "retention_months": {
             "anyOf": [
@@ -912,6 +1029,31 @@
           }
         },
         "title": "ItemUpdate",
+        "type": "object"
+      },
+      "LinkEmailOut": {
+        "additionalProperties": false,
+        "description": "A new portal link was emailed to the client. The link itself is never returned.\n`suppressed`: demo practices send no email.",
+        "properties": {
+          "email_status": {
+            "enum": [
+              "queued",
+              "suppressed"
+            ],
+            "title": "Email Status",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email_status",
+          "expires_at"
+        ],
+        "title": "LinkEmailOut",
         "type": "object"
       },
       "LoginRequest": {
@@ -1328,6 +1470,35 @@
         "title": "NotificationPage",
         "type": "object"
       },
+      "OutboxPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EmailOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "OutboxPage",
+        "type": "object"
+      },
       "PortalFirm": {
         "additionalProperties": false,
         "properties": {
@@ -1422,27 +1593,6 @@
         "title": "PortalItem",
         "type": "object"
       },
-      "PortalLinkOut": {
-        "additionalProperties": false,
-        "description": "A new portal link. `url` carries the raw token: shown once, never stored or logged\n(until P5 emails it, staff copy it to the client).",
-        "properties": {
-          "expires_at": {
-            "format": "date-time",
-            "title": "Expires At",
-            "type": "string"
-          },
-          "url": {
-            "title": "Url",
-            "type": "string"
-          }
-        },
-        "required": [
-          "url",
-          "expires_at"
-        ],
-        "title": "PortalLinkOut",
-        "type": "object"
-      },
       "PortalRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1487,6 +1637,10 @@
             "title": "Id",
             "type": "string"
           },
+          "removable": {
+            "title": "Removable",
+            "type": "boolean"
+          },
           "state": {
             "enum": [
               "uploading",
@@ -1515,7 +1669,8 @@
         "required": [
           "id",
           "filename",
-          "state"
+          "state",
+          "removable"
         ],
         "title": "PortalUpload",
         "type": "object"
@@ -1649,9 +1804,168 @@
         "title": "Progress",
         "type": "object"
       },
+      "RecurrenceIn": {
+        "additionalProperties": false,
+        "description": "Repeat the request every period. Each one goes out as its period ends: `lead_days` before\nthe first day of the following period.",
+        "properties": {
+          "every": {
+            "enum": [
+              "monthly",
+              "quarterly",
+              "annual"
+            ],
+            "title": "Every",
+            "type": "string"
+          },
+          "lead_days": {
+            "default": 3,
+            "maximum": 30.0,
+            "minimum": 0.0,
+            "title": "Lead Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "every"
+        ],
+        "title": "RecurrenceIn",
+        "type": "object"
+      },
+      "RecurrenceOut": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "every": {
+            "enum": [
+              "monthly",
+              "quarterly",
+              "annual"
+            ],
+            "title": "Every",
+            "type": "string"
+          },
+          "lead_days": {
+            "title": "Lead Days",
+            "type": "integer"
+          },
+          "next_send_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Send On"
+          }
+        },
+        "required": [
+          "every",
+          "lead_days",
+          "active",
+          "next_send_on"
+        ],
+        "title": "RecurrenceOut",
+        "type": "object"
+      },
+      "RecurringList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecurringRequest"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "RecurringList",
+        "type": "object"
+      },
+      "RecurringRequest": {
+        "additionalProperties": false,
+        "description": "A running series, through its latest request (stop it with that request's id).",
+        "properties": {
+          "client": {
+            "$ref": "#/components/schemas/ClientRef"
+          },
+          "every": {
+            "enum": [
+              "monthly",
+              "quarterly",
+              "annual"
+            ],
+            "title": "Every",
+            "type": "string"
+          },
+          "next_send_on": {
+            "format": "date",
+            "title": "Next Send On",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "title",
+          "client",
+          "every",
+          "next_send_on"
+        ],
+        "title": "RecurringRequest",
+        "type": "object"
+      },
+      "ReminderResult": {
+        "additionalProperties": false,
+        "description": "A reminder sent by hand. `next_reminder_at`: the next automatic one, if any.",
+        "properties": {
+          "email_status": {
+            "enum": [
+              "queued",
+              "suppressed"
+            ],
+            "title": "Email Status",
+            "type": "string"
+          },
+          "next_reminder_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Reminder At"
+          }
+        },
+        "required": [
+          "email_status",
+          "next_reminder_at"
+        ],
+        "title": "ReminderResult",
+        "type": "object"
+      },
       "Reminders": {
         "additionalProperties": false,
-        "description": "How a request is chased once sent (P5 acts on these).",
+        "description": "The defaults here hold until a practice sets its own (`firms.reminder_defaults`).",
         "properties": {
           "enabled": {
             "default": true,
@@ -1759,7 +2073,7 @@
       },
       "RequestCreate": {
         "additionalProperties": false,
-        "description": "A one-off request (recurrence arrives in T5.4, sending in P4): items come from exactly\none of `template_id` (copied) or `items`.",
+        "description": "Items come from exactly one of `template_id` (copied) or `items`. With `recurrence`,\n`period_start` is required, the period's end follows from it, and the title gets the period\nadded (\"VAT return: Jan-Mar 2027\").",
         "properties": {
           "assigned_user_id": {
             "anyOf": [
@@ -1823,15 +2137,24 @@
             ],
             "title": "Period Start"
           },
+          "recurrence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecurrenceIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "reminders": {
-            "$ref": "#/components/schemas/Reminders",
-            "default": {
-              "enabled": true,
-              "interval_days": 3,
-              "max_reminders": 6,
-              "overdue_interval_days": 2,
-              "send_on_due_date": true
-            }
+            "$ref": "#/components/schemas/RemindersUpdate",
+            "default": {}
+          },
+          "send_now": {
+            "default": false,
+            "title": "Send Now",
+            "type": "boolean"
           },
           "template_id": {
             "anyOf": [
@@ -1862,8 +2185,14 @@
       },
       "RequestDetail": {
         "additionalProperties": false,
-        "description": "Emails (P5) join this when they exist.",
         "properties": {
+          "emails": {
+            "items": {
+              "$ref": "#/components/schemas/EmailOut"
+            },
+            "title": "Emails",
+            "type": "array"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/RequestItemOut"
@@ -1885,7 +2214,8 @@
         "required": [
           "request",
           "items",
-          "uploads"
+          "uploads",
+          "emails"
         ],
         "title": "RequestDetail",
         "type": "object"
@@ -2162,6 +2492,16 @@
           "progress": {
             "$ref": "#/components/schemas/Progress"
           },
+          "recurrence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecurrenceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "reminder_count": {
             "title": "Reminder Count",
             "type": "integer"
@@ -2217,6 +2557,7 @@
           "reminders",
           "reminder_count",
           "next_reminder_at",
+          "recurrence",
           "sent_at",
           "completed_at",
           "cancelled_at",
@@ -2383,6 +2724,14 @@
       "SendResult": {
         "additionalProperties": false,
         "properties": {
+          "email_status": {
+            "enum": [
+              "queued",
+              "suppressed"
+            ],
+            "title": "Email Status",
+            "type": "string"
+          },
           "expires_at": {
             "format": "date-time",
             "title": "Expires At",
@@ -2392,14 +2741,10 @@
             "format": "date-time",
             "title": "Sent At",
             "type": "string"
-          },
-          "url": {
-            "title": "Url",
-            "type": "string"
           }
         },
         "required": [
-          "url",
+          "email_status",
           "expires_at",
           "sent_at"
         ],
@@ -5441,6 +5786,208 @@
         ]
       }
     },
+    "/api/v1/outbox": {
+      "get": {
+        "description": "The firm's emails to clients, newest first.",
+        "operationId": "list_outbox",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "queued",
+                    "sent",
+                    "delivered",
+                    "bounced",
+                    "complained",
+                    "failed",
+                    "suppressed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboxPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "List Outbox",
+        "tags": [
+          "outbox"
+        ]
+      }
+    },
+    "/api/v1/outbox/{message_id}/preview": {
+      "get": {
+        "description": "The email as the client gets it, without their private link.",
+        "operationId": "preview_email",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such email"
+          },
+          "422": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "500": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Preview Email",
+        "tags": [
+          "outbox"
+        ]
+      }
+    },
     "/api/v1/portal/items/{item_id}/not-applicable": {
       "post": {
         "description": "I don't have this: the item goes to staff as proposed not applicable, with the note.",
@@ -6000,6 +6547,16 @@
             },
             "description": "Validation failed"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6184,7 +6741,7 @@
         ]
       },
       "post": {
-        "description": "A draft request from a template or ad hoc items; `402` when the plan's active clients\nare all in use.",
+        "description": "A draft request from a template or ad hoc items; `402` when the plan's active clients\nare all in use. `send_now` also sends it, as `POST /requests/{id}/send` does.",
         "operationId": "create_request",
         "requestBody": {
           "content": {
@@ -6267,6 +6824,16 @@
             },
             "description": "Validation failed"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Rate limited (email or daily caps)"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6279,6 +6846,68 @@
           }
         },
         "summary": "Create Request",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/api/v1/requests/recurring": {
+      "get": {
+        "description": "Requests that repeat until stopped, the next to go out first.",
+        "operationId": "list_recurring",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecurringList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not allowed or CSRF failed"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "List Recurring",
         "tags": [
           "requests"
         ]
@@ -6879,7 +7508,7 @@
     },
     "/api/v1/requests/{request_id}/portal-link": {
       "post": {
-        "description": "Replace the portal link: the old link and its sessions stop working at once.\n`409 request_not_sent` for a draft, `request_closed` once cancelled.",
+        "description": "Email the client a new link: the old one and its sessions stop working at once.\n`409 request_not_sent` for a draft, `request_closed` once cancelled.",
         "operationId": "rotate_portal_link",
         "parameters": [
           {
@@ -6898,7 +7527,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PortalLinkOut"
+                  "$ref": "#/components/schemas/LinkEmailOut"
                 }
               }
             },
@@ -6953,6 +7582,16 @@
               }
             },
             "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Rate limited (email or daily caps)"
           },
           "500": {
             "content": {
@@ -7065,9 +7704,113 @@
         ]
       }
     },
+    "/api/v1/requests/{request_id}/remind": {
+      "post": {
+        "description": "Email the client what is still missing, now; at most once an hour per request.\n`409 request_not_sent`, `request_closed`, `nothing_to_remind`; `429` also past the daily\nemail caps.",
+        "operationId": "remind",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not allowed or CSRF failed"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such request"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Rate limited (email or daily caps)"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Remind",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
     "/api/v1/requests/{request_id}/send": {
       "post": {
-        "description": "Send a draft and create its portal link. The URL is returned once and never stored:\ncopy it to the client (P5 emails it). `409 request_already_sent`, `request_closed`.",
+        "description": "Send a draft: the client is emailed a private portal link, which is never returned.\n`409 request_already_sent`, `request_closed`; `429` past the daily email caps.",
         "operationId": "send_request",
         "parameters": [
           {
@@ -7152,6 +7895,16 @@
             },
             "description": "Validation failed"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Rate limited (email or daily caps)"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -7164,6 +7917,100 @@
           }
         },
         "summary": "Send Request",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/api/v1/requests/{request_id}/stop-recurrence": {
+      "post": {
+        "description": "Create no more requests in this series; this one is not changed.\n`409 request_not_recurring` for a one-off request.",
+        "operationId": "stop_recurrence",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not allowed or CSRF failed"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such request"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Stop Recurrence",
         "tags": [
           "requests"
         ]

@@ -11,7 +11,14 @@ import pytest
 
 from app.core.config import get_settings
 from app.integrations.email import get_email_sender
-from app.integrations.email.base import EmailError, EmailMessage, EmailRejectedError
+from app.integrations.email.base import (
+    EmailError,
+    EmailMessage,
+    EmailQuotaError,
+    EmailRejectedError,
+    format_sender,
+    list_unsubscribe,
+)
 from app.integrations.email.fake import FakeEmailSender
 from app.integrations.email.resend import ResendEmailSender
 from app.integrations.email.smtp import SmtpEmailSender
@@ -55,6 +62,45 @@ def stub_smtp(monkeypatch: pytest.MonkeyPatch) -> type[StubSmtp]:
     StubSmtp.failure = None
     monkeypatch.setattr(smtplib, "SMTP", StubSmtp)
     return StubSmtp
+
+
+def test_an_encoded_word_cannot_decode_into_a_header(stub_smtp: type[StubSmtp]) -> None:
+    link = "=?utf-8?b?aHR0cDovL2V2aWwuY29t?="  # http://evil.com
+    message = replace(
+        MESSAGE,
+        sender=format_sender(f"{link} at Firm", "no-reply@example.com"),
+        subject=f"Documents needed: {link}",
+        reply_to="staff@example.com",
+    )
+
+    SmtpEmailSender("mailpit", 1025).send(message)
+
+    [sent] = stub_smtp.sent
+    assert "evil.com" not in str(sent["From"]) + str(sent["Subject"])
+    assert sent["Reply-To"] == "staff@example.com"
+
+
+def test_resend_passes_the_reply_address(stub_https: type[StubHttps]) -> None:
+    ResendEmailSender("re_test_key").send(replace(MESSAGE, reply_to="staff@example.com"))
+
+    [request] = stub_https.requests
+    assert json.loads(request["body"])["reply_to"] == "staff@example.com"
+
+
+def test_both_adapters_send_the_unsubscribe_address(
+    stub_smtp: type[StubSmtp], stub_https: type[StubHttps]
+) -> None:
+    header = list_unsubscribe(f"jo+{'x' * 60}@example.com", "VAT & more\r\nBcc: a@b.test, Q1 2027")
+    message = replace(MESSAGE, unsubscribe=header)
+
+    SmtpEmailSender("mailpit", 1025).send(message)
+    ResendEmailSender("re_test_key").send(message)
+
+    assert header.startswith("<mailto:jo%2Bxxx")
+    assert "?subject=Stop%20reminders%3A%20VAT%20%26%20more%0D%0ABcc%3A%20a%40b.test" in header
+    # As sent: on one line, or mail apps do not recognise it.
+    assert f"List-Unsubscribe: {header}\n" in stub_smtp.sent[0].as_string()
+    assert json.loads(stub_https.requests[0]["body"])["headers"] == {"List-Unsubscribe": header}
 
 
 def test_smtp_sends_text_and_html_alternatives(stub_smtp: type[StubSmtp]) -> None:
@@ -191,6 +237,21 @@ def test_resend_classifies_error_responses(
     assert str(status) in str(caught.value)
     assert name in str(caught.value)
     assert "jane@" not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("name", "worth_waiting"), [("daily_quota_exceeded", True), ("monthly_quota_exceeded", False)]
+)
+def test_resend_tells_a_daily_quota_apart(
+    stub_https: type[StubHttps], name: str, worth_waiting: bool
+) -> None:
+    stub_https.status = 429
+    stub_https.body = json.dumps({"name": name}).encode()
+
+    with pytest.raises(EmailRejectedError) as caught:
+        ResendEmailSender("re_test_key").send(MESSAGE)
+
+    assert isinstance(caught.value, EmailQuotaError) is worth_waiting
 
 
 @pytest.mark.parametrize("body", [b"<html>bad gateway</html>", b'["x"]', b'{"name": "a b\\nc"}'])

@@ -7,6 +7,7 @@ export const addTagTypes = [
   "firm",
   "ops",
   "notifications",
+  "outbox",
   "portal",
   "requests",
   "uploads",
@@ -240,6 +241,23 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["notifications"],
       }),
+      listOutbox: build.query<ListOutboxApiResponse, ListOutboxApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/outbox`,
+          params: {
+            status: queryArg.status,
+            limit: queryArg.limit,
+            cursor: queryArg.cursor,
+          },
+        }),
+        providesTags: ["outbox"],
+      }),
+      previewEmail: build.query<PreviewEmailApiResponse, PreviewEmailApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/outbox/${queryArg.messageId}/preview`,
+        }),
+        providesTags: ["outbox"],
+      }),
       proposeNotApplicable: build.mutation<
         ProposeNotApplicableApiResponse,
         ProposeNotApplicableApiArg
@@ -329,6 +347,12 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["requests"],
       }),
+      listRecurring: build.query<ListRecurringApiResponse, ListRecurringApiArg>(
+        {
+          query: () => ({ url: `/api/v1/requests/recurring` }),
+          providesTags: ["requests"],
+        },
+      ),
       getRequest: build.query<GetRequestApiResponse, GetRequestApiArg>({
         query: (queryArg) => ({
           url: `/api/v1/requests/${queryArg.requestId}`,
@@ -399,9 +423,26 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["requests"],
       }),
+      remind: build.mutation<RemindApiResponse, RemindApiArg>({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}/remind`,
+          method: "POST",
+        }),
+        invalidatesTags: ["requests"],
+      }),
       sendRequest: build.mutation<SendRequestApiResponse, SendRequestApiArg>({
         query: (queryArg) => ({
           url: `/api/v1/requests/${queryArg.requestId}/send`,
+          method: "POST",
+        }),
+        invalidatesTags: ["requests"],
+      }),
+      stopRecurrence: build.mutation<
+        StopRecurrenceApiResponse,
+        StopRecurrenceApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/requests/${queryArg.requestId}/stop-recurrence`,
           method: "POST",
         }),
         invalidatesTags: ["requests"],
@@ -614,6 +655,27 @@ export type MarkReadApiResponse = unknown;
 export type MarkReadApiArg = {
   markRead: MarkRead;
 };
+export type ListOutboxApiResponse =
+  /** status 200 Successful Response */ OutboxPage;
+export type ListOutboxApiArg = {
+  status?:
+    | (
+        | "queued"
+        | "sent"
+        | "delivered"
+        | "bounced"
+        | "complained"
+        | "failed"
+        | "suppressed"
+      )
+    | null;
+  limit?: number;
+  cursor?: string | null;
+};
+export type PreviewEmailApiResponse = unknown;
+export type PreviewEmailApiArg = {
+  messageId: string;
+};
 export type ProposeNotApplicableApiResponse =
   /** status 200 Successful Response */ PortalView;
 export type ProposeNotApplicableApiArg = {
@@ -659,6 +721,9 @@ export type CreateRequestApiResponse =
 export type CreateRequestApiArg = {
   requestCreate: RequestCreate;
 };
+export type ListRecurringApiResponse =
+  /** status 200 Successful Response */ RecurringList;
+export type ListRecurringApiArg = void;
 export type GetRequestApiResponse =
   /** status 200 Successful Response */ RequestDetail;
 export type GetRequestApiArg = {
@@ -694,7 +759,7 @@ export type UpdateItemApiArg = {
   itemUpdate: ItemUpdate;
 };
 export type RotatePortalLinkApiResponse =
-  /** status 200 Successful Response */ PortalLinkOut;
+  /** status 200 Successful Response */ LinkEmailOut;
 export type RotatePortalLinkApiArg = {
   requestId: string;
 };
@@ -703,9 +768,19 @@ export type PreviewPortalApiResponse =
 export type PreviewPortalApiArg = {
   requestId: string;
 };
+export type RemindApiResponse =
+  /** status 202 Successful Response */ ReminderResult;
+export type RemindApiArg = {
+  requestId: string;
+};
 export type SendRequestApiResponse =
   /** status 200 Successful Response */ SendResult;
 export type SendRequestApiArg = {
+  requestId: string;
+};
+export type StopRecurrenceApiResponse =
+  /** status 200 Successful Response */ RequestDetail;
+export type StopRecurrenceApiArg = {
   requestId: string;
 };
 export type ListTemplatesApiResponse =
@@ -933,6 +1008,13 @@ export type DocTypeOut = {
 export type DocTypeList = {
   items: DocTypeOut[];
 };
+export type Reminders = {
+  enabled?: boolean;
+  interval_days?: number;
+  max_reminders?: number;
+  overdue_interval_days?: number;
+  send_on_due_date?: boolean;
+};
 export type FirmSettings = {
   ai_confidence_threshold: string;
   ai_enabled: boolean;
@@ -941,15 +1023,24 @@ export type FirmSettings = {
   is_demo: boolean;
   name: string;
   plan_code: "trial" | "solo" | "practice" | "firm" | "demo";
+  reminder_defaults: Reminders;
   retention_months: number;
   slug: string;
   timezone: string;
   trial_ends_at: string | null;
 };
+export type RemindersUpdate = {
+  enabled?: boolean | null;
+  interval_days?: number | null;
+  max_reminders?: number | null;
+  overdue_interval_days?: number | null;
+  send_on_due_date?: boolean | null;
+};
 export type FirmSettingsUpdate = {
   ai_confidence_threshold?: number | string | null;
   ai_enabled?: boolean | null;
   name?: string | null;
+  reminder_defaults?: RemindersUpdate | null;
   retention_months?: number | null;
   timezone?: string | null;
 };
@@ -1004,6 +1095,38 @@ export type MarkRead = {
   all?: boolean;
   ids?: string[] | null;
 };
+export type EmailOut = {
+  created_at: string;
+  id: string;
+  kind: "request_initial" | "reminder" | "item_rejected" | "request_complete";
+  reason:
+    | (
+        | "daily_email_limit"
+        | "email_limits_unavailable"
+        | "link_no_longer_works"
+        | "expired"
+        | "nothing_to_replace"
+        | "nothing_to_remind"
+        | "refused"
+      )
+    | null;
+  request_id: string | null;
+  sent_at: string | null;
+  status:
+    | "queued"
+    | "sent"
+    | "delivered"
+    | "bounced"
+    | "complained"
+    | "failed"
+    | "suppressed";
+  subject: string;
+  to_email: string;
+};
+export type OutboxPage = {
+  items: EmailOut[];
+  next_cursor: string | null;
+};
 export type PortalFirm = {
   is_demo: boolean;
   name: string;
@@ -1011,6 +1134,7 @@ export type PortalFirm = {
 export type PortalUpload = {
   filename: string;
   id: string;
+  removable: boolean;
   state:
     | "uploading"
     | "checking"
@@ -1113,12 +1237,11 @@ export type RequestItemOut = {
   status_note: string | null;
   title: string;
 };
-export type Reminders = {
-  enabled?: boolean;
-  interval_days?: number;
-  max_reminders?: number;
-  overdue_interval_days?: number;
-  send_on_due_date?: boolean;
+export type RecurrenceOut = {
+  active: boolean;
+  every: "monthly" | "quarterly" | "annual";
+  lead_days: number;
+  next_send_on: string | null;
 };
 export type RequestOut = {
   assigned_user_id: string | null;
@@ -1134,6 +1257,7 @@ export type RequestOut = {
   period_end: string | null;
   period_start: string | null;
   progress: Progress;
+  recurrence: RecurrenceOut | null;
   reminder_count: number;
   reminders: Reminders;
   sent_at: string | null;
@@ -1155,6 +1279,7 @@ export type UploadOut = {
   uploaded_by_kind: "client" | "staff" | "seed";
 };
 export type RequestDetail = {
+  emails: EmailOut[];
   items: RequestItemOut[];
   request: RequestOut;
   uploads: UploadOut[];
@@ -1166,6 +1291,10 @@ export type TemplateItemIn = {
   required?: boolean;
   title: string;
 };
+export type RecurrenceIn = {
+  every: "monthly" | "quarterly" | "annual";
+  lead_days?: number;
+};
 export type RequestCreate = {
   assigned_user_id?: string | null;
   client_id: string;
@@ -1173,16 +1302,21 @@ export type RequestCreate = {
   items?: TemplateItemIn[] | null;
   period_end?: string | null;
   period_start?: string | null;
-  reminders?: Reminders;
+  recurrence?: RecurrenceIn | null;
+  reminders?: RemindersUpdate;
+  send_now?: boolean;
   template_id?: string | null;
   title: string;
 };
-export type RemindersUpdate = {
-  enabled?: boolean | null;
-  interval_days?: number | null;
-  max_reminders?: number | null;
-  overdue_interval_days?: number | null;
-  send_on_due_date?: boolean | null;
+export type RecurringRequest = {
+  client: ClientRef;
+  every: "monthly" | "quarterly" | "annual";
+  next_send_on: string;
+  request_id: string;
+  title: string;
+};
+export type RecurringList = {
+  items: RecurringRequest[];
 };
 export type RequestUpdate = {
   assigned_user_id?: string | null;
@@ -1195,17 +1329,21 @@ export type ItemUpdate = {
   status?: ("accepted" | "rejected" | "not_applicable" | "missing") | null;
   status_note?: string | null;
 };
-export type PortalLinkOut = {
+export type LinkEmailOut = {
+  email_status: "queued" | "suppressed";
   expires_at: string;
-  url: string;
 };
 export type PreviewOut = {
   redirect: "/p/preview";
 };
+export type ReminderResult = {
+  email_status: "queued" | "suppressed";
+  next_reminder_at: string | null;
+};
 export type SendResult = {
+  email_status: "queued" | "suppressed";
   expires_at: string;
   sent_at: string;
-  url: string;
 };
 export type TemplateSummary = {
   default_recurrence: "none" | "monthly" | "quarterly" | "annual";
@@ -1292,6 +1430,10 @@ export const {
   useListNotificationsQuery,
   useLazyListNotificationsQuery,
   useMarkReadMutation,
+  useListOutboxQuery,
+  useLazyListOutboxQuery,
+  usePreviewEmailQuery,
+  useLazyPreviewEmailQuery,
   useProposeNotApplicableMutation,
   usePortalLogoutMutation,
   useGetPortalRequestQuery,
@@ -1303,6 +1445,8 @@ export const {
   useListRequestsQuery,
   useLazyListRequestsQuery,
   useCreateRequestMutation,
+  useListRecurringQuery,
+  useLazyListRecurringQuery,
   useGetRequestQuery,
   useLazyGetRequestQuery,
   useUpdateRequestMutation,
@@ -1312,7 +1456,9 @@ export const {
   useUpdateItemMutation,
   useRotatePortalLinkMutation,
   usePreviewPortalMutation,
+  useRemindMutation,
   useSendRequestMutation,
+  useStopRecurrenceMutation,
   useListTemplatesQuery,
   useLazyListTemplatesQuery,
   useCreateTemplateMutation,

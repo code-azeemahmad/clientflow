@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 import app.models  # noqa: F401  # registers every model
 from app.core.db import Base, system_session, tenant_session
+from app.modules.outbox.models import OutboxMessage
 from tests.factories import (
     make_audit_event,
     make_client,
@@ -51,6 +52,7 @@ RLS_TABLES = {
     "portal_links",
     "portal_sessions",
     "uploads",
+    "email_messages",
 }
 GLOBAL_TABLES = {"users", "sessions", "auth_tokens", "mfa_recovery_codes", "webhook_events"}
 # Rows a firm hard delete must remove (test_hard_deleting_a_firm_removes_its_rows).
@@ -68,6 +70,7 @@ CASCADED_TABLES = (
     "portal_links",
     "portal_sessions",
     "uploads",
+    "email_messages",
 )
 DEFINER_FUNCTIONS = {
     "resolve_session",
@@ -79,6 +82,8 @@ DEFINER_FUNCTIONS = {
     "expired_portal_sessions",
     "stuck_scanning_uploads",
     "undeleted_upload_objects",
+    "stale_queued_emails",
+    "due_reminder_requests",
 }
 
 
@@ -154,6 +159,7 @@ def test_definer_reads_only_the_tables_its_functions_need(owner_db: Engine) -> N
         "portal_sessions",
         "uploads",
         "clients",
+        "email_messages",
     }
 
 
@@ -354,6 +360,19 @@ def test_hard_deleting_a_firm_removes_its_rows(migrated_app: PostgresUrls) -> No
     make_portal_session(firm, request, link_id=link)
     make_portal_session(firm, request, created_by_staff=user)
     make_upload(firm, request, item)
+    with tenant_session(firm) as db:
+        db.add(
+            OutboxMessage(
+                firm_id=firm,
+                request_id=request,
+                client_id=client,
+                to_email="client@example.com",
+                kind="request_initial",
+                template_name="request_initial",
+                idempotency_key=f"test:{request}",
+                subject="Documents needed",
+            )
+        )
 
     # FK cascades run as the table owner, so they remove audit rows although the app has no
     # DELETE on audit_events (docs/security.md §2, D-28).

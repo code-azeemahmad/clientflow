@@ -3,7 +3,8 @@
 import re
 import unicodedata
 
-from pydantic import StringConstraints
+from pydantic import BaseModel, StringConstraints
+from pydantic_core import PydanticCustomError
 
 from app.core.request_context import strip_control_characters
 
@@ -91,3 +92,10 @@ def clean_note(value: str) -> str:
     if any(looks_like_link(line) for line in lines):
         raise ValueError("no web addresses (the client may get this note by email)")
     return "\n".join(lines).strip()
+
+
+def refuse_nulls(model: BaseModel, names: set[str]) -> None:
+    """In a PATCH body, None means "not sent": an explicit `null` is an error."""
+    for name in sorted(names):
+        if getattr(model, name) is None:
+            raise PydanticCustomError("not_nullable", "{field} cannot be null", {"field": name})

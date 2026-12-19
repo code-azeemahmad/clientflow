@@ -42,6 +42,7 @@ export const STAFF_PAGES = [
   "/templates/:path*",
   "/notifications/:path*",
   "/outbox/:path*",
+  "/recurring/:path*",
   "/settings/:path*",
   "/billing/:path*",
   "/audit/:path*",

@@ -4,9 +4,9 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 ## Current state
 
-- **Phase:** P5 — Email & jobs (P4 closed 2026-12-18; P0 only has the manual T0.7 left)
-- **Current task:** none (T4.12 done 2026-12-18; draft PR #27 to `main`)
-- **Next task:** T5.1; T0.7 in parallel
+- **Phase:** P6 — AI validation (P5 closed 2026-12-19; P0 only has the manual T0.7 left)
+- **Current task:** none (P5 reviewed and closed 2026-12-19)
+- **Next task:** T6.1; T0.7 in parallel
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -19,7 +19,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | P2 Auth & firm | done | 2026-12-15 (`/phase-review P2`; tag `v0.2.0`) |
 | P3 Core domain | done | 2026-12-16 (`/phase-review P3`; tag `v0.3.0`) |
 | P4 Portal & uploads | done | 2026-12-18 (`/phase-review P4`) |
-| P5 Email & jobs | todo | |
+| P5 Email & jobs | done | 2026-12-19 (`/phase-review P5`) |
 | P6 AI validation | todo | |
 | P7 Reports, billing, demo | todo | |
 | P8 Deploy & polish | todo | |
@@ -50,6 +50,71 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-19 — Phase review P5
+
+- **Exit criteria:** all met. Playwright *request-loop* and *reject-loop* pass (also *portal-upload*, *staff-onboarding*, *smoke*); 30 days of reminders (`test_a_month_of_reminders`) and a year of a quarterly series (`test_a_year_of_a_quarterly_series_is_four_requests`) pass; demo emails are listed as suppressed (`test_demo_emails_are_listed_as_suppressed_and_preview`).
+- **Checks:** 2,495 backend passed (3 skipped, real clamd), 246 web; lint and types clean. `docs/api.md` matches the contract (what is missing from it belongs to later phases or is internal); `docs/database.md` matches the models and migrations 0010 to 0012.
+- **Not covered:** a real Resend send (T0.7); an automatic reminder or recurring request through the real beat and worker (tested with a simulated clock); no CI job runs the E2E journeys.
+- **Next:** T6.1.
+
+### 2026-12-19 — T5.7 Portal and upload security follow-ups
+
+- **Done:** portal writes check their link again under a lock (`lock_live_link`); removing the replacement of a rejected file brings the rejection and its note back; client actions audited with link, visit, IP and browser; `request.cancelled` audited; sign-in ends open previews; `removable` per file in the portal; `/complete` limited per link; a 404 from storage no longer counts as deleted; a file being completed shows as "Checking…", so the page polls.
+- **Choice:** the scan keeps the note of a rejected item on the `received` one, hidden from the client, instead of adding a column.
+- **Reviews:** no Critical, High, Medium or Must fix. Fixed: a database error while ending a preview could fail a sign-in; a crashed `/complete` looked like a check in progress; a file filed by staff could be ignored. One rare case left (tasks.md).
+- **Tests:** 2,495 backend passed (3 skipped, real clamd), 246 web; lint and types clean. Playwright *portal-upload* and *reject-loop* pass on the local stack.
+- **Next:** `/phase-review P5`.
+
+### 2026-12-19 — T5.6 Reminders and recurrence in the app
+
+- **Done:** reminder and recurrence settings in the wizard, "Create and send" or "Save as draft", reminder settings and "Send reminder now" on the request page, its email timeline, "Repeats ..." with a stop button, the Recurring page, the practice's reminder defaults in Settings. API: `GET /requests/recurring`, `emails` on the request detail, `reminder_defaults` on `/firm`. No schema change.
+- **Owner decisions (D-46):** one Recurring page for the practice; defaults in Settings now; send from the wizard; reminders keep renewing an expired link.
+- **Reviews:** security: no Critical, High or Medium. Code: one Must fix (the timeline went stale after "Email a new link"), fixed.
+- **Tests:** 2,470 backend passed (3 skipped, real clamd), 244 web; lint and types clean. Playwright *request-loop* (under 1 min), *reject-loop* (7 min), *portal-upload* and *staff-onboarding* pass against the local stack. On a busy machine some web tests exceed the 5 s limit: run them with `--maxWorkers=4`. Sign-up is limited to 5 an hour per IP, so repeated E2E runs get a 429.
+- **Local dev database:** migrated to 0012.
+- **Next:** T5.7.
+
+### 2026-12-19 — T5.5 Outbox API and page
+
+- **Done:** `GET /outbox`, `GET /outbox/{id}/preview`, the `/outbox` page (status filter, why an email was not sent, sandboxed preview, "Open as client"), a sidebar link. Emails meant for staff (invite, digest) are left out.
+- **Behaviour:** the client's link is never shown. An email dropped before its content was fixed lists today's documents, and the page says they may have changed.
+- **Reviews:** security: no Critical, High or Medium. Code: two Must fix (a preview of an email kind without a template could fail; missing preview tests), both fixed; the reason codes are now typed so they cannot drift.
+- **Tests:** full backend suite passed (real clamd tests skipped), 218 web; lint and types clean. Not tested: the page in a real browser against the local stack.
+- **Next:** T5.6.
+
+### 2026-12-19 — T5.4 Recurring requests
+
+- **Done:** `modules/recurrence` (periods, hourly scan), migration 0012, `recurrence` on `POST /requests`, `POST /requests/{id}/stop-recurrence`, staff notices when a period is blocked or delayed. API only; the web part is with T5.6.
+- **Owner decisions (D-45):** sent as the period ends, with the period in the title; past the caps or plan nothing is created and it retries hourly; stopping is its own action; series pause after 90 days without a sign-in; automatic emails capped at 20 a day per firm and 40 in total.
+- **Reviews:** security: 1 High, 3 Medium, 3 Low, all fixed or decided by the owner. Code and database: no Must fix.
+- **Tests:** the full backend suite passed apart from the API contract check, which caught T5.5 half-written. The local dev database still needs `make migrate` (0011, 0012).
+
+### 2026-12-19 — T5.3 Reminder engine and manual nudge
+
+- **Done:** `modules/reminders` (schedule, scan, nudge), migration 0011 (`due_reminder_requests`), `reminders.scan_due` every 5 minutes, the `reminder` email, `POST /requests/{id}/remind`, `List-Unsubscribe`; sending or editing a request plans its next reminder.
+- **Owner decisions (D-44):** past the daily caps wait for the next working day; a nudge is uncounted and restarts the interval; unsubscribe writes to the staff member.
+- **Reviews:** database: no Must fix. Code: one Must fix (a reminder delayed on a Friday evening expired before Monday), fixed, without sending two on Monday. Security: no Critical/High; fixed from M1 that a refused email used up the other caps (`ratelimit.enforce_all`) and that a postponed one could be refused again; nudges are audited; long unsubscribe headers. The rest of M1 and L2 are for the owner (tasks.md).
+- **Tests:** 2,347 backend passed, 3 skipped (real clamd); 213 web; lint and types clean. Not tested: a real Resend send, and the reminder through the local stack (worker, beat, Mailpit). The local dev database still needs `make migrate` (0011).
+- **Next:** T5.4.
+
+### 2026-12-19 — T5.2 Review emails
+
+- **Done:** `item_rejected` and `request_complete` emails (`outbox/review.py`, templates); rejections combined for 5 minutes; no Reply-To for a removed member; Resend's daily quota keeps an email `queued`. No migration, API unchanged.
+- **Owner decisions (D-43):** reuse the live portal link; combine rejections; past the daily caps save the review and skip the email.
+- **Also:** item writes now lock the client before the request (the email's foreign key could deadlock with an archive; race test added).
+- **Reviews:** code-reviewer: one Must fix (a retry could differ after a member was removed), fixed. security-reviewer: no Critical/High/Medium; fixed three Lows (rejection after an address change, note size, audit entity); the other two are noted on T5.5 and T7.4.
+- **Tests:** 2,271 backend passed, 3 skipped (real clamd); 213 web; lint and types clean. Emails checked in a Mailpit container, not on the local stack; the *reject-loop* journey comes with T5.6.
+- **Next:** T5.3.
+
+### 2026-12-18 — T5.1 Email outbox
+
+- **Done:** `email_messages` (migration 0010) and `modules/outbox`; `emails.send` and `emails.requeue_stale`; the `request_initial` email with From name and Reply-To; `send_now`; send and rotate email the link and no longer return it (web and E2E updated).
+- **Owner decisions (D-42):** token derived by HMAC from the message id; stale-queue sweep with `stale_queued_emails()`.
+- **Owner, 2026-12-19:** link email caps confirmed: 10 a day per address, 30 per firm, 60 in total.
+- **Reviews:** no Critical; fixed the High (encoded words could put a link in the subject or From line), the cap findings, and the migration drift. Open Lows are noted on T5.2 and T5.5.
+- **Tests (re-run 2026-12-19 before the commit):** 2,238 backend passed, 3 skipped (real clamd); 213 web; lint and types clean; OpenAPI unchanged; Playwright *portal-upload* with the real worker and Mailpit. Not tested: a real Resend send.
+- **Next:** T5.2.
 
 ### 2026-12-18 — P4 closed
 

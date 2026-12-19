@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { zodResolver } from "@/lib/forms";
+import { nextSendText, periodEnd } from "@/lib/requests/recurrence";
+import { DEFAULT_REMINDERS, describeReminders } from "@/lib/requests/reminders";
 import {
   stepOfField,
   toRequestCreate,
@@ -83,13 +85,83 @@ describe("wizardSchema", () => {
     expect(endOnly.error?.issues[0]?.path).toEqual(["period_start"]);
   });
 
-  it("refuses reminder intervals outside 1–30 days", () => {
-    expect(wizardSchema.safeParse(values({ interval_days: 31 })).success).toBe(
-      false,
+  it("refuses reminder numbers out of range or empty", () => {
+    const result = wizardSchema.safeParse(
+      values({
+        reminders: {
+          ...DEFAULT_REMINDERS,
+          interval_days: 31,
+          overdue_interval_days: Number.NaN,
+          max_reminders: 21,
+        },
+      }),
     );
-    expect(
-      wizardSchema.safeParse(values({ interval_days: Number.NaN })).success,
-    ).toBe(false);
+
+    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual([
+      "reminders.interval_days",
+      "reminders.overdue_interval_days",
+      "reminders.max_reminders",
+    ]);
+  });
+});
+
+describe("recurrence", () => {
+  const quarterly = { recurrence: "quarterly", period_start: "2027-01-01" };
+
+  it.each([
+    ["2027-01-01", "monthly", "2027-01-31"],
+    ["2027-01-01", "quarterly", "2027-03-31"],
+    ["2026-11-01", "quarterly", "2027-01-31"],
+    ["2027-01-31", "monthly", "2027-02-27"], // as the API: the 28th starts the next one
+    ["2027-04-06", "annual", "2028-04-05"],
+    ["2024-02-29", "annual", "2025-02-27"],
+  ] as const)("a period from %s, %s, ends on %s", (start, every, end) => {
+    expect(periodEnd(start, every)).toBe(end);
+  });
+
+  it("needs a period, and a due date within 90 days after it", () => {
+    const paths = (changes: object) =>
+      wizardSchema
+        .safeParse(values({ ...quarterly, ...changes } as never))
+        .error?.issues.map((issue) => issue.path.join("."));
+
+    expect(paths({ period_start: "" })).toEqual(["period_start"]);
+    expect(paths({ due_date: "2027-03-31" })).toEqual(["due_date"]);
+    expect(paths({ due_date: "2027-06-30" })).toEqual(["due_date"]);
+    expect(paths({ due_date: "2027-04-01" })).toBeUndefined();
+    expect(paths({ due_date: "2027-06-29" })).toBeUndefined();
+  });
+
+  it("leaves the period's end to the API", () => {
+    const body = toRequestCreate(
+      values({ ...quarterly, period_end: "2027-02-01" } as never),
+      true,
+    );
+
+    expect(body).toMatchObject({
+      recurrence: { every: "quarterly" },
+      period_start: "2027-01-01",
+      period_end: null,
+      send_now: true,
+    });
+  });
+
+  it("says when a request is waiting rather than a day in the past", () => {
+    expect(nextSendText("2027-03-29", "2027-03-29")).toBe("29 Mar 2027");
+    expect(nextSendText("2027-03-29", "2027-03-30")).toBe(
+      "As soon as it can be sent",
+    );
+  });
+});
+
+describe("describeReminders", () => {
+  it.each([
+    [{}, "Every 3 days, at most 6; every 2 days once overdue"],
+    [{ interval_days: 1, overdue_interval_days: 1 }, "Every day, at most 6"],
+    [{ enabled: false }, "Off"],
+    [{ max_reminders: 0 }, "Off"],
+  ])("%o", (reminders, text) => {
+    expect(describeReminders(reminders)).toBe(text);
   });
 });
 
@@ -150,15 +222,18 @@ describe("wizardSchema with an own checklist", () => {
   });
 });
 
-describe("reminder interval", () => {
-  it("is not checked while reminders are off, and the default is sent", () => {
-    const off = values({ reminders_enabled: false, interval_days: Number.NaN });
+describe("reminders switched off", () => {
+  it("are not checked, and only the switch is sent", () => {
+    const off = values({
+      reminders: {
+        ...DEFAULT_REMINDERS,
+        enabled: false,
+        interval_days: Number.NaN,
+      },
+    });
 
     expect(wizardSchema.safeParse(off).success).toBe(true);
-    expect(toRequestCreate(off).reminders).toMatchObject({
-      enabled: false,
-      interval_days: 3,
-    });
+    expect(toRequestCreate(off).reminders).toEqual({ enabled: false });
   });
 });
 

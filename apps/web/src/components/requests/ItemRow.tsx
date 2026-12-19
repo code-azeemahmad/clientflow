@@ -163,7 +163,9 @@ export function ItemRow({
           <span className="font-medium">
             {item.status === "na_proposed"
               ? "The client says: "
-              : "Note for the client: "}
+              : item.status === "received"
+                ? "Sent again after you asked: "
+                : "Note for the client: "}
           </span>
           {item.status_note}
         </p>

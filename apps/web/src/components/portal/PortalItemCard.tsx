@@ -81,7 +81,7 @@ export function PortalItemCard({
           className="flex flex-col gap-2"
         >
           {files.map((file) => (
-            <PortalFile key={file.id} upload={file} removable={open && !done} />
+            <PortalFile key={file.id} upload={file} open={open && !done} />
           ))}
         </ul>
       ) : null}

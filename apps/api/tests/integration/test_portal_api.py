@@ -15,10 +15,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.config import get_settings
 from app.core.db import system_session, tenant_session
 from app.core.request_context import RequestMeta
-from app.core.security import hash_token, new_token
+from app.core.security import hash_password, hash_token, new_token
 from app.main import create_app
 from app.modules.audit.models import AuditEvent
-from app.modules.auth.models import RESET_PASSWORD, AuthToken
+from app.modules.auth.models import RESET_PASSWORD, AuthToken, User
 from app.modules.auth.password_reset import reset_password
 from app.modules.portal import sessions
 from app.modules.portal.models import PortalLink, PortalSession
@@ -41,6 +41,9 @@ PORTAL = "/api/v1/portal"
 
 def _today() -> date:
     return datetime.now(UTC).date()
+
+
+PASSWORD = "correct horse battery staple"  # noqa: S105  # test value
 
 
 @pytest.fixture
@@ -383,7 +386,13 @@ def test_the_view_shows_the_request_its_items_and_the_clients_uploads(
     assert (first["allow_multiple"], second["allow_multiple"]) == (False, True)
     assert first["help_text"] == "All accounts"
     assert first["uploads"] == [
-        {"id": str(shown), "filename": "march.pdf", "state": "looks_good", "warning": None}
+        {
+            "id": str(shown),
+            "filename": "march.pdf",
+            "state": "looks_good",
+            "removable": False,  # not sent through this session's link
+            "warning": None,
+        }
     ]
     assert (second["status"], second["status_note"], second["required"]) == (
         "rejected",
@@ -426,6 +435,15 @@ def test_logout_ends_the_session(app: FastAPI, firm_id: UUID, request_id: UUID) 
     assert _sessions(firm_id) == []
 
 
+def _password_for(user_id: UUID) -> dict[str, str]:
+    """Gives the member a password; returns what they sign in with."""
+    with system_session() as db:
+        user = db.execute(select(User).where(User.id == user_id)).scalar_one()
+        user.password_hash = hash_password(PASSWORD)
+        user.email_verified_at = datetime.now(UTC)
+        return {"email": user.email, "password": PASSWORD}
+
+
 def test_staff_logout_ends_their_previews_only(
     app: FastAPI, firm_id: UUID, staff_id: UUID, request_id: UUID
 ) -> None:
@@ -440,6 +458,55 @@ def test_staff_logout_ends_their_previews_only(
     assert staff.post("/api/v1/auth/logout").status_code == 204
 
     assert [s.token_hash for s in _sessions(firm_id)] == [kept]
+
+
+def test_signing_in_ends_previews_left_open(
+    app: FastAPI, firm_id: UUID, staff_id: UUID, request_id: UUID
+) -> None:
+    """The caller's own anywhere, and the one in this browser whoever opened it."""
+    colleague = make_staff(firm_id, "staff")
+    raw, left_open = new_token()
+    make_portal_session(firm_id, request_id, created_by_staff=colleague, token_hash=left_open)
+    make_portal_session(firm_id, request_id, created_by_staff=staff_id)
+    elsewhere = make_portal_session(firm_id, request_id, created_by_staff=colleague)
+    body = _password_for(staff_id)
+    browser = csrf_browser(app)
+    browser.cookies.set("cf_portal", raw)
+
+    refused = browser.post("/api/v1/auth/login", json=body | {"password": "not the password"})
+    before = len(_sessions(firm_id))
+    allowed = browser.post("/api/v1/auth/login", json=body)
+
+    assert (refused.status_code, before, allowed.status_code) == (401, 3, 200)
+    assert [s.token_hash for s in _sessions(firm_id)] == [elsewhere]
+
+
+def test_signing_in_survives_a_preview_that_cannot_be_ended(
+    app: FastAPI, staff_id: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def down(_token: str) -> None:
+        raise SQLAlchemyError
+
+    monkeypatch.setattr(sessions, "end_preview", down)
+    browser = csrf_browser(app)
+    browser.cookies.set("cf_portal", "x" * 43)
+
+    assert browser.post("/api/v1/auth/login", json=_password_for(staff_id)).status_code == 200
+
+
+def test_signing_in_keeps_a_clients_session(
+    app: FastAPI, firm_id: UUID, staff_id: UUID, request_id: UUID
+) -> None:
+    raw, token_hash = new_token()
+    link_id = make_portal_link(firm_id, request_id)
+    make_portal_session(firm_id, request_id, link_id=link_id, token_hash=token_hash)
+    body = _password_for(staff_id)
+    browser = csrf_browser(app)
+    browser.cookies.set("cf_portal", raw)
+
+    assert browser.post("/api/v1/auth/login", json=body).status_code == 200
+
+    assert [s.token_hash for s in _sessions(firm_id)] == [token_hash]
 
 
 def test_a_password_reset_ends_the_users_previews(

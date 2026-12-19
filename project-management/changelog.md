@@ -4,6 +4,29 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-19  (P5 Email & jobs)
+
+### Added
+- Reminders and recurring requests in the app: set how often a request is chased and how often it repeats when creating it, change reminders or send one at once from its page, and see every email the client got. A Recurring page lists everything that repeats and can stop it, and owners set the practice's reminder defaults in Settings.
+- New requests can be sent straight from the last step of the wizard, or saved as a draft.
+- Outbox page: staff see every email to their clients, its status, why one was not sent, and what it said. The client's private link is never shown; "Open as client" opens the portal instead.
+- Recurring requests: a monthly, quarterly or annual request is sent again by itself as each period ends, with the period in its title, until staff stop it.
+- Automatic reminders: clients are emailed what is still missing every few days, on the due date and after it, on weekday mornings in the practice's time zone, until everything is in or the maximum is reached. Staff can also send one at once.
+- Clients are emailed when a document needs replacing, with the reviewer's note, and when everything is in. Rejections made within five minutes go out as one email, and the link they already have keeps working.
+
+### Changed
+- Sending a request now emails the client their private link; staff no longer copy it. "Email a new link" replaces the old one. Emails are capped per day, and demo practices send none.
+
+### Fixed
+- When a client removes the file they sent to replace a rejected one, the item asks for a new document again, with the reviewer's note.
+- Clients no longer see "Remove" on files sent from an earlier link, which only staff can remove.
+- A file that has just arrived shows as "Checking…" instead of "Not finished".
+
+### Security
+- Replacing or revoking a portal link also stops an upload or other change already in progress.
+- Signing in ends any "Open as client" preview left open.
+- The audit log records cancelled requests, and the link, address and browser behind each client action.
+
 ## [0.4.0] - 2026-12-18  (P4 Portal & uploads)
 
 ### Fixed

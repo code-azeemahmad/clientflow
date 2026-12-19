@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 
 import type {
+  EmailOut,
   PortalUpload,
   RequestItemOut,
   RequestOut,
@@ -73,6 +74,17 @@ export const UPLOAD_STATUS: Record<UploadOut["status"], StatusView> = {
   clean: { label: "Safe to open", tone: "success", icon: Check },
   infected: { label: "Blocked: malware", tone: "danger", icon: ShieldAlert },
   rejected_type: { label: "Not a valid file", tone: "danger", icon: X },
+};
+
+/** An email to a client (the Outbox page). */
+export const EMAIL_STATUS: Record<EmailOut["status"], StatusView> = {
+  queued: { label: "Waiting to send", tone: "muted", icon: Clock },
+  sent: { label: "Sent", tone: "info", icon: Send },
+  delivered: { label: "Delivered", tone: "success", icon: Check },
+  bounced: { label: "Bounced", tone: "danger", icon: X },
+  complained: { label: "Marked as spam", tone: "danger", icon: TriangleAlert },
+  failed: { label: "Not sent", tone: "danger", icon: CircleAlert },
+  suppressed: { label: "Held back", tone: "muted", icon: Ban },
 };
 
 /** An item as the client sees it: the practice's "To review" is simply "Sent" to them. */

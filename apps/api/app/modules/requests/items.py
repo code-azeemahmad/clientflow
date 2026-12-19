@@ -3,10 +3,13 @@ FastAPI.
 
 Every change runs with the request row locked (FOR NO KEY UPDATE), re-derives the request's
 status (`status.recompute_status`) and refuses a closed request (`409 request_closed`).
-Lock order: the caller's membership -> the request -> its items (as member removal:
-memberships -> document_requests); a member removed meanwhile gets `403` on every item write.
+Lock order: the caller's membership -> the client -> the request -> its items (as member
+removal: memberships -> document_requests; as archiving: client -> requests). A member removed
+meanwhile gets `403` on every item write.
 Audited (owner 2026-12-15): accept, reject, not applicable, a changed note and removal: each
 can close a request or change what the client is told. Deleting returns no body: refetch.
+A rejection and a completed request email the client (D-43); the emails are enqueued after the
+commit.
 """
 
 from datetime import UTC, datetime
@@ -27,8 +30,11 @@ from app.core.errors import (
 from app.core.request_context import RequestMeta
 from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Actor, Entity, record
+from app.modules.clients.models import Client
 from app.modules.dashboard.cache import invalidates_summary
 from app.modules.notifications.service import notify_if_completed
+from app.modules.outbox import service as outbox
+from app.modules.outbox.service import QueuedEmail
 from app.modules.requests.models import DocumentRequest, RequestItem
 from app.modules.requests.schemas import ItemUpdate, RequestDetail
 from app.modules.requests.service import load_request, lock_member, to_detail
@@ -93,7 +99,9 @@ def add_item(staff: StaffContext, request_id: UUID, data: TemplateItemIn) -> Req
                 firm_id=request.firm_id, request_id=request.id, position=count, **data.model_dump()
             )
         )
-        return _finish(db, request, staff)
+        detail, completion = _finish(db, request, staff)
+    outbox.dispatch(staff.firm_id, completion)
+    return detail
 
 
 @invalidates_summary
@@ -108,15 +116,21 @@ def update_item(
     with tenant_session(staff.firm_id) as db:
         request = _open_request(db, staff, request_id)
         item = _locked_item(db, request, item_id)
+        rejection = None
         if changes.position is not None:
             _move(db, request, item, changes.position)
         if changes.status is not None and changes.status != item.status:
             _review(db, staff, item, changes, request_meta)
+            if item.status == "rejected":
+                rejection = outbox.queue_rejection(db, request, item, staff.user_id)
         elif changes.status is not None and changes.status_note not in (None, item.status_note):
             item.status_note = changes.status_note  # same status: only the note changes
             db.flush()
             _audit(db, staff, AuditAction.ITEM_NOTE_CHANGED, item, request_meta)
-        return _finish(db, request, staff)
+        detail, completion = _finish(db, request, staff)
+    outbox.dispatch(staff.firm_id, rejection)
+    outbox.dispatch(staff.firm_id, completion)
+    return detail
 
 
 @invalidates_summary
@@ -136,7 +150,8 @@ def delete_item(
         db.delete(item)
         db.flush()
         _shift(db, request, start=position + 1, end=None, by=-1)
-        _finish(db, request, staff)
+        _, completion = _finish(db, request, staff)
+    outbox.dispatch(staff.firm_id, completion)
 
 
 def _has_unchecked_uploads(db: Session, item: RequestItem) -> bool:
@@ -174,6 +189,17 @@ def has_accepted_uploads(db: Session, item: RequestItem) -> bool:
 def _open_request(db: Session, staff: StaffContext, request_id: UUID) -> DocumentRequest:
     if not lock_member(db, staff.firm_id, staff.user_id):
         raise ForbiddenError  # removed since the session was checked (reviewed_by must be a member)
+    # A queued email references the client, and that lock must come before the request's: an
+    # archive holds the client while it waits for the request.
+    db.execute(
+        select(Client.id)
+        .join(
+            DocumentRequest,
+            and_(DocumentRequest.firm_id == Client.firm_id, DocumentRequest.client_id == Client.id),
+        )
+        .where(Client.firm_id == staff.firm_id, DocumentRequest.id == request_id)
+        .with_for_update(read=True, key_share=True, of=Client)
+    )
     request = load_request(db, staff.firm_id, request_id, lock=True)
     if request.status in CLOSED_STATUSES:
         raise RequestClosedError
@@ -228,7 +254,6 @@ def _review(
     action = _AUDITED.get(target)
     if action is not None:
         _audit(db, staff, action, item, request_meta, previous=previous)
-    # TODO(T5.2): queue the `item_rejected` email to the client (FR-REQ-06).
 
 
 def _move(db: Session, request: DocumentRequest, item: RequestItem, target: int) -> None:
@@ -274,15 +299,21 @@ def _shift(db: Session, request: DocumentRequest, *, start: int, end: int | None
     db.execute(update(RequestItem).where(*conditions).values(position=RequestItem.position + by))
 
 
-def _finish(db: Session, request: DocumentRequest, staff: StaffContext) -> RequestDetail:
+def _finish(
+    db: Session, request: DocumentRequest, staff: StaffContext
+) -> tuple[RequestDetail, QueuedEmail | None]:
+    """The request after the change, and the "all done" email if that completed it."""
     db.flush()
     previous = request.status
     recompute_status(db, request)
     notify_if_completed(db, request, previous, staff.user_id)
+    completion = None
+    if request.status == "complete" and previous != "complete":
+        completion = outbox.queue_completion(db, request, staff.user_id)
     request.updated_at = func.now()
     db.flush()
     db.refresh(request)
-    return to_detail(db, request)
+    return to_detail(db, request), completion
 
 
 def _audit(  # noqa: PLR0913 - audit.record needs all of these

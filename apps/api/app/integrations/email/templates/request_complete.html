@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block body %}<p>Hello {{ client_name }},</p>
+      <p>Thank you. {{ firm_name }} has everything it needs for <strong>{{ request_title }}</strong>, so there is nothing more to send.</p>{% endblock %}
+{% block action %}See what you sent{% endblock %}
+{% block footer %}This link is private: anyone who has it can open the request, so please do not forward it.{% if can_reply %} Questions? Reply to this email.{% endif %}{% endblock %}

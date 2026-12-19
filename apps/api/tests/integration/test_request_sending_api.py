@@ -2,6 +2,7 @@
 items", security.md §3): real database (app role, RLS), links checked through the definer
 functions the portal will use."""
 
+import re
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -16,8 +17,13 @@ from sqlalchemy import Connection, select, text
 from app.core.config import get_settings
 from app.core.db import system_session, tenant_session
 from app.core.security import hash_token, new_token
+from app.integrations.email.base import EmailMessage
+from app.integrations.email.fake import FakeEmailSender
 from app.main import create_app
 from app.modules.audit.models import AuditEvent
+from app.modules.auth.models import User
+from app.modules.outbox import service as outbox
+from app.modules.outbox.models import OutboxMessage
 from app.modules.portal import links
 from app.modules.portal.models import PortalLink, PortalSession
 from app.modules.requests.models import DocumentRequest
@@ -88,10 +94,38 @@ def sent(firm_id: UUID, client_id: UUID, staff_id: UUID) -> UUID:
     return _request(firm_id, client_id, staff_id, status="sent", sent_at=datetime.now(UTC))
 
 
-def _token(url: str) -> str:
+def _emails(firm_id: UUID) -> list[OutboxMessage]:
+    with tenant_session(firm_id) as db:
+        return list(db.scalars(select(OutboxMessage)))
+
+
+def _deliver(firm_id: UUID, message_id: UUID) -> list[EmailMessage]:
+    sender = FakeEmailSender()
+    outbox.deliver(firm_id, message_id, sender)
+    return sender.sent
+
+
+def _token(email: EmailMessage) -> str:
     prefix = f"{str(get_settings().app_base_url).rstrip('/')}/p/"
-    assert url.startswith(prefix)
-    return url.removeprefix(prefix)
+    found = re.search(re.escape(prefix) + r"([A-Za-z0-9_-]+)", email.text)
+    assert found is not None
+    return found[1]
+
+
+def _post(staff: TestClient, firm_id: UUID, path: str) -> tuple[Any, UUID]:
+    """A send or rotate, and the id of the email it queued."""
+    before = {row.id for row in _emails(firm_id)}
+    response = staff.post(path)
+    assert response.status_code == 200, response.text
+    (message_id,) = {row.id for row in _emails(firm_id)} - before
+    return response, message_id
+
+
+def _link(staff: TestClient, firm_id: UUID, request_id: UUID, action: str) -> str:
+    """Send or rotate, then the token the client is emailed."""
+    _, message_id = _post(staff, firm_id, f"{REQUESTS}/{request_id}/{action}")
+    (email,) = _deliver(firm_id, message_id)
+    return _token(email)
 
 
 def _resolves(raw_token: str) -> bool:
@@ -143,37 +177,59 @@ def _end_of_grace(due: date) -> datetime:
 # --- send ---------------------------------------------------------------------------------------
 
 
-def test_send_moves_the_draft_to_sent_and_returns_a_working_link(
-    staff: TestClient, firm_id: UUID, draft: UUID
+def test_send_moves_the_draft_to_sent_and_emails_a_working_link(
+    staff: TestClient, firm_id: UUID, staff_id: UUID, client_id: UUID, draft: UUID
 ) -> None:
-    response = staff.post(f"{REQUESTS}/{draft}/send")
+    response, message_id = _post(staff, firm_id, f"{REQUESTS}/{draft}/send")
 
-    assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     body = response.json()
-    assert set(body) == {"sent_at", "url", "expires_at"}
-    raw = _token(body["url"])
-    assert _resolves(raw)
+    assert set(body) == {"sent_at", "email_status", "expires_at"}  # never the link
+    assert body["email_status"] == "queued"
     row = _request_row(firm_id, draft)
     assert row.status == "sent"
     assert row.sent_at == datetime.fromisoformat(body["sent_at"])
     assert datetime.fromisoformat(body["expires_at"]) == _end_of_grace(row.due_date)
     assert _actions(firm_id) == ["request.sent"]
+    (queued,) = _emails(firm_id)
+    assert (queued.status, queued.kind, queued.request_id, queued.client_id) == (
+        "queued",
+        "request_initial",
+        draft,
+        client_id,
+    )
+    assert queued.idempotency_key == f"request_initial:{draft}"
+    (email,) = _deliver(firm_id, message_id)
+    assert _resolves(_token(email))
+    with system_session() as db:
+        staff_user = db.execute(select(User).where(User.id == staff_id)).scalar_one()
+    assert email.to == "alice@example.com"
+    assert email.reply_to == staff_user.email
+    assert email.sender.startswith(f'"{staff_user.full_name} at ')
+    assert ' via ClientFlow" <no-reply@' in email.sender
+    assert email.subject == queued.subject
+    assert email.subject.startswith("Documents needed by ")
+    assert email.idempotency_key == queued.idempotency_key
+    (sent_row,) = _emails(firm_id)
+    assert sent_row.status == "sent"
+    assert sent_row.sent_at is not None
 
 
 def test_only_the_tokens_hash_is_stored(staff: TestClient, firm_id: UUID, draft: UUID) -> None:
-    raw = _token(staff.post(f"{REQUESTS}/{draft}/send").json()["url"])
+    raw = _link(staff, firm_id, draft, "send")
 
     (link,) = _links(firm_id, draft)
     assert link.token_hash == hash_token(raw)
-    assert raw.encode() not in link.token_hash
     assert len(raw) >= 43  # 256 bits, URL-safe base64
+    (row,) = _emails(firm_id)
+    stored = repr({c.key: getattr(row, c.key) for c in row.__table__.columns})
+    assert raw not in stored
 
 
 def test_sending_again_is_refused_and_keeps_the_link(
     staff: TestClient, firm_id: UUID, draft: UUID
 ) -> None:
-    raw = _token(staff.post(f"{REQUESTS}/{draft}/send").json()["url"])
+    raw = _link(staff, firm_id, draft, "send")
 
     response = staff.post(f"{REQUESTS}/{draft}/send")
 
@@ -256,16 +312,17 @@ def test_another_firms_request_is_not_found(staff: TestClient, staff_id: UUID) -
 def test_rotating_revokes_the_old_link_and_its_sessions(
     staff: TestClient, firm_id: UUID, draft: UUID
 ) -> None:
-    old = _token(staff.post(f"{REQUESTS}/{draft}/send").json()["url"])
+    old = _link(staff, firm_id, draft, "send")
     (old_link,) = _links(firm_id, draft)
     session = make_portal_session(firm_id, draft, link_id=old_link.id)
     assert _session_resolves(session)
 
-    response = staff.post(f"{REQUESTS}/{draft}/portal-link")
+    response, message_id = _post(staff, firm_id, f"{REQUESTS}/{draft}/portal-link")
 
-    assert response.status_code == 200
-    assert set(response.json()) == {"url", "expires_at"}
-    new = _token(response.json()["url"])
+    assert set(response.json()) == {"email_status", "expires_at"}
+    (latest,) = [row for row in _emails(firm_id) if row.id == message_id]
+    assert latest.idempotency_key == f"portal_link:{latest.id}"
+    new = _token(_deliver(firm_id, message_id)[0])
     assert new != old
     assert _resolves(new)
     assert not _resolves(old)
@@ -296,10 +353,7 @@ def test_in_progress_and_complete_requests_get_a_new_link(
 ) -> None:
     request_id = _request(firm_id, client_id, staff_id, status=status)
 
-    response = staff.post(f"{REQUESTS}/{request_id}/portal-link")
-
-    assert response.status_code == 200
-    assert _resolves(_token(response.json()["url"]))
+    assert _resolves(_link(staff, firm_id, request_id, "portal-link"))
 
 
 def test_rotating_also_revokes_an_expired_link(
@@ -334,7 +388,7 @@ def test_a_concurrent_live_link_becomes_a_clean_conflict(
 
     with pytest.raises(links.LinkConflictError), tenant_session(firm_id) as db:
         request = db.execute(select(DocumentRequest).where(DocumentRequest.id == sent)).scalar_one()
-        links.issue_link(db, request, datetime.now(UTC))
+        links.issue_link(db, request, new_token()[0], datetime.now(UTC))
 
 
 # --- preview ------------------------------------------------------------------------------------
@@ -381,7 +435,7 @@ def test_a_cancelled_request_cannot_be_previewed(
 
 
 def test_cancelling_revokes_the_link(staff: TestClient, firm_id: UUID, draft: UUID) -> None:
-    raw = _token(staff.post(f"{REQUESTS}/{draft}/send").json()["url"])
+    raw = _link(staff, firm_id, draft, "send")
 
     assert staff.post(f"{REQUESTS}/{draft}/cancel").status_code == 200
 
@@ -392,7 +446,7 @@ def test_cancelling_revokes_the_link(staff: TestClient, firm_id: UUID, draft: UU
 def test_archiving_the_client_revokes_the_links_of_cancelled_requests(
     staff: TestClient, firm_id: UUID, client_id: UUID, draft: UUID
 ) -> None:
-    raw = _token(staff.post(f"{REQUESTS}/{draft}/send").json()["url"])
+    raw = _link(staff, firm_id, draft, "send")
 
     response = staff.post(
         f"/api/v1/clients/{client_id}/archive", json={"cancel_open_requests": True}
@@ -408,8 +462,8 @@ def test_changing_the_clients_email_revokes_all_their_links(
 ) -> None:
     second = _request(firm_id, client_id, staff_id)
     other_client = _request(firm_id, make_client(firm_id), staff_id)
-    raws = [_token(staff.post(f"{REQUESTS}/{r}/send").json()["url"]) for r in (draft, second)]
-    untouched = _token(staff.post(f"{REQUESTS}/{other_client}/send").json()["url"])
+    raws = [_link(staff, firm_id, r, "send") for r in (draft, second)]
+    untouched = _link(staff, firm_id, other_client, "send")
 
     response = staff.patch(f"/api/v1/clients/{client_id}", json={"email": "alice@new.example"})
 
@@ -418,8 +472,10 @@ def test_changing_the_clients_email_revokes_all_their_links(
     assert _resolves(untouched)
 
 
-def test_other_client_edits_keep_the_links(staff: TestClient, client_id: UUID, draft: UUID) -> None:
-    raw = _token(staff.post(f"{REQUESTS}/{draft}/send").json()["url"])
+def test_other_client_edits_keep_the_links(
+    staff: TestClient, firm_id: UUID, client_id: UUID, draft: UUID
+) -> None:
+    raw = _link(staff, firm_id, draft, "send")
 
     for changes in ({"display_name": "Alice B. Archer"}, {"email": "ALICE@example.com"}):
         assert staff.patch(f"/api/v1/clients/{client_id}", json=changes).status_code == 200
@@ -456,8 +512,8 @@ def test_an_earlier_due_date_shortens_the_live_links_expiry(
 def test_the_token_never_reaches_the_audit_log(
     staff: TestClient, firm_id: UUID, draft: UUID
 ) -> None:
-    sent_raw = _token(staff.post(f"{REQUESTS}/{draft}/send").json()["url"])
-    rotated_raw = _token(staff.post(f"{REQUESTS}/{draft}/portal-link").json()["url"])
+    sent_raw = _link(staff, firm_id, draft, "send")
+    rotated_raw = _link(staff, firm_id, draft, "portal-link")
     preview_raw = staff.post(f"{REQUESTS}/{draft}/preview-portal").cookies["cf_portal"]
 
     with tenant_session(firm_id) as db:

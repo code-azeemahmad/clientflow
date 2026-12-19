@@ -40,7 +40,8 @@ api.enhanceEndpoints({
     deleteItem: { invalidatesTags: [...REQUEST_WRITE] },
     // Sending makes the client active (`/auth/me` usage).
     sendRequest: { invalidatesTags: [...ACTIVE_CLIENTS_CHANGE] },
-    rotatePortalLink: { invalidatesTags: [] }, // nothing on the page changes
+    // The new link's email joins the request's timeline.
+    rotatePortalLink: { invalidatesTags: ["requests"] },
     // Filing or deleting a file can change its item's status.
     moveUpload: { invalidatesTags: [...REQUEST_WRITE] },
     deleteRequestUpload: { invalidatesTags: [...REQUEST_WRITE] },

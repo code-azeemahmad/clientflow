@@ -65,6 +65,9 @@ ACCESS = {
     ("POST", "/api/v1/requests/{request_id}/cancel"): STAFF,
     ("POST", "/api/v1/requests/{request_id}/send"): STAFF,
     ("POST", "/api/v1/requests/{request_id}/portal-link"): STAFF,
+    ("GET", "/api/v1/requests/recurring"): STAFF,
+    ("POST", "/api/v1/requests/{request_id}/remind"): STAFF,
+    ("POST", "/api/v1/requests/{request_id}/stop-recurrence"): STAFF,
     ("POST", "/api/v1/requests/{request_id}/preview-portal"): STAFF,
     ("POST", "/api/v1/requests/{request_id}/items"): STAFF,
     ("PATCH", "/api/v1/requests/{request_id}/items/{item_id}"): STAFF,
@@ -83,6 +86,8 @@ ACCESS = {
     ("DELETE", "/api/v1/templates/{template_id}"): STAFF,
     ("GET", "/api/v1/notifications"): STAFF,
     ("POST", "/api/v1/notifications/read"): STAFF,
+    ("GET", "/api/v1/outbox"): STAFF,
+    ("GET", "/api/v1/outbox/{message_id}/preview"): STAFF,
     ("GET", "/api/v1/uploads/{upload_id}/download-url"): STAFF,  # 120/min per firm; audited
     ("GET", "/api/v1/uploads/{upload_id}/preview-url"): STAFF,  # shares the download limit
     ("PATCH", "/api/v1/uploads/{upload_id}"): STAFF,

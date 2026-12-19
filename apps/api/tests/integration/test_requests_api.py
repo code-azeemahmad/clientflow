@@ -10,12 +10,14 @@ import redis
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx import Response
-from sqlalchemy import Connection, select
+from sqlalchemy import Connection, select, update
 
 from app.core.config import get_settings
 from app.core.db import tenant_session
 from app.core.security import hash_token
 from app.main import create_app
+from app.modules.audit.models import AuditEvent
+from app.modules.firms.models import Firm
 from app.modules.requests.models import DocumentRequest
 from app.modules.requests.status import recompute_status
 from tests.factories import (
@@ -131,6 +133,24 @@ def test_create_makes_a_draft_with_the_items_given(
     assert items == [(0, "Bank statements", True, "missing"), (1, "Receipts", False, "missing")]
 
 
+def test_reminders_left_out_follow_the_practices_defaults(
+    staff: TestClient, firm_id: UUID, client_id: UUID
+) -> None:
+    with tenant_session(firm_id) as db:
+        db.execute(update(Firm).values(reminder_defaults={"interval_days": 7, "max_reminders": 2}))
+
+    body = _body(client_id, reminders={"max_reminders": 4})
+    request = staff.post(REQUESTS, json=body).json()["request"]
+
+    assert request["reminders"] == {
+        "enabled": True,
+        "interval_days": 7,
+        "overdue_interval_days": 2,
+        "send_on_due_date": True,
+        "max_reminders": 4,
+    }
+
+
 def test_create_copies_the_templates_items_in_order(
     staff: TestClient, firm_id: UUID, client_id: UUID
 ) -> None:
@@ -188,8 +208,8 @@ def test_later_template_edits_do_not_change_a_request(
         ({"reminders": {"interval_days": 0}}, ("reminders.interval_days", "greater_than_equal")),
         ({"reminders": {"max_reminders": 21}}, ("reminders.max_reminders", "less_than_equal")),
         ({"reminders": {"quiet": True}}, ("reminders.quiet", "extra_forbidden")),
-        ({"recurrence": {"rule": "quarterly"}}, ("recurrence", "extra_forbidden")),  # T5.4
-        ({"send_now": True}, ("send_now", "extra_forbidden")),  # P4
+        ({"recurrence": {"rule": "quarterly"}}, ("recurrence.every", "missing")),
+        ({"send_now": "maybe"}, ("send_now", "bool_parsing")),
         ({"status": "sent"}, ("status", "extra_forbidden")),
     ],
 )
@@ -312,8 +332,6 @@ def test_a_bigger_plan_allows_more_active_clients(
     staff: TestClient, firm_id: UUID, staff_id: UUID, client_id: UUID
 ) -> None:
     with tenant_session(firm_id) as db:
-        from app.modules.firms.models import Firm  # noqa: PLC0415 - test-local
-
         db.get_one(Firm, firm_id).plan_code = "practice"
     _active_clients(firm_id, staff_id, 10)
 
@@ -516,6 +534,14 @@ def test_cancel_stops_an_open_request(
     request = response.json()["request"]
     assert (request["status"], request["next_reminder_at"]) == ("cancelled", None)
     assert request["cancelled_at"] is not None
+    with tenant_session(firm_id) as db:
+        event = db.scalars(select(AuditEvent)).one()
+    assert (event.action, event.actor_id, event.entity_id, event.metadata_) == (
+        "request.cancelled",
+        staff_id,
+        request_id,
+        {"from": status},
+    )
 
 
 def test_cancelling_twice_changes_nothing_and_complete_cannot_be_cancelled(
@@ -632,7 +658,6 @@ def _hit_daily_limit(
     *,
     demo: bool,
 ) -> None:
-    from app.modules.firms.models import Firm  # noqa: PLC0415 - test-local
     from app.modules.requests import service  # noqa: PLC0415
 
     with tenant_session(firm_id) as db:

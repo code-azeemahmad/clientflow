@@ -15,7 +15,7 @@ export function ChecklistStep() {
     useFormContext<WizardValues>();
   const source = watch("source");
   const templates = useListTemplatesQuery({ archived: false });
-  const errors = formState.errors;
+  const { errors, dirtyFields } = formState;
 
   const templateOptions = [
     { value: "", label: "Choose a template" },
@@ -30,7 +30,11 @@ export function ChecklistStep() {
       const chosen = templates.data?.items.find(
         (t) => t.id === event.target.value,
       );
-      if (chosen && !getValues("title")) setValue("title", chosen.name);
+      if (!chosen) return;
+      if (!getValues("title")) setValue("title", chosen.name);
+      // Its usual rhythm, until the user picks one.
+      if (!dirtyFields.recurrence)
+        setValue("recurrence", chosen.default_recurrence);
     },
   });
 

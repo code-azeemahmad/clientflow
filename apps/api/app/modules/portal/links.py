@@ -1,8 +1,9 @@
 """Portal links and staff previews (docs/security.md §3). Never imports FastAPI.
 
 A link is the client's way in: `/p/{token}`, a 256-bit token whose SHA-256 is the only thing
-stored. The raw token leaves this module once, inside the URL handed back to the caller, and
-is never logged. A request has at most one unrevoked link (partial unique index): issuing a
+stored. The raw token is derived from the outbox email that carries it
+(`core.security.portal_token`) and only ever appears in that email: never stored, returned to
+staff or logged. A request has at most one unrevoked link (partial unique index): issuing a
 new one revokes the old in the same transaction, which also ends every portal session made
 from it (`resolve_portal_session` requires a live link).
 
@@ -12,7 +13,6 @@ client -> request -> links).
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.errors import ConflictError
 from app.core.request_context import RequestMeta
-from app.core.security import new_token
+from app.core.security import hash_token, new_token
 from app.modules.firms.models import Firm
 from app.modules.portal.models import PortalLink, PortalSession
 from app.modules.requests.models import DocumentRequest
@@ -37,14 +37,6 @@ _LIVE_LINK_INDEX = "uq_portal_links_live_request"
 class LinkConflictError(ConflictError):
     code = "link_conflict"
     default_detail = "The portal link changed at the same time. Try again."
-
-
-@dataclass(frozen=True)
-class IssuedLink:
-    """A new link: the URL carries the raw token and is shown once, never stored."""
-
-    url: str
-    expires_at: datetime
 
 
 def portal_url(raw_token: str) -> str:
@@ -90,10 +82,10 @@ def revoke_client_links(db: Session, firm_id: UUID, client_id: UUID, now: dateti
     revoke_links(db, firm_id, request_ids, now)
 
 
-def issue_link(db: Session, request: DocumentRequest, now: datetime) -> IssuedLink:
-    """Replace the request's link with a new one. Call with the request row locked."""
+def issue_link(db: Session, request: DocumentRequest, raw_token: str, now: datetime) -> datetime:
+    """Replace the request's link with one for `raw_token`; returns its expiry. Call with the
+    request row locked."""
     revoke_links(db, request.firm_id, [request.id], now)
-    raw, token_hash = new_token()
     expires_at = link_expiry(db, request.firm_id, request.due_date)
     try:
         with db.begin_nested():
@@ -101,7 +93,7 @@ def issue_link(db: Session, request: DocumentRequest, now: datetime) -> IssuedLi
                 PortalLink(
                     firm_id=request.firm_id,
                     request_id=request.id,
-                    token_hash=token_hash,
+                    token_hash=hash_token(raw_token),
                     expires_at=expires_at,
                 )
             )
@@ -110,7 +102,19 @@ def issue_link(db: Session, request: DocumentRequest, now: datetime) -> IssuedLi
         if getattr(getattr(error.orig, "diag", None), "constraint_name", None) == _LIVE_LINK_INDEX:
             raise LinkConflictError from None
         raise
-    return IssuedLink(url=portal_url(raw), expires_at=expires_at)
+    return expires_at
+
+
+def live_link_hash(db: Session, request: DocumentRequest, now: datetime) -> bytes | None:
+    """The token hash of the request's working link, if it has one."""
+    return db.execute(
+        select(PortalLink.token_hash).where(
+            PortalLink.firm_id == request.firm_id,
+            PortalLink.request_id == request.id,
+            PortalLink.revoked_at.is_(None),
+            PortalLink.expires_at > now,
+        )
+    ).scalar_one_or_none()
 
 
 def move_link_expiry(db: Session, request: DocumentRequest) -> None:

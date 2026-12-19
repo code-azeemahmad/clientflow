@@ -59,6 +59,13 @@ const SETTINGS = {
     ai_enabled: true,
     ai_confidence_threshold: "0.80",
     retention_months: 12,
+    reminder_defaults: {
+      enabled: true,
+      interval_days: 3,
+      overdue_interval_days: 2,
+      send_on_due_date: true,
+      max_reminders: 6,
+    },
   },
 };
 
@@ -356,7 +363,10 @@ describe("Settings: members tab", () => {
     expect(practice).toHaveFocus();
     expect(window.location.search).toBe("");
     await user.keyboard("{End}");
-    expect(members).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Reminders" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   it("removes a member after an inline confirmation", async () => {

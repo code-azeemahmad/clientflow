@@ -18,14 +18,13 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from app.core.pagination import DEFAULT_PAGE_SIZE, MAX_CURSOR_LENGTH, MAX_PAGE_SIZE
-from app.core.validation import clean_note, raw_cap
-from app.modules.requests.models import ItemStatus, RequestStatus
+from app.core.validation import clean_note, raw_cap, refuse_nulls
+from app.modules.outbox.schemas import EmailOut
+from app.modules.reminders.schemas import Reminders, RemindersUpdate
+from app.modules.requests.models import MAX_LEAD_DAYS, ItemStatus, Recurrence, RequestStatus
 from app.modules.templates.schemas import ItemTitle, TemplateItemIn
 from app.modules.uploads.models import UploaderKind
 from app.seed.catalog import MAX_ITEMS_PER_TEMPLATE
-
-IntervalDays = Annotated[int, Field(ge=1, le=30)]
-MaxReminders = Annotated[int, Field(ge=0, le=20)]
 
 
 class Progress(BaseModel):
@@ -49,38 +48,29 @@ class RequestSummary(BaseModel):
 # --- input ------------------------------------------------------------------------------------
 
 
-class Reminders(BaseModel):
-    """How a request is chased once sent (P5 acts on these)."""
-
-    model_config = ConfigDict(extra="forbid", from_attributes=True)
-
-    enabled: bool = True
-    interval_days: IntervalDays = 3
-    overdue_interval_days: IntervalDays = 2
-    send_on_due_date: bool = True
-    max_reminders: MaxReminders = 6
-
-
-class RemindersUpdate(BaseModel):
-    """Only the fields sent change."""
+class RecurrenceIn(BaseModel):
+    """Repeat the request every period. Each one goes out as its period ends: `lead_days` before
+    the first day of the following period."""
 
     model_config = ConfigDict(extra="forbid")
 
-    enabled: bool | None = None
-    interval_days: IntervalDays | None = None
-    overdue_interval_days: IntervalDays | None = None
-    send_on_due_date: bool | None = None
-    max_reminders: MaxReminders | None = None
+    every: Recurrence
+    lead_days: Annotated[int, Field(ge=0, le=MAX_LEAD_DAYS)] = 3
 
-    @model_validator(mode="after")
-    def _no_nulls(self) -> Self:
-        _refuse_nulls(self, self.model_fields_set)
-        return self
+
+class RecurrenceOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    every: Recurrence
+    lead_days: int
+    active: bool
+    next_send_on: date | None  # null once stopped
 
 
 class RequestCreate(BaseModel):
-    """A one-off request (recurrence arrives in T5.4, sending in P4): items come from exactly
-    one of `template_id` (copied) or `items`."""
+    """Items come from exactly one of `template_id` (copied) or `items`. With `recurrence`,
+    `period_start` is required, the period's end follows from it, and the title gets the period
+    added ("VAT return: Jan-Mar 2027")."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -95,7 +85,9 @@ class RequestCreate(BaseModel):
     period_end: date | None = None
     due_date: date  # today or later in the firm's time zone (checked by the service)
     assigned_user_id: UUID | None = None
-    reminders: Reminders = Reminders()
+    reminders: RemindersUpdate = RemindersUpdate()  # the practice's defaults for the rest
+    recurrence: RecurrenceIn | None = None
+    send_now: bool = False  # create and send in one step
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -104,6 +96,10 @@ class RequestCreate(BaseModel):
                 "template_or_items", "give exactly one of template_id or items"
             )
         _check_period(self.period_start, self.period_end)
+        if self.recurrence is not None and self.period_start is None:
+            raise PydanticCustomError(
+                "recurrence_needs_period", "a recurring request needs a period_start"
+            )
         return self
 
 
@@ -119,7 +115,7 @@ class RequestUpdate(BaseModel):
 
     @model_validator(mode="after")
     def _no_nulls(self) -> Self:
-        _refuse_nulls(self, self.model_fields_set - {"assigned_user_id"})
+        refuse_nulls(self, self.model_fields_set - {"assigned_user_id"})
         return self
 
 
@@ -146,7 +142,7 @@ class ItemUpdate(BaseModel):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        _refuse_nulls(self, self.model_fields_set & {"status", "position"})
+        refuse_nulls(self, self.model_fields_set & {"status", "position"})
         if not self.model_fields_set:
             raise PydanticCustomError("empty_update", "send status or position")
         if self.status_note is not None and self.status not in NOTED_STATUSES:
@@ -167,12 +163,6 @@ class RequestListQuery(BaseModel):
     assigned_to: UUID | None = None
     limit: Annotated[int, Field(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE
     cursor: Annotated[str, Field(max_length=MAX_CURSOR_LENGTH)] | None = None
-
-
-def _refuse_nulls(model: BaseModel, names: set[str]) -> None:
-    for name in sorted(names):
-        if getattr(model, name) is None:
-            raise PydanticCustomError("not_nullable", "{field} cannot be null", {"field": name})
 
 
 EARLIEST_PERIOD, LATEST_PERIOD = date(2000, 1, 1), date(2100, 12, 31)
@@ -228,6 +218,7 @@ class RequestOut(BaseModel):
     reminders: Reminders
     reminder_count: int
     next_reminder_at: datetime | None
+    recurrence: RecurrenceOut | None  # null for a one-off request
     sent_at: datetime | None
     completed_at: datetime | None
     cancelled_at: datetime | None
@@ -258,13 +249,12 @@ class UploadOut(BaseModel):
 
 
 class RequestDetail(BaseModel):
-    """Emails (P5) join this when they exist."""
-
     model_config = ConfigDict(extra="forbid")
 
     request: RequestOut
     items: list[RequestItemOut]
     uploads: list[UploadOut]  # oldest first; without deleted or abandoned ones
+    emails: list[EmailOut]  # the newest ones to the client, newest first
 
 
 class RequestListItem(BaseModel):
@@ -280,6 +270,24 @@ class RequestListItem(BaseModel):
     assigned_user_id: UUID | None
 
 
+class RecurringRequest(BaseModel):
+    """A running series, through its latest request (stop it with that request's id)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: UUID
+    title: str
+    client: ClientRef
+    every: Recurrence
+    next_send_on: date  # in the past while it waits (working hours, daily limits, full plan)
+
+
+class RecurringList(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[RecurringRequest]  # the next to go out first; the plan caps how many there are
+
+
 class RequestPage(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -290,17 +298,26 @@ class RequestPage(BaseModel):
 # --- sending and portal links (P4) ------------------------------------------------------------
 
 
-class PortalLinkOut(BaseModel):
-    """A new portal link. `url` carries the raw token: shown once, never stored or logged
-    (until P5 emails it, staff copy it to the client)."""
+class LinkEmailOut(BaseModel):
+    """A new portal link was emailed to the client. The link itself is never returned.
+    `suppressed`: demo practices send no email."""
 
     model_config = ConfigDict(extra="forbid")
 
-    url: str
+    email_status: Literal["queued", "suppressed"]
     expires_at: datetime
 
 
-class SendResult(PortalLinkOut):
+class ReminderResult(BaseModel):
+    """A reminder sent by hand. `next_reminder_at`: the next automatic one, if any."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email_status: Literal["queued", "suppressed"]
+    next_reminder_at: datetime | None
+
+
+class SendResult(LinkEmailOut):
     sent_at: datetime
 
 

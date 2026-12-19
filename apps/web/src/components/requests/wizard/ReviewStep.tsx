@@ -8,6 +8,8 @@ import {
   useListTemplatesQuery,
 } from "@/lib/api/generated";
 import { formatDay } from "@/lib/format";
+import { EVERY_LABEL, periodEnd } from "@/lib/requests/recurrence";
+import { describeReminders } from "@/lib/requests/reminders";
 import type { WizardValues } from "@/lib/requests/wizard";
 
 /** Everything the request will be created with. */
@@ -24,6 +26,11 @@ export function ReviewStep() {
     (m) => m.user_id === values.assigned_user_id,
   );
 
+  const end =
+    values.recurrence === "none"
+      ? values.period_end
+      : periodEnd(values.period_start, values.recurrence);
+
   const checklist =
     values.source === "template"
       ? `${template?.name ?? "Template"} (${template?.item_count ?? "?"} items)`
@@ -36,14 +43,17 @@ export function ReviewStep() {
     [
       "Period",
       values.period_start
-        ? `${formatDay(values.period_start)}${values.period_end ? ` – ${formatDay(values.period_end)}` : ""}`
+        ? `${formatDay(values.period_start)}${end ? ` – ${formatDay(end)}` : ""}`
         : "—",
     ],
-    ["Assigned to", assignee?.full_name ?? "Nobody"],
     [
-      "Reminders",
-      values.reminders_enabled ? `Every ${values.interval_days} days` : "Off",
+      "Repeats",
+      values.recurrence === "none"
+        ? "No"
+        : `${EVERY_LABEL[values.recurrence]}, until you stop it`,
     ],
+    ["Assigned to", assignee?.full_name ?? "Nobody"],
+    ["Reminders", describeReminders(values.reminders)],
   ];
   return (
     <section className="flex flex-col gap-3">
@@ -57,8 +67,8 @@ export function ReviewStep() {
         ))}
       </dl>
       <p className="text-xs text-muted">
-        The request is saved as a draft. You can still edit it before it is
-        sent.
+        “Create and send” emails the client their private link now. A draft can
+        still be edited, and is sent from its page.
       </p>
     </section>
   );

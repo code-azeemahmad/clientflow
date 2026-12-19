@@ -673,3 +673,12 @@ def test_due_recurrences_returns_at_most_the_limit_oldest_first() -> None:
     batch = _due(TODAY, limit=2)
 
     assert batch == [(firm, oldest), (firm, second)]
+
+
+def test_due_recurrences_takes_turns_between_firms() -> None:
+    busy, quiet = make_firm(), make_firm()
+    first = _series_starting(busy, date(1991, 1, 1))
+    second = _series_starting(busy, date(1991, 2, 1))
+    other = _series_starting(quiet, date(1991, 3, 1))
+
+    assert _due(TODAY, limit=3) == [(busy, first), (quiet, other), (busy, second)]

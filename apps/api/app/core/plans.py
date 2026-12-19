@@ -28,6 +28,16 @@ ACTIVE_CLIENT_LIMITS: dict[str, int | None] = {
 # clients, so without it a script could fill the disk). Not a plan feature: same for paid plans.
 DAILY_REQUEST_LIMIT = 500
 DEMO_DAILY_REQUEST_LIMIT = 50
+# Recurring requests a firm may have running (abuse cap: they email clients unattended): about
+# three for each active client of the plan.
+ACTIVE_SERIES_LIMITS: dict[str, int] = {
+    "trial": 30,
+    "solo": 75,
+    "practice": 300,
+    "firm": 900,
+    "demo": 20,
+}
+MAX_SERIES_PER_CLIENT = 10
 
 # Rows a firm may keep (archived ones included: they stay on disk). Abuse caps, not plan
 # features (owner 2026-12-15): demo firms are anonymous, so they get far less.
@@ -42,6 +52,16 @@ CLIENT_WRITE_RATE = "60/m"
 ITEM_WRITE_RATE = "120/m"
 # Send, rotate and preview each create a token row; cleanup is hourly, so cap the churn.
 LINK_WRITE_RATE = "30/m"
+# Emails carrying a portal link, fail-closed: anyone can sign up and type any address as a
+# client's, so cap what one inbox receives (across firms), what one firm sends and what all
+# firms send together: Resend's free tier is 100 a day, shared with sign-up and reset emails.
+LINK_EMAIL_PER_ADDRESS_RATE = "10/d"
+LINK_EMAIL_PER_FIRM_RATE = "30/d"
+LINK_EMAIL_TOTAL_RATE = "60/d"
+# Automatic ones (reminders, recurring requests) also count here, so they always leave room for
+# what staff send by hand (owner 2026-12-19).
+AUTOMATIC_EMAIL_PER_FIRM_RATE = "20/d"
+AUTOMATIC_EMAIL_TOTAL_RATE = "40/d"
 # Staff downloads: each one is audited (a row per call), so cap them per firm.
 DOWNLOAD_RATE = "120/m"
 
@@ -59,4 +79,7 @@ STORAGE_LIMITS: dict[str, int] = {
 DEMO_MAX_UPLOAD_BYTES = 5 * 1024**2  # per file; others: uploads.models.MAX_UPLOAD_BYTES
 DEMO_MAX_UPLOADS = 20  # per demo firm, every upload started
 MAX_UPLOADS_PER_ITEM = 20  # abuse cap (not deleted ones), any plan
-UPLOAD_PRESIGN_RATE = "30/h"  # per portal session (docs/api.md §5), fails closed
+# Per portal link (docs/api.md §5), failing closed. Each upload may complete twice: the page
+# retries once when it got no answer.
+UPLOAD_PRESIGN_RATE = "30/h"
+UPLOAD_COMPLETE_RATE = "60/h"

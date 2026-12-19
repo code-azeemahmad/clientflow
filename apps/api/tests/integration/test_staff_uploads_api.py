@@ -392,6 +392,57 @@ def test_deleting_a_file_frees_its_storage_and_reopens_its_item(env: Env) -> Non
     assert _audit(env.firm_id) == [("upload.deleted", {"request_id": str(env.request_id)})]
 
 
+def test_deleting_a_replacement_rejects_the_item_again(env: Env) -> None:
+    rejected_at = datetime.now(UTC)
+    item = env.item(0, status="received", status_note="Too blurry", reviewed_at=rejected_at)
+    env.clean(item, scanned_at=rejected_at - timedelta(hours=1))
+    replacement = env.clean(item, scanned_at=rejected_at + timedelta(hours=1))
+
+    assert env.staff.delete(f"{API}/uploads/{replacement}").status_code == 204
+
+    assert _item_status(env.firm_id, item) == "rejected"
+
+
+def test_moving_a_replacement_away_rejects_the_item_again(env: Env) -> None:
+    rejected_at = datetime.now(UTC)
+    item = env.item(0, status="received", status_note="Too blurry", reviewed_at=rejected_at)
+    env.clean(item, scanned_at=rejected_at - timedelta(hours=1))
+    replacement = env.clean(item, scanned_at=rejected_at + timedelta(hours=1))
+
+    body = {"item_id": str(env.item(1))}
+    assert env.staff.patch(f"{API}/uploads/{replacement}", json=body).status_code == 200
+
+    assert _item_status(env.firm_id, item) == "rejected"
+
+
+def test_a_file_staff_filed_under_a_replaced_item_keeps_it_received(env: Env) -> None:
+    """The filed file was scanned before the rejection, but staff chose it for this item."""
+    rejected_at = datetime.now(UTC)
+    item = env.item(
+        0,
+        status="received",
+        status_note="Too blurry",
+        reviewed_at=rejected_at,
+        allow_multiple=True,
+    )
+    replacement = env.clean(item, scanned_at=rejected_at + timedelta(hours=1))
+    filed = env.clean(env.item(1, status="received"), scanned_at=rejected_at - timedelta(hours=1))
+
+    moved = env.staff.patch(f"{API}/uploads/{filed}", json={"item_id": str(item)})
+    assert moved.status_code == 200
+    assert env.staff.delete(f"{API}/uploads/{replacement}").status_code == 204
+
+    assert _item_status(env.firm_id, item) == "received"
+
+
+def test_a_file_being_completed_shows_as_scanning(env: Env) -> None:
+    make_upload(env.firm_id, env.request_id, env.item(0), completed_at=datetime.now(UTC))
+
+    detail = env.staff.get(f"{API}/requests/{env.request_id}").json()
+
+    assert [upload["status"] for upload in detail["uploads"]] == ["scanning"]
+
+
 @pytest.mark.parametrize("status", ["infected", "rejected_type", "pending_upload"])
 def test_an_uncounted_file_is_deleted_without_touching_the_counter(env: Env, status: str) -> None:
     _add_storage(env.firm_id, 5000)
@@ -532,7 +583,7 @@ def test_a_client_delete_after_a_staff_move_is_refused(
     _moved_after_read(monkeypatch, upload_service, "_find_item_id", env)
 
     with pytest.raises(UploadMovedError):
-        upload_service.delete(portal, upload_id)
+        upload_service.delete(portal, upload_id, RequestMeta())
 
     assert _upload(env.firm_id, upload_id).status == "clean"  # nothing deleted
 

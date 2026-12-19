@@ -174,7 +174,8 @@ def update_client(
             setattr(client, name, value)
         _save(db, client)
         if client.email.casefold() != old_email.casefold():
-            # Links went to the old address: revoke them all (staff send new ones).
+            # Links went to the old address: revoke them all (the next email to the
+            # client carries a new one).
             revoke_client_links(db, staff.firm_id, client.id, datetime.now(UTC))
             record(
                 db,
@@ -207,7 +208,7 @@ def archive_client(
             if open_ids and not cancel_open_requests:
                 raise OpenRequestsError
             requests_service.cancel_requests(db, staff.firm_id, open_ids)
-            requests_service.stop_series(db, staff.firm_id, client_id)
+            stopped = requests_service.stop_series(db, staff.firm_id, client_id)
             client.archived_at = datetime.now(UTC)
             db.flush()
             record(
@@ -216,7 +217,10 @@ def archive_client(
                 Actor.user(staff.user_id),
                 AuditAction.CLIENT_ARCHIVED,
                 Entity("client", client.id),
-                metadata={"cancelled_request_ids": [str(i) for i in open_ids]},
+                metadata={
+                    "cancelled_request_ids": [str(i) for i in open_ids],
+                    "stopped_series_ids": [str(i) for i in stopped],
+                },
                 request_meta=request_meta,
             )
             db.refresh(client)
