@@ -16,6 +16,24 @@ class EmailMessage:
     text: str = field(repr=False)
     html: str = field(repr=False)
     idempotency_key: str | None = None  # same key on every retry of one send
+    reply_to: str | None = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        # Names and titles that users typed end up here: see `header_text`.
+        object.__setattr__(self, "sender", header_text(self.sender))
+        object.__setattr__(self, "subject", header_text(self.subject))
+
+
+def header_text(value: str) -> str:
+    """Break MIME encoded words (`=?utf-8?b?...?=`): mail software decodes them, which would
+    put a link the name checks refused into the subject or From line."""
+    return value.replace("=?", "= ?")
+
+
+def format_sender(name: str, address: str) -> str:
+    """`"Name" <address>`, quoted so a comma or bracket in a name cannot add an address."""
+    quoted = name.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{quoted}" <{address}>'
 
 
 class EmailError(Exception):

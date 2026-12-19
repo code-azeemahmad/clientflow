@@ -4,6 +4,9 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Changed
+- Sending a request now emails the client their private link; staff no longer copy it. "Email a new link" replaces the old one. Emails are capped per day, and demo practices send none.
+
 ## [0.4.0] - 2026-12-18  (P4 Portal & uploads)
 
 ### Fixed

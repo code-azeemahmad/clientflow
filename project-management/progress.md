@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P5 — Email & jobs (P4 closed 2026-12-18; P0 only has the manual T0.7 left)
-- **Current task:** none (T4.12 done 2026-12-18; draft PR #27 to `main`)
-- **Next task:** T5.1; T0.7 in parallel
+- **Current task:** none (T5.1 done 2026-12-18, verified again 2026-12-19)
+- **Next task:** T5.2; T0.7 in parallel
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -19,7 +19,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | P2 Auth & firm | done | 2026-12-15 (`/phase-review P2`; tag `v0.2.0`) |
 | P3 Core domain | done | 2026-12-16 (`/phase-review P3`; tag `v0.3.0`) |
 | P4 Portal & uploads | done | 2026-12-18 (`/phase-review P4`) |
-| P5 Email & jobs | todo | |
+| P5 Email & jobs | doing | |
 | P6 AI validation | todo | |
 | P7 Reports, billing, demo | todo | |
 | P8 Deploy & polish | todo | |
@@ -50,6 +50,15 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-18 — T5.1 Email outbox
+
+- **Done:** `email_messages` (migration 0010) and `modules/outbox`; `emails.send` and `emails.requeue_stale`; the `request_initial` email with From name and Reply-To; `send_now`; send and rotate email the link and no longer return it (web and E2E updated).
+- **Owner decisions (D-42):** token derived by HMAC from the message id; stale-queue sweep with `stale_queued_emails()`.
+- **Owner, 2026-12-19:** link email caps confirmed: 10 a day per address, 30 per firm, 60 in total.
+- **Reviews:** no Critical; fixed the High (encoded words could put a link in the subject or From line), the cap findings, and the migration drift. Open Lows are noted on T5.2 and T5.5.
+- **Tests (re-run 2026-12-19 before the commit):** 2,238 backend passed, 3 skipped (real clamd); 213 web; lint and types clean; OpenAPI unchanged; Playwright *portal-upload* with the real worker and Mailpit. Not tested: a real Resend send.
+- **Next:** T5.2.
 
 ### 2026-12-18 — P4 closed
 

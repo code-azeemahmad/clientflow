@@ -17,7 +17,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints, V
 from app.core.config import get_settings
 from app.core.request_context import strip_control_characters
 from app.core.validation import is_single_address, looks_like_link
-from app.integrations.email import get_email_sender
+from app.integrations.email import from_address, get_email_sender
 from app.integrations.email.base import EmailMessage, EmailSender
 from app.integrations.email.render import render
 
@@ -48,7 +48,6 @@ def _describe(lifetime: timedelta) -> str:
     return f"{hours} hours" if hours else f"{lifetime // timedelta(minutes=1)} minutes"
 
 
-DEFAULT_FROM_DOMAIN = "clientflow.local"  # Mailpit; `resend` requires EMAIL_FROM_DOMAIN
 _MAX_NAME = 120  # CHECKs on firms.name and users.full_name
 _MAX_LINK = 2000
 _LINK_CHARACTERS = re.compile(r"[!#-;=?-\[\]-~]+")  # printable ASCII without space " < > \
@@ -131,9 +130,8 @@ def send_auth_email(
     subject = _SUBJECTS[email_kind].format(**values)
     expires_in = _describe(EMAIL_LIFETIMES[email_kind])
     rendered = render(email_kind.value, values | {"subject": subject, "expires_in": expires_in})
-    domain = get_settings().email_from_domain or DEFAULT_FROM_DOMAIN
     message = EmailMessage(
-        sender=f"ClientFlow <no-reply@{domain}>",
+        sender=f"ClientFlow <{from_address()}>",
         to=to,
         subject=subject,
         text=rendered.text,

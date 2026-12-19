@@ -32,6 +32,8 @@ def _to_mime(message: EmailMessage) -> MimeMessage:
     mime["From"] = message.sender
     mime["To"] = message.to
     mime["Subject"] = message.subject
+    if message.reply_to is not None:
+        mime["Reply-To"] = message.reply_to
     mime["Date"] = formatdate(usegmt=True)
     mime["Message-ID"] = make_msgid(domain="clientflow")
     mime.set_content(message.text)

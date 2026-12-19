@@ -7,30 +7,24 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import {
-  api,
   usePreviewPortalMutation,
-  type PortalLinkOut,
+  useRotatePortalLinkMutation,
+  useSendRequestMutation,
+  type LinkEmailOut,
   type RequestOut,
 } from "@/lib/api/generated";
 import { errorMessage } from "@/lib/forms";
-import { useAppDispatch } from "@/store";
-
-import { ClientLink } from "./ClientLink";
-
-// Untracked: the store never holds the answer, which carries the link.
-const UNTRACKED = { track: false } as const;
 
 /**
- * Send a draft, replace the client's link, or see what the client sees. The API gives a link
- * once; it is kept only in this component.
- * TODO(T5.1): the link goes out by email and the API stops returning it; drop `ClientLink`.
+ * Send a draft, email the client a new link, or see what the client sees. The link goes out
+ * by email only: staff never see it.
  */
 export function ClientAccess({ request }: { request: RequestOut }) {
   const router = useRouter();
-  const dispatch = useAppDispatch();
-  const [linking, setLinking] = useState(false);
+  const [send, sending] = useSendRequestMutation();
+  const [rotate, rotating] = useRotatePortalLinkMutation();
   const [preview, previewing] = usePreviewPortalMutation();
-  const [link, setLink] = useState<PortalLinkOut>();
+  const [emailed, setEmailed] = useState<LinkEmailOut>();
   const [replacing, setReplacing] = useState(false);
   const [error, setError] = useState<string>();
   const draft = request.status === "draft";
@@ -45,33 +39,14 @@ export function ClientAccess({ request }: { request: RequestOut }) {
     }
   }
 
-  async function runLink(call: () => Promise<void>) {
-    setLinking(true);
-    await run(call);
-    setLinking(false);
-  }
-
   const sendIt = () =>
-    runLink(async () => {
-      const { url, expires_at } = await dispatch(
-        api.endpoints.sendRequest.initiate(
-          { requestId: request.id },
-          UNTRACKED,
-        ),
-      ).unwrap();
-      setLink({ url, expires_at });
+    run(async () => {
+      setEmailed(await send({ requestId: request.id }).unwrap());
     });
 
   const replaceIt = () =>
-    runLink(async () => {
-      setLink(
-        await dispatch(
-          api.endpoints.rotatePortalLink.initiate(
-            { requestId: request.id },
-            UNTRACKED,
-          ),
-        ).unwrap(),
-      );
+    run(async () => {
+      setEmailed(await rotate({ requestId: request.id }).unwrap());
       setReplacing(false);
     });
 
@@ -90,23 +65,29 @@ export function ClientAccess({ request }: { request: RequestOut }) {
           : `${name} uses a private link to send documents, without an account.`}
       </p>
       {error ? <Alert tone="danger">{error}</Alert> : null}
-      {link ? <ClientLink link={link} clientName={name} /> : null}
+      {emailed ? (
+        <Alert tone="info">
+          {emailed.email_status === "suppressed"
+            ? "Demo practices send no email. Use “Open as client” to see what they would get."
+            : `We are emailing ${name} a private link.`}
+        </Alert>
+      ) : null}
       {replacing ? (
         <div
           role="group"
-          aria-label="Replace the client's link?"
+          aria-label="Email the client a new link?"
           className="flex flex-wrap items-center gap-2"
         >
           <span className="text-sm">
-            The current link stops working at once. Replace it?
+            The current link stops working at once. Email a new one?
           </span>
           <Button
             variant="danger"
             autoFocus
-            loading={linking}
+            loading={rotating.isLoading}
             onClick={() => void replaceIt()}
           >
-            Replace link
+            Email new link
           </Button>
           <Button variant="ghost" onClick={() => setReplacing(false)}>
             Keep it
@@ -115,12 +96,12 @@ export function ClientAccess({ request }: { request: RequestOut }) {
       ) : (
         <div className="flex flex-wrap gap-2">
           {draft ? (
-            <Button loading={linking} onClick={() => void sendIt()}>
+            <Button loading={sending.isLoading} onClick={() => void sendIt()}>
               Send to client
             </Button>
           ) : (
             <Button variant="secondary" onClick={() => setReplacing(true)}>
-              Get a new link
+              Email a new link
             </Button>
           )}
           <Button

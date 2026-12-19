@@ -1,0 +1,13 @@
+Hello {{ client_name }},
+
+{{ staff_name }} at {{ firm_name }} needs these documents for {{ request_title }} by {{ due_date }}:
+{% for item in items %}
+- {{ item }}
+{%- endfor %}
+
+Upload them from your phone or computer, no account needed:
+
+{{ link }}
+
+This link is private: anyone who has it can open the request, so please do not forward it.
+It works until {{ expires_on }}. Questions? Reply to this email.

@@ -11,7 +11,7 @@ import pytest
 
 from app.core.config import get_settings
 from app.integrations.email import get_email_sender
-from app.integrations.email.base import EmailError, EmailMessage, EmailRejectedError
+from app.integrations.email.base import EmailError, EmailMessage, EmailRejectedError, format_sender
 from app.integrations.email.fake import FakeEmailSender
 from app.integrations.email.resend import ResendEmailSender
 from app.integrations.email.smtp import SmtpEmailSender
@@ -55,6 +55,29 @@ def stub_smtp(monkeypatch: pytest.MonkeyPatch) -> type[StubSmtp]:
     StubSmtp.failure = None
     monkeypatch.setattr(smtplib, "SMTP", StubSmtp)
     return StubSmtp
+
+
+def test_an_encoded_word_cannot_decode_into_a_header(stub_smtp: type[StubSmtp]) -> None:
+    link = "=?utf-8?b?aHR0cDovL2V2aWwuY29t?="  # http://evil.com
+    message = replace(
+        MESSAGE,
+        sender=format_sender(f"{link} at Firm", "no-reply@example.com"),
+        subject=f"Documents needed: {link}",
+        reply_to="staff@example.com",
+    )
+
+    SmtpEmailSender("mailpit", 1025).send(message)
+
+    [sent] = stub_smtp.sent
+    assert "evil.com" not in str(sent["From"]) + str(sent["Subject"])
+    assert sent["Reply-To"] == "staff@example.com"
+
+
+def test_resend_passes_the_reply_address(stub_https: type[StubHttps]) -> None:
+    ResendEmailSender("re_test_key").send(replace(MESSAGE, reply_to="staff@example.com"))
+
+    [request] = stub_https.requests
+    assert json.loads(request["body"])["reply_to"] == "staff@example.com"
 
 
 def test_smtp_sends_text_and_html_alternatives(stub_smtp: type[StubSmtp]) -> None:

@@ -42,6 +42,12 @@ CLIENT_WRITE_RATE = "60/m"
 ITEM_WRITE_RATE = "120/m"
 # Send, rotate and preview each create a token row; cleanup is hourly, so cap the churn.
 LINK_WRITE_RATE = "30/m"
+# Emails carrying a portal link, fail-closed: anyone can sign up and type any address as a
+# client's, so cap what one inbox receives (across firms), what one firm sends and what all
+# firms send together: Resend's free tier is 100 a day, shared with sign-up and reset emails.
+LINK_EMAIL_PER_ADDRESS_RATE = "10/d"
+LINK_EMAIL_PER_FIRM_RATE = "30/d"
+LINK_EMAIL_TOTAL_RATE = "60/d"
 # Staff downloads: each one is audited (a row per call), so cap them per firm.
 DOWNLOAD_RATE = "120/m"
 

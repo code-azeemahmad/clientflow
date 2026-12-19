@@ -41,7 +41,7 @@ IDs are stable: reference them in code comments, tests and commits (e.g. `test_f
 | FR-REQ-06 | Reject requires a note (≤ 1000 chars) and queues an `item_rejected` email to the client. | M |
 | FR-REQ-07 | Recurrence (monthly/quarterly/annual): the next period's request is created `lead_days` before the period opens, sent automatically; idempotent per (series, period_start). | M |
 | FR-REQ-08 | Cancel stops reminders and revokes portal links. | M |
-| FR-REQ-09 | Rotate portal link (old one revoked) and copy URL. | M |
+| FR-REQ-09 | Rotate portal link (old one revoked) and email the new one to the client. | M |
 | FR-REQ-10 | Dashboard summary: open, overdue, due in 7 days, awaiting review, completion %. | M |
 | FR-REQ-11 | "Open as client" (staff preview of the portal), audit-logged. | M |
 

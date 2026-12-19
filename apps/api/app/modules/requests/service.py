@@ -11,7 +11,7 @@ Rules (owner 2026-12-15):
 - overdue: past `due_date` in the firm's time zone while `sent` or `in_progress`.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
@@ -225,8 +225,13 @@ def check_active_client_limit(db: Session, firm_id: UUID, client_id: UUID) -> No
 
 
 @invalidates_summary
-def create_request(staff: StaffContext, data: RequestCreate) -> RequestDetail:
-    """A draft request with its items (copied from the template, or as given)."""
+def create_request(
+    staff: StaffContext,
+    data: RequestCreate,
+    send: Callable[[Session, DocumentRequest], Callable[[], None]] | None = None,
+) -> RequestDetail:
+    """A draft request with its items (copied from the template, or as given). With `send`
+    (`send_now`), it is sent in the same transaction; what `send` returns runs after it."""
     if data.items is not None:
         templates_service.check_doc_types(data.items)
     firm_id = staff.firm_id
@@ -272,7 +277,11 @@ def create_request(staff: StaffContext, data: RequestCreate) -> RequestDetail:
                 for position, item in enumerate(items)
             ],
         )
-        return to_detail(db, request)
+        after_commit = send(db, request) if send is not None else None
+        detail = to_detail(db, request)
+    if after_commit is not None:
+        after_commit()
+    return detail
 
 
 def get_request(staff: StaffContext, request_id: UUID) -> RequestDetail:

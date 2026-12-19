@@ -90,10 +90,12 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
 
 ## 3. Client portal tokens
 
-- Token: `secrets.token_urlsafe(32)`; stored as SHA-256 in `portal_links.token_hash`; URL `/p/{token}`.
+- Token: 256 bits, URL-safe (a link's is `core.security.portal_token`, below; a preview's is random); stored as SHA-256 in `portal_links.token_hash`; URL `/p/{token}`.
 - Landing page sets `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, contains no request data until the button POST succeeds.
 - Link validity: until the end of the day 14 days after the due date (after today, for a link issued once the due date has passed), in the firm's time zone; a due-date change moves the live link's expiry. Reusable within window (mail scanners prefetch) but a GET never creates a session.
-- The raw token exists only in the URL: until P5 emails it, `send` and rotate return it once (`no-store`) for staff to copy; it is never stored or logged.
+- The raw token exists only in the URL inside the client's email; no response, row or log holds it. It is `HMAC-SHA256(key derived from SECRET_KEY, outbox message id)` (D-42), so a retried send rebuilds the identical email. A database leak alone cannot produce it; `SECRET_KEY` together with the database can, for links still live. Rotating `SECRET_KEY` leaves sent links working and fails emails still queued.
+- A queued email is dropped (`failed`) if its link no longer works (replaced, cancelled, expired, client archived or email changed) or it is over 24 h old.
+- Email abuse: anyone can sign up and type any address as a client's, so link emails are capped per recipient address (10 a day, `+tags` ignored, across firms), per firm (30 a day) and in total (60 a day, leaving room in Resend's 100 for sign-up and reset emails), failing closed. Staff and firm names in the From header are quoted and may not look like links, and MIME encoded words are broken in every subject and From line, so they cannot smuggle one in.
 - Portal session: separate cookie `cf_portal`, 2 h sliding within an absolute cap (12 h; database CHECK), scoped to one request; can only list that request, presign/complete/delete own uploads (`uploads.link_id` = the session's link), mark N/A.
 - `/p/{token}` keeps the token in the address bar until the button is pressed (a client can refresh, or open it in another browser); `replace` then takes it out of Back. The browser's global history keeps the visit and the link is reusable until it expires, so signing out does not protect a shared computer: the signed-out page says to clear the history, and staff can replace the link. Accepted risk (T4.9).
 - Staff "Open as client" creates a portal session with `created_by_staff` set and an audit event; the portal shows a "Preview" banner. Previews are read-only (no upload, delete or N/A), last at most 2 h without sliding, and end when the member is removed; staff logout and password reset also delete that user's previews.

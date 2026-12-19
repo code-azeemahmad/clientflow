@@ -23,6 +23,7 @@ TASK_SOFT_TIME_LIMIT_SECONDS = 270
 TASK_TIME_LIMIT_SECONDS = 300
 PURGE_PORTAL_SESSIONS_EVERY_SECONDS = 3600
 EXPIRE_PENDING_UPLOADS_EVERY_SECONDS = 3600
+REQUEUE_STALE_EMAILS_EVERY_SECONDS = 300
 
 
 class RedactedRequest(Request):  # type: ignore[misc]  # celery has no type hints
@@ -85,6 +86,10 @@ def celery_settings() -> dict[str, Any]:
             "uploads-expire-pending": {
                 "task": "uploads.expire_pending",
                 "schedule": EXPIRE_PENDING_UPLOADS_EVERY_SECONDS,
+            },
+            "emails-requeue-stale": {
+                "task": "emails.requeue_stale",
+                "schedule": REQUEUE_STALE_EMAILS_EVERY_SECONDS,
             },
         },
         # Celery would wrap our JSON log lines in its own text format.

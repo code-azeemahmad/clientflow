@@ -137,7 +137,8 @@ CSRF: SameSite=Lax + X-CSRF-Token header must equal cf_csrf cookie on every non-
 | Task | Queue | Trigger | Rules |
 |---|---|---|---|
 | `emails.send_auth_email(kind, to, context)` | emails | enqueued by services after commit | Verify, reset, invite and account-exists emails. The first three carry tokens, so no outbox row; 5× exponential retry (10–160 s) on transient errors; the message expires with its link |
-| `emails.send(message_id)` (P5) | emails | enqueued by services | Unique idempotency key; retry 5× exponential; demo firms → `suppressed` |
+| `emails.send(firm_id, message_id)` | emails | enqueued by services after commit | Sends a `queued` outbox row; no lock held while sending, same idempotency key on every attempt; retry 5× exponential, then the row stays `queued`; a refusal, a dead link or an age over 24 h → `failed`; demo firms' rows are `suppressed` and never enqueued |
+| `emails.requeue_stale` | emails | beat every 5 min | Re-queues rows `queued` for over 15 min (`stale_queued_emails`): lost or never-enqueued tasks |
 | `reminders.scan_due` | default | beat every 5 min | `due_reminder_requests(now, 500)` → enqueue `send_one` each |
 | `reminders.send_one(request_id)` | default | scan | Locked re-check; skip complete/cancelled/quiet hours/max reached; key `reminder:{rid}:{n}`; compute `next_reminder_at` |
 | `recurrence.generate_due` | default | beat hourly | Create + send next period request; idempotent on `(series_id, period_start)` |

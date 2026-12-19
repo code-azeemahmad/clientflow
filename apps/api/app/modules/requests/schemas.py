@@ -96,6 +96,7 @@ class RequestCreate(BaseModel):
     due_date: date  # today or later in the firm's time zone (checked by the service)
     assigned_user_id: UUID | None = None
     reminders: Reminders = Reminders()
+    send_now: bool = False  # create and send in one step
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -290,17 +291,17 @@ class RequestPage(BaseModel):
 # --- sending and portal links (P4) ------------------------------------------------------------
 
 
-class PortalLinkOut(BaseModel):
-    """A new portal link. `url` carries the raw token: shown once, never stored or logged
-    (until P5 emails it, staff copy it to the client)."""
+class LinkEmailOut(BaseModel):
+    """A new portal link was emailed to the client. The link itself is never returned.
+    `suppressed`: demo practices send no email."""
 
     model_config = ConfigDict(extra="forbid")
 
-    url: str
+    email_status: Literal["queued", "suppressed"]
     expires_at: datetime
 
 
-class SendResult(PortalLinkOut):
+class SendResult(LinkEmailOut):
     sent_at: datetime
 
 

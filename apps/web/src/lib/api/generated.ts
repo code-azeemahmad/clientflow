@@ -694,7 +694,7 @@ export type UpdateItemApiArg = {
   itemUpdate: ItemUpdate;
 };
 export type RotatePortalLinkApiResponse =
-  /** status 200 Successful Response */ PortalLinkOut;
+  /** status 200 Successful Response */ LinkEmailOut;
 export type RotatePortalLinkApiArg = {
   requestId: string;
 };
@@ -1174,6 +1174,7 @@ export type RequestCreate = {
   period_end?: string | null;
   period_start?: string | null;
   reminders?: Reminders;
+  send_now?: boolean;
   template_id?: string | null;
   title: string;
 };
@@ -1195,17 +1196,17 @@ export type ItemUpdate = {
   status?: ("accepted" | "rejected" | "not_applicable" | "missing") | null;
   status_note?: string | null;
 };
-export type PortalLinkOut = {
+export type LinkEmailOut = {
+  email_status: "queued" | "suppressed";
   expires_at: string;
-  url: string;
 };
 export type PreviewOut = {
   redirect: "/p/preview";
 };
 export type SendResult = {
+  email_status: "queued" | "suppressed";
   expires_at: string;
   sent_at: string;
-  url: string;
 };
 export type TemplateSummary = {
   default_recurrence: "none" | "monthly" | "quarterly" | "annual";

@@ -53,6 +53,8 @@ class ResendEmailSender:
             "text": message.text,
             "html": message.html,
         }
+        if message.reply_to is not None:
+            payload["reply_to"] = message.reply_to
         connection = http.client.HTTPSConnection(API_HOST, timeout=TIMEOUT_SECONDS)
         try:
             connection.request("POST", "/emails", json.dumps(payload).encode(), headers)
