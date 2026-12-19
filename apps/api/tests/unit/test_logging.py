@@ -1,7 +1,7 @@
 import base64
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pytest
 import structlog
@@ -193,6 +193,17 @@ def test_models_and_dataclasses_are_scrubbed_field_by_field() -> None:
         "invite": {"token": REDACTED, "email": "a***@example.com"},
         "login": {"password": REDACTED, "email": "b***@x.io"},
     }
+
+
+def test_dataclass_fields_hidden_from_repr_stay_out_of_logs() -> None:
+    @dataclass
+    class File:
+        size: int
+        data: bytes = field(repr=False)
+
+    event = {"file": File(3, b"abc"), "files": [File(3, b"abc")]}
+
+    assert scrub_sensitive(None, "info", event) == {"file": {"size": 3}, "files": [{"size": 3}]}
 
 
 def test_unknown_objects_become_scrubbed_text() -> None:

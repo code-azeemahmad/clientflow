@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P6 — AI validation (P5 closed 2026-12-19; P0 only has the manual T0.7 left)
-- **Current task:** none (T6.1 done 2026-12-19)
-- **Next task:** T6.2; T0.7 in parallel
+- **Current task:** none (T6.2 done 2026-12-19)
+- **Next task:** T6.3; T0.7 in parallel
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -35,7 +35,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | ClamAV 1.5.5 with our `clamd.conf` | Does not start: `LogFile /dev/stdout` is a symlink ("Too many levels of symbolic links"). Starts without that line (removed in T4.10); about 1.1 GB RAM | 2026-12-18 |
 | `__Host-` cookies on `http://localhost` (D-34) | Chromium 159 (Playwright image) stores them, sends them back and lets JS read the non-HttpOnly one; Firefox and WebKit not tested here | 2026-12-16 |
 | Local stack after the new `FIELD_ENCRYPTION_KEY` | API flow green on the dev stack: sign-up → Mailpit verification email (real worker) → login → MFA enrol/verify → client → request from *UK MTD quarterly* (4 items) → dashboard open 0→1 → logout → 401 | 2026-12-16 |
-| Gemini model id + free-tier limits | | |
+| Gemini model id + free-tier limits | `gemini-3.5-flash-lite` (docs only, no live call yet). RPM/RPD are not published: read them in AI Studio | 2026-12-19 (docs) |
 | Paddle signature header / custom_data | | |
 | GitHub arm64 runners for public repos | | |
 | Resend send API (docs only, no real send yet) | `User-Agent` required (403 without); `Idempotency-Key` ≤ 256 chars, kept 24 h; 429 quota names are not worth retrying | 2026-12-15 |
@@ -50,6 +50,14 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-19 — T6.2 AI adapters
+
+- **Done:** `integrations/llm/`: the `DocumentValidator` contract, the Gemini adapter (one request per call, fixed address, strict schema) and the fake (decides by file name); prompt v1; default model `gemini-3.5-flash-lite`; the SDK's loggers quietened. Nothing calls them yet.
+- **Not done:** the optional Anthropic adapter; the manual live Gemini call (no key here).
+- **Reviews:** code: no Must fix. Security: no Critical or High; 3 Medium and 4 Low fixed, the fixes not re-reviewed. Left: `anthropic` is accepted at production startup.
+- **Tests:** every backend and web test passed, lint and types clean. Found: the sign-up and password-reset tests fail if run after `test_schema_identity.py` or after each other in the wrong order, because some tests leave committed rows; the normal alphabetical order passes.
+- **Next:** T6.3.
 
 ### 2026-12-19 — T6.1 AI check results table
 

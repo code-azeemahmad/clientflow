@@ -148,7 +148,7 @@ Legend: 📁 files · ✅ done when.
 
 **T6.1 Migration 0013** — `classifications` + RLS. ✅
 
-**T6.2 Adapters** — `integrations/llm/base.py` (`validate(file_bytes, mime, expected, period, names) -> ValidatorResult(output, tokens, latency_ms, model)`), `fake.py` (deterministic by filename suffix: `-wrongtype`, `-wrongperiod`, `-blurry`, `-inject`), `gemini.py` (google-genai, inline bytes, `response_mime_type="application/json"` + `response_schema`, temperature 0; **verify current param names and model id**), optional `anthropic.py`. ✅ adapter contract tests (fake) + one manual live call script.
+**T6.2 Adapters** — `integrations/llm/base.py` (`validate(DocumentToCheck) -> ValidatorResult`; no client names, see `ai-validation.md` §3), `fake.py` (deterministic by filename suffix: `-wrongtype`, `-wrongperiod`, `-blurry`, `-inject`), `gemini.py` (google-genai, inline bytes, `response_mime_type="application/json"` + `response_json_schema`, temperature 0; **verify current param names and model id**), optional `anthropic.py`. ✅ adapter contract tests (fake) + one manual live call script.
 
 **T6.3 Pipeline** — `classification/prompt.py` (PROMPT_VERSION), `checks.py` (pure decision function, table-driven tests), `service.py::validate_upload()`, task `classification.validate` (queue `ai`, `rate_limit=AI_RATE_LIMIT`, retries on 429/5xx with backoff; demo cap). Enqueued after clean scan when `firm.ai_enabled`. ✅ tests incl. invalid JSON → retry → `needs_review`; quota error → `error` gracefully.
 
