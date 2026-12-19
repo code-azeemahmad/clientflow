@@ -29,6 +29,8 @@ from app.modules.requests.models import DocumentRequest
 NotificationKind = Literal[
     "upload_received",
     "upload_infected",
+    "upload_mismatch",
+    "upload_unreadable",
     "item_na_proposed",
     "request_complete",
     "recurrence_blocked",
@@ -168,6 +170,8 @@ def _title(kind: NotificationKind, client: str, item: str, request: str) -> str:
     titles = {
         "upload_received": f"{client} uploaded {item}" if item else f"{client} uploaded a file",
         "upload_infected": f"{client}'s file for {item or request} was infected and removed",
+        "upload_mismatch": f"{client}'s file for {item or request} may be the wrong document",
+        "upload_unreadable": f"{client}'s file for {item or request} could not be read",
         "item_na_proposed": f"{client} says they don't have {item}",
         "request_complete": f"{client}: {request} is complete",
         "recurrence_blocked": f"{client}: the request after {request} is waiting, because your"

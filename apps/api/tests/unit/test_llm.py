@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from celery.exceptions import SoftTimeLimitExceeded
+from google.genai.models import Models
 
 from app.core.config import get_settings
 from app.integrations.llm import get_document_validator
@@ -375,6 +377,18 @@ def test_gemini_timeout_is_unavailable(gemini: Serve) -> None:
             server.validator(timeout_ms=200).validate(_document())
     finally:
         release.set()
+
+
+def test_the_task_time_limit_is_not_taken_for_gemini_being_down(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _interrupted(*_args: object, **_options: object) -> None:
+        raise SoftTimeLimitExceeded
+
+    monkeypatch.setattr(Models, "generate_content", _interrupted)
+
+    with pytest.raises(SoftTimeLimitExceeded):
+        GeminiValidator("key", "model").validate(_document())
 
 
 def test_gemini_down_is_unavailable() -> None:

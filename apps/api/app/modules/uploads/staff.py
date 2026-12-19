@@ -39,7 +39,7 @@ from app.modules.requests.schemas import RequestDetail
 from app.modules.requests.service import load_request, lock_member, to_detail
 from app.modules.requests.status import CLOSED_STATUSES, RequestClosedError, recompute_status
 from app.modules.uploads.models import Upload
-from app.modules.uploads.scanning import RECEIVABLE_ITEMS
+from app.modules.uploads.scanning import RECEIVABLE_ITEMS, ai_checks_on, enqueue_check
 from app.modules.uploads.service import (
     ItemClosedError,
     UploadCompletingError,
@@ -106,7 +106,8 @@ def _read_url(
 def move(
     staff: StaffContext, upload_id: UUID, item_id: UUID, request_meta: RequestMeta
 ) -> RequestDetail:
-    """A clean file to another item of its request (`404` for any other item)."""
+    """A clean file to another item of its request (`404` for any other item). An item of another
+    type makes the AI result out of date (D-47): the file is checked again."""
     with tenant_session(staff.firm_id) as db:
         found = _find(db, staff.firm_id, upload_id)  # unlocked: ids for the lock order
         # Kept apart: `_locked_upload` refreshes this same identity-mapped object.
@@ -143,7 +144,12 @@ def move(
             request_meta,
             moved={"from": str(source_id) if source_id else None, "to": str(item_id)},
         )
-        return _finish(db, request, staff)
+        same_type = source is not None and source.expected_doc_type == target.expected_doc_type
+        check_again = not same_type and ai_checks_on(db, staff.firm_id)
+        detail = _finish(db, request, staff)
+    if check_again:
+        enqueue_check(staff.firm_id, upload_id)
+    return detail
 
 
 # --- delete -------------------------------------------------------------------------------------

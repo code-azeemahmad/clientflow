@@ -301,3 +301,11 @@ def test_redacts_single_use_tokens_in_url_paths(text: str) -> None:
 )
 def test_keeps_identifiers_that_are_not_tokens(value: str) -> None:
     assert scrub_text(value) == value
+
+
+def test_the_pdf_reader_cannot_log_what_it_reads(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging()
+
+    logging.getLogger("pypdf._reader").error("Unknown destination: Jane Smith, account 12345678")
+
+    assert capsys.readouterr().out == ""

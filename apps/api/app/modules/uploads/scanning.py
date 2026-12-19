@@ -7,6 +7,7 @@ Never imports FastAPI. Run by the `uploads.scan` task; safe to run twice.
    `rejected_type`), take its size off the firm's storage, then delete the object.
    Clean → `clean` with the detected type and PDF page count; a still-open item becomes
    `received` (also one the client had proposed as not applicable: a file came after all).
+4. After the commit, queue the AI check of a clean file if the firm has it on (P6).
 
 The verdict is recorded before the object goes, so a crash cannot lose it; a failed delete
 fails the task, and its retry finds the row already decided and deletes the object again. A
@@ -30,6 +31,9 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.db import tenant_session
+from app.core.errors import RateLimitedError
+from app.core.plans import AI_CHECKS_PER_FIRM_DAILY_RATE, AI_CHECKS_PER_FIRM_HOURLY_RATE
+from app.core.ratelimit import Check, enforce_all, identity, parse_rate
 from app.integrations.scanner import get_scanner
 from app.integrations.storage import get_storage
 from app.integrations.storage.base import ObjectNotFoundError, StorageError
@@ -88,7 +92,8 @@ def scan(firm_id: UUID, upload_id: UUID) -> Outcome:
     except ObjectNotFoundError:  # its request or firm was purged meanwhile
         findings = _Findings("rejected_type", "missing")
     if findings.status == "clean":
-        _mark_clean(firm_id, upload_id, target, findings)
+        if _mark_clean(firm_id, upload_id, target, findings):
+            enqueue_check(firm_id, upload_id)
     elif _mark_rejected(firm_id, upload_id, target, findings):
         get_storage().delete(target.final_key)  # raises on failure: the retry deletes it
     log.info("upload_scanned", upload_id=str(upload_id), outcome=findings.status)
@@ -162,8 +167,9 @@ def _page_count(pdf: IO[bytes]) -> int | None:
 # --- the decision -----------------------------------------------------------------------------
 
 
-def _mark_clean(firm_id: UUID, upload_id: UUID, target: _Target, findings: _Findings) -> None:
-    """Lock order document_requests -> request_items -> uploads, as staff item reviews."""
+def _mark_clean(firm_id: UUID, upload_id: UUID, target: _Target, findings: _Findings) -> bool:
+    """Whether the file now needs an AI check. Lock order document_requests -> request_items ->
+    uploads, as staff item reviews."""
     with tenant_session(firm_id) as db:
         request = db.execute(
             select(DocumentRequest)
@@ -171,10 +177,10 @@ def _mark_clean(firm_id: UUID, upload_id: UUID, target: _Target, findings: _Find
             .with_for_update(key_share=True)
         ).scalar_one_or_none()
         if request is None:  # purged meanwhile: the upload went with it
-            return
+            return False
         item = _locked_item(db, firm_id, target)
         if not _claim_scanning(db, firm_id, upload_id, findings):
-            return  # deleted meanwhile
+            return False  # deleted meanwhile
         receivable = request.status in CHASING_STATUSES
         if item is not None and item.status in RECEIVABLE_ITEMS and receivable:
             if item.status != "rejected":
@@ -191,8 +197,32 @@ def _mark_clean(firm_id: UUID, upload_id: UUID, target: _Target, findings: _Find
                 item_title=item.title if item is not None else None,
                 payload={"upload_id": str(upload_id)},
             )
-        # TODO(T6.3): enqueue classification.validate when the firm has AI checks on.
         _audit(db, firm_id, upload_id, findings)
+        return ai_checks_on(db, firm_id)
+
+
+def ai_checks_on(db: Session, firm_id: UUID) -> bool:
+    return db.execute(select(Firm.ai_enabled).where(Firm.id == firm_id)).scalar_one()
+
+
+def enqueue_check(firm_id: UUID, upload_id: UUID) -> None:
+    """After the commit. With the broker down or the firm over its AI limit, staff review the
+    file without a check."""
+    from app.workers.tasks.classification import (  # noqa: PLC0415 - tasks import services
+        enqueue_validation,
+    )
+
+    firm = identity(str(firm_id))
+    limits = [
+        Check("ai.firm_hourly", parse_rate(AI_CHECKS_PER_FIRM_HOURLY_RATE), firm),
+        Check("ai.firm_daily", parse_rate(AI_CHECKS_PER_FIRM_DAILY_RATE), firm),
+    ]
+    try:
+        enforce_all(limits, fail_open=True)  # Valkey is the broker too: queueing then fails
+    except RateLimitedError:
+        log.warning("ai_check_skipped_over_limit", firm_id=str(firm_id), upload_id=str(upload_id))
+        return
+    enqueue_validation(firm_id, upload_id)
 
 
 def _mark_rejected(firm_id: UUID, upload_id: UUID, target: _Target, findings: _Findings) -> bool:

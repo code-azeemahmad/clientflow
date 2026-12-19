@@ -205,6 +205,8 @@ def _configure_stdlib() -> None:
         uvicorn_logger.propagate = True
     for name in _NOISY_LIBRARIES:
         logging.getLogger(name).setLevel(logging.WARNING)
+    # Its warnings quote the document it is reading.
+    logging.getLogger("pypdf").setLevel(logging.CRITICAL)
     # Its lines carry the query string (tokens); `request_finished` replaces it.
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
 

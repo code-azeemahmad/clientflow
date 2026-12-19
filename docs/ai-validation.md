@@ -12,30 +12,40 @@ The AI feature is **validation with re-request**, not "AI classification" (compe
 ## 2. Pipeline
 
 ```text
-classification.validate(upload_id)                      # Celery, queue "ai", acks_late, 3 retries, 60 s timeout
+classification.validate(firm_id, upload_id)  # Celery, queue "ai", acks_late, 3 retries (1, 2, 4 min), 150 s
  1 tenant_session(firm_id); load upload, item (expected_doc_type), request (period), client (names)
-   skip if firm.ai_enabled is false; demo: skip with decision 'error' reason 'demo_quota' when demo_ai_used ≥ 10
- 2 fetch object bytes (≤ 25 MB) from storage
- 3 pre-checks (pypdf): encrypted → decision 'unreadable' (reason password_protected); pages > 30 → send first 30
+   skip if firm.ai_enabled is false, the firm is deleted, the demo expired or the request cancelled; demo: skip with decision 'error' reason 'demo_quota' when demo_ai_used ≥ 10
+ 2 skip if the newest result already has this expected type; then, outside any transaction, fetch object bytes (≤ 25 MB) from storage
+ 3 pre-checks (pypdf): needs a password → decision 'unreadable' (reason password_protected); pages > 30 (counted, not declared) → send first 30; pypdf cannot read it → 'error' [check_failed], not sent
+   (an empty password opens it → sent as it is; password-protected files use no demo check)
  4 LLM call: inline PDF/image, temperature 0, response schema = ValidatorOutput (below)
  5 parse with Pydantic; invalid → retry once with "return valid JSON only" → still invalid → 'needs_review'
  6 deterministic checks (checks.py):
      type_ok     = output.doc_type == item.expected_doc_type  (or expected is 'other')
-     period_ok   = output period overlaps request period ± 7 days tolerance (if request has a period)
-     name_ok     = max fuzzy ratio(person_names, [client.display_name] + secondary_names) ≥ 0.85 (rapidfuzz)
+     period_ok   = (types without a period, such as a contract or ID, skip this)
+                   output period overlaps request period ± 7 days tolerance (if request has a period)
+     name_ok     = no name on the document, or initials/word order match ("J Smith" = "Jane Smith"), or max fuzzy ratio(person_names, [client.display_name] + secondary_names) ≥ 0.85 (rapidfuzz)
      legible_ok  = output.is_legible
  7 decision:
      not legible                                   → 'unreadable' [unreadable]
      any of type/period/name fails                 → 'mismatch'   [wrong_type | wrong_period | name_mismatch]
      all pass and confidence ≥ firm threshold      → 'verified'
-     otherwise                                     → 'needs_review' [low_confidence]
- 8 INSERT classifications (provider, model, prompt_version, tokens, cost_usd, latency_ms)
- 9 notify staff on mismatch/unreadable; portal shows a friendly warning:
+     otherwise                                     → 'needs_review' [low_confidence | period_unknown]
+     period_unknown: no usable dates (missing or reversed) and document_year missing or outside the period
+ 8 lock request → upload; store nothing if it is no longer clean, or now under an item of another type
+   INSERT classifications (provider, model, prompt_version, tokens, latency_ms; cost_usd and reasons stay NULL)
+ 9 notify staff on mismatch/unreadable (open requests); portal shows a friendly warning:
      wrong_type    → "This looks like a {detected label}, but we asked for {expected label}."
      wrong_period  → "This seems to cover {detected period}; we need {requested period}."
      name_mismatch → "We couldn't match the name on this document — please check it's the right one."
      unreadable    → "We couldn't read this file clearly. Please upload a sharper photo or the original PDF."
 ```
+
+**Decisions about problems.** `error` [provider_unavailable] after the last retry, [provider_refused] at once, [demo_quota], or [check_failed] (storage trouble, a bug, the time limit, or a file that lost the worker three times in a day); `needs_review` [invalid_output] after two unusable answers. The codes are `ReasonCode` in `checks.py`.
+
+**When it runs.** After a clean scan commits, and when staff move a file to an item of another type (D-47), if `ai_enabled`. At most 60 checks an hour and 200 a day are queued per firm (`core/plans.py`; owner 2026-12-19), because all firms share one quota. Over that, or with the broker down, there is no check, and staff review the file as usual. The demo allowance is counted before the call and given back when no result was stored. `AI_RATE_LIMIT` counts tasks, and a task makes up to two calls: set it to half the provider's limit to be safe.
+
+**What is kept.** Type, dates, scores, tokens and our own codes. The names, issuer and sentence from the model are never stored or logged.
 
 ## 3. Output schema (`ValidatorOutput`)
 
@@ -57,7 +67,7 @@ Built in `integrations/llm/base.py`. Text is cleaned (control characters removed
 
 `DocumentValidator.validate(DocumentToCheck) -> ValidatorResult(output, model, input_tokens, output_tokens, latency_ms)` makes one call and raises:
 
-| Error | When | The task (T6.3) |
+| Error | When | The task |
 |---|---|---|
 | `ValidatorUnavailableError` | 408, 429, 5xx, timeout (45 s per network operation), no connection | retries with backoff, then `error` |
 | `ValidatorRefusedError` | other 4xx (bad key, unknown model), a redirect, a file type or size we do not send | `error`, no retry |

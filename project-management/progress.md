@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P6 — AI validation (P5 closed 2026-12-19; P0 only has the manual T0.7 left)
-- **Current task:** none (T6.2 done 2026-12-19)
-- **Next task:** T6.3; T0.7 in parallel
+- **Current task:** none (T6.3 done 2026-12-19)
+- **Next task:** T6.4; T0.7 in parallel
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -50,6 +50,15 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-19 — T6.3 AI check pipeline
+
+- **Done:** each clean upload, and each file moved to an item of another type, is checked by `classification.validate`: the model says what it sees, `checks.py` decides, the result is stored and staff are told of mismatches and unreadable files. No item ever changes. Nothing shows in the app yet except the notifications.
+- **Choices:** no name on a document is not a mismatch; unknown dates go to staff; pages are counted, not taken from the file's claim; a PDF we cannot read is not sent; a demo check is given back when no result was stored.
+- **Owner decision:** at most 60 checks an hour and 200 a day per firm; over that, staff review without a check.
+- **Reviews:** security: no Critical or High; 4 Medium fixed, the fifth is the per-firm limit. Code: 3 Must fix; two (demo allowance, results with no provider) fixed, one (two results for one file) disproved with a two-connection test. The fixes were not re-reviewed.
+- **Tests:** 2,721 backend passed (3 skipped, real clamd), 246 web; lint and types clean. One reminder test and 24 web tests first failed on an overloaded machine (timeouts) and passed when rerun.
+- **Next:** T6.4.
 
 ### 2026-12-19 — T6.2 AI adapters
 

@@ -10,6 +10,7 @@ another host or record them on disk.
 
 import time
 
+from celery.exceptions import SoftTimeLimitExceeded
 from google import genai
 from google.genai import errors, types
 from google.genai.client import DebugConfig
@@ -95,6 +96,8 @@ class GeminiValidator:
                     response_json_schema=output_schema(),
                 ),
             )
+        except SoftTimeLimitExceeded:  # an Exception too: the task must see it and stop
+            raise
         except errors.APIError as exc:
             failure = _failure(exc.code)  # its message may quote the request: never kept
         except ValueError as exc:  # the reply is not the JSON the SDK expects
