@@ -4,6 +4,8 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-19  (P5 Email & jobs)
+
 ### Added
 - Reminders and recurring requests in the app: set how often a request is chased and how often it repeats when creating it, change reminders or send one at once from its page, and see every email the client got. A Recurring page lists everything that repeats and can stop it, and owners set the practice's reminder defaults in Settings.
 - New requests can be sent straight from the last step of the wizard, or saved as a draft.

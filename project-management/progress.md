@@ -4,9 +4,9 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 ## Current state
 
-- **Phase:** P5 — Email & jobs (P4 closed 2026-12-18; P0 only has the manual T0.7 left)
-- **Current task:** none (T5.7 done 2026-12-19; every P5 task is done)
-- **Next task:** `/phase-review P5`, then P6; T0.7 in parallel
+- **Phase:** P6 — AI validation (P5 closed 2026-12-19; P0 only has the manual T0.7 left)
+- **Current task:** none (P5 reviewed and closed 2026-12-19)
+- **Next task:** T6.1; T0.7 in parallel
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -19,7 +19,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | P2 Auth & firm | done | 2026-12-15 (`/phase-review P2`; tag `v0.2.0`) |
 | P3 Core domain | done | 2026-12-16 (`/phase-review P3`; tag `v0.3.0`) |
 | P4 Portal & uploads | done | 2026-12-18 (`/phase-review P4`) |
-| P5 Email & jobs | doing | |
+| P5 Email & jobs | done | 2026-12-19 (`/phase-review P5`) |
 | P6 AI validation | todo | |
 | P7 Reports, billing, demo | todo | |
 | P8 Deploy & polish | todo | |
@@ -50,6 +50,13 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-19 — Phase review P5
+
+- **Exit criteria:** all met. Playwright *request-loop* and *reject-loop* pass (also *portal-upload*, *staff-onboarding*, *smoke*); 30 days of reminders (`test_a_month_of_reminders`) and a year of a quarterly series (`test_a_year_of_a_quarterly_series_is_four_requests`) pass; demo emails are listed as suppressed (`test_demo_emails_are_listed_as_suppressed_and_preview`).
+- **Checks:** 2,495 backend passed (3 skipped, real clamd), 246 web; lint and types clean. `docs/api.md` matches the contract (what is missing from it belongs to later phases or is internal); `docs/database.md` matches the models and migrations 0010 to 0012.
+- **Not covered:** a real Resend send (T0.7); an automatic reminder or recurring request through the real beat and worker (tested with a simulated clock); no CI job runs the E2E journeys.
+- **Next:** T6.1.
 
 ### 2026-12-19 — T5.7 Portal and upload security follow-ups
 
