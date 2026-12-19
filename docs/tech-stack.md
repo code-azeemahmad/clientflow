@@ -23,7 +23,7 @@ Versions were checked against npm/PyPI and official sites on **2026-12-13**. Pin
 | Jinja2 | current | Email templates (HTML + text) | Simple | Yes |
 | segno | current | TOTP enrolment QR code as SVG (server-side) | Pure Python, no frontend dependency | Yes |
 | rapidfuzz | current | Fuzzy name matching in AI checks | Fast, MIT | Yes |
-| reportlab | current (dev only) | Generates synthetic eval/demo documents | — | Dev only |
+| reportlab | current (dev only) | Generates synthetic eval/demo documents; brings Pillow, used for the photos and scans | — | Dev only |
 | structlog, prometheus-client, sentry-sdk | current | Logs, metrics, errors | Observability | Yes |
 | Next.js | 16.5.x | Web app (App Router, standalone output) | Developer skill | Yes |
 | React | 19.3.x | UI | — | Yes |

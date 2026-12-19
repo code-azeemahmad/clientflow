@@ -32,6 +32,7 @@ ReasonCode = Literal[
     "check_failed",
 ]
 
+# For documents of a week or less, such as a receipt dated just outside the period.
 PERIOD_TOLERANCE = timedelta(days=7)
 MIN_NAME_SCORE = 0.85
 MIN_NAME_WORDS = 2  # "Smith" alone says nothing about which Smith
@@ -60,7 +61,7 @@ class Verdict:
 
 def decide(output: ValidatorOutput, expected: Expected, threshold: float) -> Verdict:
     """`threshold` is the firm's minimum confidence for `verified`."""
-    score = name_score(output.person_names, expected.names)
+    score = name_score(_names_on(output), expected.names)
     if not output.is_legible:
         return Verdict("unreadable", ("unreadable",), score)
     in_period = _period_matches(output, expected)
@@ -85,20 +86,33 @@ def decide(output: ValidatorOutput, expected: Expected, threshold: float) -> Ver
 
 
 def _period_matches(output: ValidatorOutput, expected: Expected) -> bool | None:
-    """Whether the document overlaps the requested period, give or take a week. True when no
-    period applies; None when the document does not say."""
+    """Whether the document overlaps the requested period. True when no period applies; None when
+    the document does not say."""
     if expected.period_start is None or {expected.doc_type, output.doc_type} & NO_PERIOD_TYPES:
         return True
-    earliest = expected.period_start - PERIOD_TOLERANCE
-    latest = expected.period_end + PERIOD_TOLERANCE if expected.period_end else date.max
     covered = _covered(output)
     if covered is not None:
-        start, end = covered
-        return start <= latest and end >= earliest
+        one_date = None in (output.period_start, output.period_end)
+        return _overlaps(covered, expected.period_start, expected.period_end, one_date=one_date)
     if output.document_year is not None:
         last_year = (expected.period_end or date.max).year
         return expected.period_start.year <= output.document_year <= last_year or None
     return None
+
+
+def _overlaps(
+    covered: tuple[date, date], first: date, last: date | None, *, one_date: bool
+) -> bool | None:
+    """Only a short document gets the tolerance: the statement before the one asked for ends the
+    day before, so it would always pass. One date alone, just outside, may be that statement's
+    last day: nobody can tell."""
+    start, end = covered
+    days_off = max(start - (last or date.max), first - end)
+    if days_off <= timedelta(0):
+        return True
+    if end - start >= PERIOD_TOLERANCE or days_off > PERIOD_TOLERANCE:
+        return False
+    return None if one_date else True
 
 
 def _covered(output: ValidatorOutput) -> tuple[date, date] | None:
@@ -111,6 +125,14 @@ def _covered(output: ValidatorOutput) -> tuple[date, date] | None:
 
 
 # --- names --------------------------------------------------------------------------------------
+
+
+def _names_on(output: ValidatorOutput) -> list[str]:
+    """Who the document may be about. A client's sales invoice is addressed to a customer: there
+    the client is the one who issued it."""
+    if output.doc_type == "sales_invoice" and output.issuer:
+        return [*output.person_names, output.issuer]
+    return list(output.person_names)
 
 
 def name_score(found: Sequence[str], wanted: Sequence[str]) -> float | None:

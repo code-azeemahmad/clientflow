@@ -62,7 +62,7 @@ Status: `todo` · `doing` · `done` · `blocked`. Only **one** task is `doing` a
 | T6.3 | Validation pipeline + checks + task | P6 | done | 2026-12-19 | At most 60 AI checks an hour and 200 a day per firm (a guess until the real Gemini limits are read). Locally, the one worker also serves the `ai` queue, so many waiting checks can delay scans and emails. A lost queue message means no check: T6.4 revalidate covers it |
 | T6.4 | Review queue + revalidate + portal warnings API | P6 | done | 2026-12-19 | Found in passing: the `(firm_id, decision, created_at)` index on `classifications` is not used by the queue (it reads the newest result per file); drop it in a later migration if T6.6 or the reports do not need it |
 | T6.5 | Web: AI chips, review page, portal warnings | P6 | done | 2026-12-19 | Open for the owner: "Replace file" on a one-file item removes the old file before the new one is in; one step would need an API change |
-| T6.6 | Synthetic dataset + eval script + report | P6 | todo | | |
+| T6.6 | Synthetic dataset + eval script + report | P6 | doing | | Built and tested with the fake; open: the real Gemini run (owner's key) and its figures in README and `progress.md` |
 | T7.1 | Completion reports (CSV/HTML) | P7 | todo | | |
 | T7.2 | Audit log API + page | P7 | todo | | |
 | T7.3 | Billing: Paddle sandbox + webhooks + plan limits | P7 | todo | | Webhooks pass the 256 KB body cap (D-33) and need a CSRF exemption; log `body_too_large` refusals with the path so a dropped webhook is visible |

@@ -44,6 +44,11 @@ blob-report/
 
 # --- AI eval: private / real documents never leave the machine ---
 apps/api/evals/dataset/private/
+# Made from code (scripts/make_synthetic_docs.py), and one run's answers so far.
+apps/api/evals/dataset/synthetic/
+apps/api/evals/reports/*.jsonl
+# The fake adapter's reports say nothing about quality.
+apps/api/evals/reports/*-fake-*.md
 
 # --- Claude Code local overrides ---
 .claude/settings.local.json

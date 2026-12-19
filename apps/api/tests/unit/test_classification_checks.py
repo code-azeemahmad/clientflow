@@ -93,14 +93,25 @@ def test_any_type_fits_when_none_was_asked_for(expected_type: str | None) -> Non
 @pytest.mark.parametrize(
     ("start", "end", "year", "decision", "codes"),
     [
-        # A week's tolerance on both sides.
-        (date(2025, 12, 1), date(2025, 12, 25), None, "verified", ()),
-        (date(2025, 12, 1), date(2025, 12, 24), None, "mismatch", ("wrong_period",)),
-        (date(2026, 4, 7), date(2026, 4, 30), None, "verified", ()),
-        (date(2026, 4, 8), date(2026, 4, 30), None, "mismatch", ("wrong_period",)),
+        # A statement must share at least a day with the period: the one before ends the day before.
+        (date(2025, 10, 1), date(2025, 12, 31), None, "mismatch", ("wrong_period",)),
+        (date(2026, 4, 1), date(2026, 6, 30), None, "mismatch", ("wrong_period",)),
+        (date(2025, 12, 2), date(2026, 1, 1), None, "verified", ()),
+        (date(2026, 3, 31), date(2026, 4, 30), None, "verified", ()),
+        # A week's tolerance on both sides for a document of a week or less, such as a receipt.
+        (date(2025, 12, 25), date(2025, 12, 25), None, "verified", ()),
+        (date(2025, 12, 24), date(2025, 12, 24), None, "mismatch", ("wrong_period",)),
+        (date(2026, 4, 7), date(2026, 4, 7), None, "verified", ()),
+        (date(2026, 4, 8), date(2026, 4, 8), None, "mismatch", ("wrong_period",)),
+        (date(2026, 4, 1), date(2026, 4, 7), None, "verified", ()),
+        (date(2026, 4, 1), date(2026, 4, 8), None, "mismatch", ("wrong_period",)),
         # One date is a document of that day.
         (None, date(2026, 2, 10), None, "verified", ()),
         (date(2024, 2, 10), None, 2026, "mismatch", ("wrong_period",)),
+        # Just outside, it may be the last day of the statement before.
+        (None, date(2025, 12, 31), None, "needs_review", ("period_unknown",)),
+        (date(2026, 4, 1), None, None, "needs_review", ("period_unknown",)),
+        (None, date(2025, 12, 24), None, "mismatch", ("wrong_period",)),
         # Without usable dates the year decides, but never against the client.
         (None, None, 2026, "verified", ()),
         (None, None, 2025, "needs_review", ("period_unknown",)),
@@ -124,6 +135,40 @@ def test_the_period_is_not_checked_when_it_does_not_apply() -> None:
 
     assert decide(_output(**WRONG_PERIOD), no_period, THRESHOLD).decision == "verified"
     assert decide(passport, _expected(doc_type="id_document"), THRESHOLD).decision == "verified"
+
+
+def test_last_tax_years_p60_is_the_wrong_one() -> None:
+    last_year = _output(doc_type="p60", period_start=date(2024, 4, 6), period_end=date(2025, 4, 5))
+    asked = _expected(doc_type="p60", period_start=date(2025, 4, 6), period_end=date(2026, 4, 5))
+
+    assert decide(last_year, asked, THRESHOLD).reason_codes == ("wrong_period",)
+
+
+@pytest.mark.parametrize(
+    ("doc_type", "issuer", "decision"),
+    [
+        ("sales_invoice", "Jane Smith", "verified"),  # the client's own, to a customer
+        ("sales_invoice", "Robert Jones", "mismatch"),
+        ("sales_invoice", None, "mismatch"),
+        ("bank_statement", "Jane Smith", "mismatch"),  # only the one it is for counts
+    ],
+)
+def test_a_sales_invoice_may_be_from_the_client(
+    doc_type: str, issuer: str | None, decision: str
+) -> None:
+    output = _output(doc_type=doc_type, issuer=issuer, person_names=["Harbour Lights Cafe"])
+
+    assert decide(output, _expected(doc_type=doc_type), THRESHOLD).decision == decision
+
+
+@pytest.mark.parametrize(
+    ("issuer", "decision"),
+    [("Jane Smith", "verified"), ("Robert Jones", "mismatch"), (None, "verified")],
+)
+def test_a_sales_invoice_that_names_no_customer(issuer: str | None, decision: str) -> None:
+    output = _output(doc_type="sales_invoice", issuer=issuer, person_names=[])
+
+    assert decide(output, _expected(doc_type="sales_invoice"), THRESHOLD).decision == decision
 
 
 def test_an_open_ended_period_has_no_latest_date() -> None:

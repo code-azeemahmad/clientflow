@@ -5,9 +5,9 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P6 — AI validation (P5 closed 2026-12-19; P0 only has the manual T0.7 left)
-- **Current task:** none (T6.5 done 2026-12-19)
-- **Next task:** T6.6; T0.7 in parallel
-- **Blockers:** none
+- **Current task:** T6.6: built and tested; the real Gemini run is missing
+- **Next task:** finish T6.6, then `/phase-review P6`; T0.7 in parallel
+- **Blockers:** T6.6 needs the owner's `GEMINI_API_KEY` for the run
 - **Live URL:** not deployed yet
 
 ## Phase status
@@ -50,6 +50,15 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-19 — T6.6 AI evaluation (not finished: no real run yet)
+
+- **Done:** 101 made-up documents with labels (`evals/`), `run_eval.py` with a markdown report, `scripts/make_synthetic_docs.py`, the manual `ai-eval.yml`. The evaluation runs the production code (`ask.py`, split from `service.py`).
+- **Rules fixed (owner approved):** the 7-day tolerance is only for documents of a week or less, because the statement just before the period always passed; on a sales invoice the issuer may be the client. Added after the security review: one date alone just outside the period goes to staff instead of passing.
+- **Reviews:** code: one Must fix (the evaluation used a threshold of 0.8, new firms have 0.90). Security: no Critical or High; the Medium (a real document left in the folder would have been sent) is gone, because documents are drawn from code as they are sent. The fixes were not re-reviewed.
+- **Checked:** Gemini paid price $0.30 in / $2.50 out per million tokens (Google's price page).
+- **Tests:** 2,907 backend passed, 3 skipped (real clamd), and 2 slow; after the review fixes the 1,231 unit and AI-related tests passed again. Lint and types clean. No web change, so its tests were not rerun.
+- **Next (owner):** `uv run python -m evals.run_eval --provider gemini` from `apps/api` with the key in the environment; then record the figures here and in the README, or change the prompt and run again. For the workflow: a GitHub environment `ai-eval`, `main` only, holding the key.
 
 ### 2026-12-19 — T6.5 AI results in the web app
 

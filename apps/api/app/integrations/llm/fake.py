@@ -42,7 +42,7 @@ def _expected(document: DocumentToCheck) -> dict[str, Any]:
         "period_end": document.period_end,
         "document_year": end.year if end else None,
         "person_names": [],
-        "issuer": "Sample Bank",
+        "issuer": None,  # a sales invoice's issuer is compared with the client
         "is_legible": True,
         "confidence": 0.97,
         "reasons": "Fake check: this is the expected document.",

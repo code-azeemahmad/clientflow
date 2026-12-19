@@ -3,8 +3,9 @@ FastAPI. Run by the `classification.validate` task; safe to run twice.
 
 1. Read the upload, its item's expected type, the request's period and the client's names.
 2. Fetch the file and ask the model, with no transaction or lock held.
-3. Decide in code (`checks.py`) and store the result, if the file is still clean and still filed
-   under an item of the same type: otherwise it was checked against the wrong thing (D-47).
+3. Decide in code (`ask.py`, `checks.py`) and store the result, if the file is still clean and
+   still filed under an item of the same type: otherwise it was checked against the wrong thing
+   (D-47).
 
 Never changes an item. The names, issuer and sentence the model returns are neither stored nor
 logged: a row keeps the type, dates, scores and our own reason codes (docs/security.md §7).
@@ -25,28 +26,23 @@ from app.core.config import get_settings
 from app.core.db import tenant_session
 from app.core.plans import DEMO_MAX_AI_CHECKS
 from app.integrations.llm import get_document_validator
-from app.integrations.llm.base import (
-    DocumentToCheck,
-    InvalidOutputError,
-    ValidatorOutput,
-    ValidatorRefusedError,
-    ValidatorResult,
-)
 from app.integrations.storage import get_storage
 from app.integrations.storage.base import ObjectNotFoundError
-from app.modules.classification.checks import Expected, ReasonCode, Verdict, decide
+from app.modules.classification.ask import (
+    Answer,
+    SentFile,
+    ask,
+    no_answer,
+    password_protected,
+)
+from app.modules.classification.checks import Expected
 from app.modules.classification.documents import (
     PasswordProtectedError,
     UnreadablePdfError,
     prepare,
 )
 from app.modules.classification.models import Classification
-from app.modules.classification.prompt import (
-    JSON_REMINDER,
-    PROMPT_VERSION,
-    system_prompt,
-    user_prompt,
-)
+from app.modules.classification.prompt import PROMPT_VERSION
 from app.modules.clients.models import Client
 from app.modules.firms.models import Firm
 from app.modules.notifications.service import notify_request
@@ -74,17 +70,6 @@ class _Target:
     replaces: UUID | None
 
 
-@dataclass(frozen=True)
-class _Answer:
-    """What one run found, ready to store."""
-
-    verdict: Verdict
-    output: ValidatorOutput | None = None
-    input_tokens: int | None = None
-    output_tokens: int | None = None
-    latency_ms: int | None = None
-
-
 def validate_upload(firm_id: UUID, upload_id: UUID, replaces: UUID | None = None) -> str:
     """Check the upload and store the result; returns the decision, or `skipped`.
     `replaces` is the result staff asked to check again: any newer one ends the work.
@@ -99,9 +84,9 @@ def validate_upload(firm_id: UUID, upload_id: UUID, replaces: UUID | None = None
     except ObjectNotFoundError:  # deleted or purged meanwhile
         return "skipped"
     except PasswordProtectedError:
-        answer = _Answer(Verdict("unreadable", ("password_protected",)))
+        answer = password_protected()
     except UnreadablePdfError:
-        answer = _error("check_failed")
+        answer = no_answer("check_failed")
     else:
         return _ask_and_store(firm_id, upload_id, target, data)
     return _store(firm_id, upload_id, target, answer)
@@ -112,7 +97,7 @@ def _ask_and_store(firm_id: UUID, upload_id: UUID, target: _Target, data: bytes)
     if not target.is_demo:
         return _store(firm_id, upload_id, target, _ask(target, data))
     if not _take_demo_check(firm_id):
-        return _store(firm_id, upload_id, target, _error("demo_quota"))
+        return _store(firm_id, upload_id, target, no_answer("demo_quota"))
     try:
         outcome = _store(firm_id, upload_id, target, _ask(target, data))
     except Exception:  # a retry counts again
@@ -130,11 +115,7 @@ def record_failure(
     target = _load(firm_id, upload_id, replaces)
     if target is None:
         return "skipped"
-    return _store(firm_id, upload_id, target, _error(code))
-
-
-def _error(code: ReasonCode) -> _Answer:
-    return _Answer(Verdict("error", (code,)))
+    return _store(firm_id, upload_id, target, no_answer(code))
 
 
 # --- 1. what to check ---------------------------------------------------------------------------
@@ -222,51 +203,9 @@ def _fetch(target: _Target) -> bytes:
     return prepare(data, target.content_type)
 
 
-def _ask(target: _Target, data: bytes) -> _Answer:
-    """One call, and one more if the answer is unusable."""
-    used_input = used_output = 0
-    for rules in (system_prompt(), f"{system_prompt()}\n\n{JSON_REMINDER}"):
-        try:
-            result = get_document_validator().validate(_document(target, data, rules))
-        except InvalidOutputError as exc:
-            log.warning("classification_invalid_output", error=str(exc))  # field names only
-            used_input += exc.input_tokens
-            used_output += exc.output_tokens
-            continue
-        except ValidatorRefusedError as exc:  # our own text: a status code
-            log.error("classification_refused", error=str(exc))
-            return _error("provider_refused")
-        return _answer(result, target, used_input, used_output)
-    return _Answer(
-        Verdict("needs_review", ("invalid_output",)),
-        input_tokens=used_input,
-        output_tokens=used_output,
-    )
-
-
-def _document(target: _Target, data: bytes, rules: str) -> DocumentToCheck:
-    expected = target.expected
-    doc_type = expected.doc_type or "other"
-    return DocumentToCheck(
-        data=data,
-        content_type=target.content_type,
-        system_prompt=rules,
-        user_prompt=user_prompt(doc_type, expected.period_start, expected.period_end),
-        expected_doc_type=doc_type,
-        period_start=expected.period_start,
-        period_end=expected.period_end,
-        filename=target.filename,
-    )
-
-
-def _answer(result: ValidatorResult, target: _Target, used_input: int, used_output: int) -> _Answer:
-    return _Answer(
-        decide(result.output, target.expected, target.threshold),
-        result.output,
-        used_input + result.input_tokens,
-        used_output + result.output_tokens,
-        result.latency_ms,
-    )
+def _ask(target: _Target, data: bytes) -> Answer:
+    file = SentFile(data, target.content_type, target.filename)
+    return ask(get_document_validator(), file, target.expected, target.threshold)
 
 
 def _take_demo_check(firm_id: UUID) -> bool:
@@ -293,7 +232,7 @@ def _return_demo_check(firm_id: UUID) -> None:
 # --- 3. the result --------------------------------------------------------------------------------
 
 
-def _store(firm_id: UUID, upload_id: UUID, target: _Target, answer: _Answer) -> str:
+def _store(firm_id: UUID, upload_id: UUID, target: _Target, answer: Answer) -> str:
     """Lock order document_requests -> request_items -> uploads, as the scan. The request lock
     also stops two runs of the same check from both storing a result."""
     with tenant_session(firm_id) as db:
@@ -361,7 +300,7 @@ def _locked_upload(
     return upload, item
 
 
-def _row(firm_id: UUID, upload_id: UUID, doc_type: str | None, answer: _Answer) -> Classification:
+def _row(firm_id: UUID, upload_id: UUID, doc_type: str | None, answer: Answer) -> Classification:
     """`cost_usd` stays empty: the free tier costs nothing, and the evaluation estimates the paid
     price from the tokens. `reasons` stays empty too (see the module doc)."""
     provider, model = _provider()

@@ -75,7 +75,7 @@ make test            # backend unit + integration + security
 make test-web        # vitest
 make e2e             # playwright against the running local stack (make dev first)
 make check           # lint + typecheck + test + test-web (run before every PR)
-uv run python -m evals.run_eval --provider gemini   # manual AI eval
+uv run python -m evals.run_eval --provider gemini   # manual AI eval, from apps/api (ai-validation.md §6)
 ```
 
 Local E2E needs `FIELD_ENCRYPTION_KEY` in `apps/api/.env` (`make dev-key`) and the browser's system libraries (`pnpm exec playwright install --with-deps chromium`, which needs sudo). Without sudo, run them in the `mcr.microsoft.com/playwright` image: on the `clientflow_default` network with `MAILPIT_URL=http://mailpit:8025` and `E2E_HOST_RULES="MAP localhost:3000 web:3000, MAP storage.localhost:9000 storage:9000"` (the app keeps its public names), or with `--network host`. Sign-up is limited to 5 an hour per address and every journey signs up once, so one stack takes five journeys an hour; the sixth stops at "Check your email".
