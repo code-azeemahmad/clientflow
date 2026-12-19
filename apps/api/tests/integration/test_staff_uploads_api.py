@@ -260,7 +260,7 @@ def test_a_move_to_another_type_queues_an_ai_check(
 ) -> None:
     queued: list[tuple[UUID, UUID]] = []
     monkeypatch.setattr(
-        classification_tasks, "enqueue_validation", lambda *ids: queued.append(ids) or True
+        classification_tasks, "enqueue_validation", lambda *ids: queued.append(ids[:2]) or True
     )
     source = env.item(0, status="received", expected_doc_type="bank_statement")
     target = env.item(1, expected_doc_type=target_type)
@@ -552,6 +552,7 @@ def test_the_request_detail_lists_its_live_files_oldest_first(env: Env) -> None:
         "uploaded_by_kind": "client",
         "created_at": uploads[0]["created_at"],
         "scanned_at": uploads[0]["scanned_at"],
+        "ai_check": None,
     }
 
 

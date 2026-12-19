@@ -31,6 +31,142 @@
         "title": "AcceptInviteRequest",
         "type": "object"
       },
+      "AiCheckOut": {
+        "additionalProperties": false,
+        "description": "The newest result. The model's own words are never stored, so there are none here.",
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "decision": {
+            "enum": [
+              "verified",
+              "mismatch",
+              "needs_review",
+              "unreadable",
+              "error"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "doc_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Type"
+          },
+          "document_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Year"
+          },
+          "is_legible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Legible"
+          },
+          "name_match_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Match Score"
+          },
+          "period_end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period End"
+          },
+          "period_start": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Start"
+          },
+          "reason_codes": {
+            "items": {
+              "enum": [
+                "wrong_type",
+                "wrong_period",
+                "name_mismatch",
+                "period_unknown",
+                "low_confidence",
+                "unreadable",
+                "password_protected",
+                "invalid_output",
+                "demo_quota",
+                "provider_unavailable",
+                "provider_refused",
+                "check_failed"
+              ],
+              "type": "string"
+            },
+            "title": "Reason Codes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "decision",
+          "reason_codes",
+          "doc_type",
+          "period_start",
+          "period_end",
+          "document_year",
+          "is_legible",
+          "confidence",
+          "name_match_score",
+          "checked_at"
+        ],
+        "title": "AiCheckOut",
+        "type": "object"
+      },
       "ArchiveRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2721,6 +2857,149 @@
         "title": "ResetPasswordRequest",
         "type": "object"
       },
+      "RevalidateAccepted": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "const": "queued",
+            "default": "queued",
+            "title": "Status",
+            "type": "string"
+          },
+          "upload_id": {
+            "format": "uuid",
+            "title": "Upload Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "upload_id"
+        ],
+        "title": "RevalidateAccepted",
+        "type": "object"
+      },
+      "ReviewQueueItem": {
+        "additionalProperties": false,
+        "description": "An item waiting for staff, with what they need to decide.",
+        "properties": {
+          "client": {
+            "$ref": "#/components/schemas/ClientRef"
+          },
+          "has_problem": {
+            "title": "Has Problem",
+            "type": "boolean"
+          },
+          "item": {
+            "$ref": "#/components/schemas/RequestItemOut"
+          },
+          "request": {
+            "$ref": "#/components/schemas/ReviewRequestRef"
+          },
+          "uploads": {
+            "items": {
+              "$ref": "#/components/schemas/UploadOut"
+            },
+            "title": "Uploads",
+            "type": "array"
+          },
+          "waiting_since": {
+            "format": "date-time",
+            "title": "Waiting Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "request",
+          "client",
+          "uploads",
+          "has_problem",
+          "waiting_since"
+        ],
+        "title": "ReviewQueueItem",
+        "type": "object"
+      },
+      "ReviewQueuePage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewQueueItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ReviewQueuePage",
+        "type": "object"
+      },
+      "ReviewRequestRef": {
+        "additionalProperties": false,
+        "properties": {
+          "due_date": {
+            "format": "date",
+            "title": "Due Date",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "period_end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period End"
+          },
+          "period_start": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Start"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "period_start",
+          "period_end",
+          "due_date"
+        ],
+        "title": "ReviewRequestRef",
+        "type": "object"
+      },
       "SendResult": {
         "additionalProperties": false,
         "properties": {
@@ -3245,6 +3524,16 @@
         "additionalProperties": false,
         "description": "A file of the request as staff see it. `item_id` is null once its item was removed\n(staff can move it to another item). Only `clean` files can be downloaded.",
         "properties": {
+          "ai_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiCheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "content_type": {
             "title": "Content Type",
             "type": "string"
@@ -3333,7 +3622,8 @@
           "page_count",
           "uploaded_by_kind",
           "created_at",
-          "scanned_at"
+          "scanned_at",
+          "ai_check"
         ],
         "title": "UploadOut",
         "type": "object"
@@ -8016,6 +8306,99 @@
         ]
       }
     },
+    "/api/v1/review-queue": {
+      "get": {
+        "description": "Items waiting for review in open requests: those with a file that looks wrong or cannot be\nread first, then the longest waiting.",
+        "operationId": "get_review_queue",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewQueuePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Get Review Queue",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
     "/api/v1/templates": {
       "get": {
         "description": "Live templates (or archived ones) by name, with item counts.",
@@ -8803,6 +9186,100 @@
           }
         },
         "summary": "Get Preview Url",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
+    "/api/v1/uploads/{upload_id}/revalidate": {
+      "post": {
+        "description": "Queue a new AI check of a clean file; the result appears on the request when it is done.\n`409 upload_not_clean`, `request_closed`, `ai_checks_off`, `demo_ai_limit`; `429` over the\nfirm's hourly or daily checks, or within a minute of asking for the same file;\n`503` when it could not be queued.",
+        "operationId": "revalidate_upload",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "upload_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Upload Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevalidateAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not allowed or CSRF failed"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such file or item"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected error"
+          }
+        },
+        "summary": "Revalidate Upload",
         "tags": [
           "uploads"
         ]

@@ -31,7 +31,7 @@ from app.integrations.llm.fake import FakeValidator
 from app.integrations.storage import get_storage
 from app.integrations.storage.base import StorageError
 from app.integrations.storage.fake import FakeStorage
-from app.modules.classification import service
+from app.modules.classification import queueing, service
 from app.modules.classification.models import Classification
 from app.modules.classification.prompt import JSON_REMINDER
 from app.modules.firms.models import Firm
@@ -294,6 +294,19 @@ def test_a_second_run_does_nothing(env: Env) -> None:
     assert len(env.validator.sent) == len(_rows(env.firm_id)) == 1
 
 
+def test_a_result_staff_want_replaced_is_replaced_once(env: Env) -> None:
+    upload_id = env.upload()
+    env.validate(upload_id)
+    old = _only(env.firm_id)
+    with tenant_session(env.firm_id) as db:  # the test's transaction has one `now()`
+        db.execute(update(Classification).values(created_at=old.created_at - timedelta(hours=1)))
+
+    assert service.validate_upload(env.firm_id, upload_id, old.id) == "verified"
+    # Asked twice, or delivered twice: the newest result is no longer the one to replace.
+    assert service.validate_upload(env.firm_id, upload_id, old.id) == "skipped"
+    assert len(_rows(env.firm_id)) == 2
+
+
 def test_a_file_moved_to_another_type_is_checked_again(env: Env) -> None:
     upload_id = env.upload()
     env.validate(upload_id)
@@ -444,6 +457,15 @@ def test_a_failed_call_gives_the_demo_check_back(env: Env, error: Exception) -> 
     assert _rows(env.firm_id) == []
 
 
+def test_a_check_whose_result_is_not_needed_is_given_back(env: Env) -> None:
+    _make_demo(env)
+    upload_id = env.upload()
+    env.validator.during = lambda: _other_run(env, upload_id)
+
+    assert env.validate(upload_id) == "skipped"
+    assert _rows(env.firm_id, Firm)[0].demo_ai_used == 0
+
+
 def test_a_result_that_could_not_be_stored_gives_the_demo_check_back(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -475,10 +497,18 @@ def retried(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     return waits
 
 
-def _run(env: Env, upload_id: UUID, *, retries: int = 0, redelivered: bool = False) -> None:
+def _run(
+    env: Env,
+    upload_id: UUID,
+    *,
+    retries: int = 0,
+    redelivered: bool = False,
+    replaces: UUID | None = None,
+) -> None:
     tasks.validate.push_request(retries=retries, delivery_info={"redelivered": redelivered})
     try:
-        tasks.validate.run(str(env.firm_id), str(upload_id))
+        old = str(replaces) if replaces else None
+        tasks.validate.run(str(env.firm_id), str(upload_id), old)
     finally:
         tasks.validate.pop_request()
 
@@ -487,6 +517,38 @@ def test_the_task_checks_the_upload(env: Env) -> None:
     _run(env, env.upload())
 
     assert _only(env.firm_id).decision == "verified"
+
+
+def _earlier_result(env: Env, upload_id: UUID, decision: str) -> UUID:
+    """An hour old: the test's transaction gives every new row the same `created_at`."""
+    earlier = datetime.now(UTC) - timedelta(hours=1)
+    return make_classification(env.firm_id, upload_id, decision=decision, created_at=earlier)
+
+
+def test_a_recheck_passes_through_the_queue_and_replaces_the_result(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    upload_id = env.upload()
+    old = _earlier_result(env, upload_id, "mismatch")
+    sent: list[tuple[str, ...]] = []
+    monkeypatch.setattr(tasks.celery_app, "send_task", lambda _name, args: sent.append(args))
+
+    tasks.enqueue_validation(env.firm_id, upload_id, old)
+    tasks.validate.run(*sent[0])
+
+    assert [row.decision for row in _rows(env.firm_id)] == ["mismatch", "verified"]
+
+
+@pytest.mark.parametrize(("before", "kept"), [("mismatch", True), ("error", False)])
+def test_a_failed_recheck_keeps_what_was_found_before(env: Env, before: str, kept: bool) -> None:
+    """Otherwise the client's warning would vanish because the provider was down."""
+    upload_id = env.upload("file-unavailable.png")
+    old = _earlier_result(env, upload_id, before)
+
+    _run(env, upload_id, retries=tasks.MAX_RETRIES, replaces=old)
+    tasks.give_up(str(env.firm_id), str(upload_id), str(old))
+
+    assert [row.decision for row in _rows(env.firm_id)] == ([before] if kept else [before, "error"])
 
 
 def test_a_quota_error_is_retried_then_recorded(env: Env, retried: list[int]) -> None:
@@ -594,7 +656,7 @@ def test_a_first_delivery_is_not_counted(env: Env, monkeypatch: pytest.MonkeyPat
 @pytest.fixture
 def queued(monkeypatch: pytest.MonkeyPatch) -> list[tuple[UUID, UUID]]:
     calls: list[tuple[UUID, UUID]] = []
-    monkeypatch.setattr(tasks, "enqueue_validation", lambda *ids: calls.append(ids) or True)
+    monkeypatch.setattr(tasks, "enqueue_validation", lambda *ids: calls.append(ids[:2]) or True)
     return calls
 
 
@@ -613,12 +675,12 @@ def test_a_firm_over_its_limit_gets_no_more_checks(
     monkeypatch: pytest.MonkeyPatch,
     limit: str,
 ) -> None:
-    monkeypatch.setattr(scanning, f"AI_CHECKS_PER_FIRM_{limit}_RATE", "2/h")
+    monkeypatch.setattr(queueing, f"AI_CHECKS_PER_FIRM_{limit}_RATE", "2/h")
     uploads = [env.upload(status="scanning") for _ in range(3)]
 
     outcomes = [scanning.scan(env.firm_id, upload_id) for upload_id in uploads]
     other_firm = uuid4()
-    scanning.enqueue_check(other_firm, uploads[0])
+    queueing.queue_automatic_check(other_firm, uploads[0])
 
     assert outcomes == ["clean"] * 3  # the files are still received
     assert queued == [

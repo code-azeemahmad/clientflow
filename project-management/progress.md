@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P6 — AI validation (P5 closed 2026-12-19; P0 only has the manual T0.7 left)
-- **Current task:** none (T6.3 done 2026-12-19)
-- **Next task:** T6.4; T0.7 in parallel
+- **Current task:** none (T6.4 done 2026-12-19)
+- **Next task:** T6.5; T0.7 in parallel
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -50,6 +50,15 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-19 — T6.4 AI results in the API
+
+- **Done:** `ai_check` on each file of a request; `GET /review-queue` (items the dashboard counts as awaiting review, problems first); `POST /uploads/{id}/revalidate`; fixed warnings and a short "checking" state in the portal. The portal page already shows the warnings; the staff pages come in T6.5.
+- **Choices:** a failed re-check keeps the earlier answer; a file can be re-checked once a minute; a demo check is given back whenever it leaves no result.
+- **Speed:** the first queue query took 3.6 s for a firm with 600 clients (Postgres worked the queue out again per row); in two steps it takes about 0.2 s, and a slow test guards it.
+- **Reviews:** code: no Must fix. Security: no Critical or High; the Medium (routes missing from the authorization matrix) and the failed re-check, both Low-cost fixes, are done. Accepted: the name warning can confirm a guessed name to whoever holds a live link (security.md §7). The fixes were not re-reviewed.
+- **Tests:** 2,773 backend passed, 3 skipped (real clamd); 246 web passed; lint and types clean. The full run failed one exact-field test that lacked the new `ai_check` (updated, its file rerun) and 19 web tests while another test run loaded the machine (all passed alone).
+- **Next:** T6.5.
 
 ### 2026-12-19 — T6.3 AI check pipeline
 

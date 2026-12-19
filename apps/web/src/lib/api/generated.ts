@@ -447,6 +447,19 @@ const injectedRtkApi = api
         }),
         invalidatesTags: ["requests"],
       }),
+      getReviewQueue: build.query<
+        GetReviewQueueApiResponse,
+        GetReviewQueueApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/review-queue`,
+          params: {
+            limit: queryArg.limit,
+            cursor: queryArg.cursor,
+          },
+        }),
+        providesTags: ["uploads"],
+      }),
       listTemplates: build.query<ListTemplatesApiResponse, ListTemplatesApiArg>(
         {
           query: (queryArg) => ({
@@ -531,6 +544,16 @@ const injectedRtkApi = api
           providesTags: ["uploads"],
         },
       ),
+      revalidateUpload: build.mutation<
+        RevalidateUploadApiResponse,
+        RevalidateUploadApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/v1/uploads/${queryArg.uploadId}/revalidate`,
+          method: "POST",
+        }),
+        invalidatesTags: ["uploads"],
+      }),
     }),
     overrideExisting: false,
   });
@@ -783,6 +806,12 @@ export type StopRecurrenceApiResponse =
 export type StopRecurrenceApiArg = {
   requestId: string;
 };
+export type GetReviewQueueApiResponse =
+  /** status 200 Successful Response */ ReviewQueuePage;
+export type GetReviewQueueApiArg = {
+  limit?: number;
+  cursor?: string | null;
+};
 export type ListTemplatesApiResponse =
   /** status 200 Successful Response */ TemplateList;
 export type ListTemplatesApiArg = {
@@ -826,6 +855,11 @@ export type GetDownloadUrlApiArg = {
 export type GetPreviewUrlApiResponse =
   /** status 200 Successful Response */ DownloadUrlOut;
 export type GetPreviewUrlApiArg = {
+  uploadId: string;
+};
+export type RevalidateUploadApiResponse =
+  /** status 202 Successful Response */ RevalidateAccepted;
+export type RevalidateUploadApiArg = {
   uploadId: string;
 };
 export type FieldError = {
@@ -1265,7 +1299,33 @@ export type RequestOut = {
   title: string;
   updated_at: string;
 };
+export type AiCheckOut = {
+  checked_at: string;
+  confidence: number | null;
+  decision: "verified" | "mismatch" | "needs_review" | "unreadable" | "error";
+  doc_type: string | null;
+  document_year: number | null;
+  is_legible: boolean | null;
+  name_match_score: number | null;
+  period_end: string | null;
+  period_start: string | null;
+  reason_codes: (
+    | "wrong_type"
+    | "wrong_period"
+    | "name_mismatch"
+    | "period_unknown"
+    | "low_confidence"
+    | "unreadable"
+    | "password_protected"
+    | "invalid_output"
+    | "demo_quota"
+    | "provider_unavailable"
+    | "provider_refused"
+    | "check_failed"
+  )[];
+};
 export type UploadOut = {
+  ai_check: AiCheckOut | null;
   content_type: string;
   created_at: string;
   filename: string;
@@ -1345,6 +1405,25 @@ export type SendResult = {
   expires_at: string;
   sent_at: string;
 };
+export type ReviewRequestRef = {
+  due_date: string;
+  id: string;
+  period_end: string | null;
+  period_start: string | null;
+  title: string;
+};
+export type ReviewQueueItem = {
+  client: ClientRef;
+  has_problem: boolean;
+  item: RequestItemOut;
+  request: ReviewRequestRef;
+  uploads: UploadOut[];
+  waiting_since: string;
+};
+export type ReviewQueuePage = {
+  items: ReviewQueueItem[];
+  next_cursor: string | null;
+};
 export type TemplateSummary = {
   default_recurrence: "none" | "monthly" | "quarterly" | "annual";
   description: string | null;
@@ -1388,6 +1467,10 @@ export type UploadMove = {
 export type DownloadUrlOut = {
   expires_at: string;
   url: string;
+};
+export type RevalidateAccepted = {
+  status?: "queued";
+  upload_id: string;
 };
 export const {
   useCsrfQuery,
@@ -1459,6 +1542,8 @@ export const {
   useRemindMutation,
   useSendRequestMutation,
   useStopRecurrenceMutation,
+  useGetReviewQueueQuery,
+  useLazyGetReviewQueueQuery,
   useListTemplatesQuery,
   useLazyListTemplatesQuery,
   useCreateTemplateMutation,
@@ -1472,4 +1557,5 @@ export const {
   useLazyGetDownloadUrlQuery,
   useGetPreviewUrlQuery,
   useLazyGetPreviewUrlQuery,
+  useRevalidateUploadMutation,
 } = injectedRtkApi;

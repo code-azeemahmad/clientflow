@@ -68,6 +68,7 @@ DOWNLOAD_RATE = "120/m"
 # are not checked and staff review them as usual.
 AI_CHECKS_PER_FIRM_HOURLY_RATE = "60/h"
 AI_CHECKS_PER_FIRM_DAILY_RATE = "200/d"
+AI_RECHECK_PER_UPLOAD_RATE = "1/m"  # asked for by staff: repeats would only use up the limits
 
 # Uploads (docs/api.md §6, FR-UPL-02, FR-DEMO-02). Storage counts every file that passed
 # `/complete` while it is stored (`scanning`, `clean`: an infected file is deleted and taken

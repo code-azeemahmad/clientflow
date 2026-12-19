@@ -31,14 +31,12 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.db import tenant_session
-from app.core.errors import RateLimitedError
-from app.core.plans import AI_CHECKS_PER_FIRM_DAILY_RATE, AI_CHECKS_PER_FIRM_HOURLY_RATE
-from app.core.ratelimit import Check, enforce_all, identity, parse_rate
 from app.integrations.scanner import get_scanner
 from app.integrations.storage import get_storage
 from app.integrations.storage.base import ObjectNotFoundError, StorageError
 from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Actor, Entity, record
+from app.modules.classification.queueing import ai_checks_on, queue_automatic_check
 from app.modules.firms.models import Firm
 from app.modules.notifications.service import notify_request
 from app.modules.requests.models import DocumentRequest, RequestItem
@@ -93,7 +91,7 @@ def scan(firm_id: UUID, upload_id: UUID) -> Outcome:
         findings = _Findings("rejected_type", "missing")
     if findings.status == "clean":
         if _mark_clean(firm_id, upload_id, target, findings):
-            enqueue_check(firm_id, upload_id)
+            queue_automatic_check(firm_id, upload_id)
     elif _mark_rejected(firm_id, upload_id, target, findings):
         get_storage().delete(target.final_key)  # raises on failure: the retry deletes it
     log.info("upload_scanned", upload_id=str(upload_id), outcome=findings.status)
@@ -199,30 +197,6 @@ def _mark_clean(firm_id: UUID, upload_id: UUID, target: _Target, findings: _Find
             )
         _audit(db, firm_id, upload_id, findings)
         return ai_checks_on(db, firm_id)
-
-
-def ai_checks_on(db: Session, firm_id: UUID) -> bool:
-    return db.execute(select(Firm.ai_enabled).where(Firm.id == firm_id)).scalar_one()
-
-
-def enqueue_check(firm_id: UUID, upload_id: UUID) -> None:
-    """After the commit. With the broker down or the firm over its AI limit, staff review the
-    file without a check."""
-    from app.workers.tasks.classification import (  # noqa: PLC0415 - tasks import services
-        enqueue_validation,
-    )
-
-    firm = identity(str(firm_id))
-    limits = [
-        Check("ai.firm_hourly", parse_rate(AI_CHECKS_PER_FIRM_HOURLY_RATE), firm),
-        Check("ai.firm_daily", parse_rate(AI_CHECKS_PER_FIRM_DAILY_RATE), firm),
-    ]
-    try:
-        enforce_all(limits, fail_open=True)  # Valkey is the broker too: queueing then fails
-    except RateLimitedError:
-        log.warning("ai_check_skipped_over_limit", firm_id=str(firm_id), upload_id=str(upload_id))
-        return
-    enqueue_validation(firm_id, upload_id)
 
 
 def _mark_rejected(firm_id: UUID, upload_id: UUID, target: _Target, findings: _Findings) -> bool:

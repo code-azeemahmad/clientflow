@@ -1,16 +1,20 @@
 """The client's view of their request (`GET /portal/request`). Never imports FastAPI."""
 
 from collections import defaultdict
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import Row, select
 
 from app.core.db import tenant_session
 from app.core.errors import NotFoundError
 from app.core.request_context import RequestMeta
 from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Entity
+from app.modules.classification.models import Classification
+from app.modules.classification.results import PROBLEMS, current_results
+from app.modules.classification.warnings import client_warning
 from app.modules.firms.models import Firm
 from app.modules.notifications.service import notify_request
 from app.modules.portal.schemas import (
@@ -56,15 +60,55 @@ def upload_state(upload_status: str, item_status: str) -> UploadState:
         case "clean" if item_status == "rejected":
             return "rejected_by_staff"
         case "clean":
-            # TODO(T6.4): `checking` while AI validation runs, `warning` on a mismatch.
-            return "looks_good"
+            return "looks_good"  # unless the AI check says otherwise: `_after_ai_check`
     raise ValueError(f"upload status {upload_status} is not shown to clients")
+
+
+# How long a clean file shows as "checking" while its AI result is awaited. Checks can be off,
+# over a limit or slow: the client is not kept waiting for one.
+AI_CHECK_WAIT = timedelta(seconds=60)
+
+
+def _after_ai_check(
+    state: UploadState, scanned_at: datetime | None, result: Classification | None, *, ai_on: bool
+) -> UploadState:
+    """A problem, or a result still to come, only changes what nobody has decided yet."""
+    if state != "looks_good":
+        return state
+    if result is not None:
+        return "warning" if result.decision in PROBLEMS else state
+    recent = scanned_at is not None and scanned_at > datetime.now(UTC) - AI_CHECK_WAIT
+    return "checking" if ai_on and recent else state
+
+
+def _upload_out(  # noqa: PLR0913 - one file and what decides how it looks
+    upload: Row[Any],
+    item_status: str,
+    result: Classification | None,
+    request: DocumentRequest,
+    *,
+    ai_on: bool,
+    removable: bool,
+) -> PortalUpload:
+    state = upload_state(shown_status(upload.status, upload.completed_at), item_status)
+    state = _after_ai_check(state, upload.scanned_at, result, ai_on=ai_on)
+    return PortalUpload(
+        id=upload.id,
+        filename=upload.original_filename,
+        state=state,
+        removable=removable,
+        warning=(
+            client_warning(result, request.period_start, request.period_end)
+            if state == "warning"
+            else None
+        ),
+    )
 
 
 def get_view(portal: PortalContext) -> PortalView:
     with tenant_session(portal.firm_id) as db:
-        firm_name, is_demo, request = db.execute(
-            select(Firm.name, Firm.is_demo, DocumentRequest)
+        firm_name, is_demo, ai_on, request = db.execute(
+            select(Firm.name, Firm.is_demo, Firm.ai_enabled, DocumentRequest)
             .join(DocumentRequest, DocumentRequest.firm_id == Firm.id)
             .where(Firm.id == portal.firm_id, DocumentRequest.id == portal.request_id)
         ).one()
@@ -84,6 +128,7 @@ def get_view(portal: PortalContext) -> PortalView:
                 Upload.status,
                 Upload.completed_at,
                 Upload.link_id,
+                Upload.scanned_at,
             )
             .where(
                 Upload.firm_id == portal.firm_id,
@@ -97,6 +142,7 @@ def get_view(portal: PortalContext) -> PortalView:
         uploads: dict[UUID | None, list[Any]] = defaultdict(list)
         for row in rows:
             uploads[row.item_id].append(row)
+        results = current_results(db, portal.firm_id, [row.id for row in rows])
         changeable = not portal.is_preview and request.status in CHASING_STATUSES
         return PortalView(
             firm=PortalFirm(name=firm_name, is_demo=is_demo),
@@ -114,12 +160,12 @@ def get_view(portal: PortalContext) -> PortalView:
                         "status": item.status,
                         "status_note": item.status_note if item.status in CLIENT_NOTES else None,
                         "uploads": [
-                            PortalUpload(
-                                id=upload.id,
-                                filename=upload.original_filename,
-                                state=upload_state(
-                                    shown_status(upload.status, upload.completed_at), item.status
-                                ),
+                            _upload_out(
+                                upload,
+                                item.status,
+                                results.get(upload.id),
+                                request,
+                                ai_on=ai_on,
                                 # What `uploads.service.delete` takes: files of this link only.
                                 removable=changeable
                                 and upload.link_id == portal.link_id

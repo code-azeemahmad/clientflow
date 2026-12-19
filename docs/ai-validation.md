@@ -35,15 +35,22 @@ classification.validate(firm_id, upload_id)  # Celery, queue "ai", acks_late, 3 
  8 lock request → upload; store nothing if it is no longer clean, or now under an item of another type
    INSERT classifications (provider, model, prompt_version, tokens, latency_ms; cost_usd and reasons stay NULL)
  9 notify staff on mismatch/unreadable (open requests); portal shows a friendly warning:
-     wrong_type    → "This looks like a {detected label}, but we asked for {expected label}."
+     wrong_type    → "This looks like “{detected label}”, but we asked for “{expected label}”."
+                     (detected `other`: "This doesn't look like the document we asked for: {expected label}.")
      wrong_period  → "This seems to cover {detected period}; we need {requested period}."
-     name_mismatch → "We couldn't match the name on this document — please check it's the right one."
+     name_mismatch → "We couldn't match the name on this document. Please check it's the right one."
      unreadable    → "We couldn't read this file clearly. Please upload a sharper photo or the original PDF."
+     password_protected → "This PDF needs a password to open. Please upload a copy without one."
+     (only the first problem is shown; needs_review and error are not shown to the client)
 ```
 
 **Decisions about problems.** `error` [provider_unavailable] after the last retry, [provider_refused] at once, [demo_quota], or [check_failed] (storage trouble, a bug, the time limit, or a file that lost the worker three times in a day); `needs_review` [invalid_output] after two unusable answers. The codes are `ReasonCode` in `checks.py`.
 
 **When it runs.** After a clean scan commits, and when staff move a file to an item of another type (D-47), if `ai_enabled`. At most 60 checks an hour and 200 a day are queued per firm (`core/plans.py`; owner 2026-12-19), because all firms share one quota. Over that, or with the broker down, there is no check, and staff review the file as usual. The demo allowance is counted before the call and given back when no result was stored. `AI_RATE_LIMIT` counts tasks, and a task makes up to two calls: set it to half the provider's limit to be safe.
+
+**Asked for by staff.** `POST /uploads/{id}/revalidate` queues a check that names the result it replaces, so it runs although a result exists, and running it twice still stores one. If it fails, an earlier answer stays (its `checked_at` shows its age). It counts towards the same limits, and each file can be checked again once a minute.
+
+**Who sees it.** Staff: the newest result that is still about the item's type, on the request and in the review queue. The client: "checking" for at most a minute after the scan, then a warning or nothing.
 
 **What is kept.** Type, dates, scores, tokens and our own codes. The names, issuer and sentence from the model are never stored or logged.
 

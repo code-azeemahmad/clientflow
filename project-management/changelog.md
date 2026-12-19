@@ -6,6 +6,7 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 
 ### Added
 - Uploaded documents are checked automatically: staff are notified when a file looks like the wrong document, period or person, or cannot be read. Nothing is accepted without them.
+- Clients see a friendly warning on their upload page when a file looks like the wrong document or cannot be read, so they can replace it at once.
 
 ## [0.5.0] - 2026-12-19  (P5 Email & jobs)
 

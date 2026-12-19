@@ -71,6 +71,7 @@ class _Target:
     expected: Expected
     threshold: float
     is_demo: bool
+    replaces: UUID | None
 
 
 @dataclass(frozen=True)
@@ -84,12 +85,13 @@ class _Answer:
     latency_ms: int | None = None
 
 
-def validate_upload(firm_id: UUID, upload_id: UUID) -> str:
+def validate_upload(firm_id: UUID, upload_id: UUID, replaces: UUID | None = None) -> str:
     """Check the upload and store the result; returns the decision, or `skipped`.
+    `replaces` is the result staff asked to check again: any newer one ends the work.
 
     Raises `ValidatorUnavailableError` or `StorageError` for the task to retry. A demo firm is
     charged one check per result that needed the model."""
-    target = _load(firm_id, upload_id)
+    target = _load(firm_id, upload_id, replaces)
     if target is None:
         return "skipped"
     try:
@@ -102,28 +104,33 @@ def validate_upload(firm_id: UUID, upload_id: UUID) -> str:
         answer = _error("check_failed")
     else:
         return _ask_and_store(firm_id, upload_id, target, data)
-    return _store(firm_id, upload_id, target.expected.doc_type, answer)
+    return _store(firm_id, upload_id, target, answer)
 
 
 def _ask_and_store(firm_id: UUID, upload_id: UUID, target: _Target, data: bytes) -> str:
-    doc_type = target.expected.doc_type
+    """A demo firm pays for a check only when it leaves a result."""
     if not target.is_demo:
-        return _store(firm_id, upload_id, doc_type, _ask(target, data))
+        return _store(firm_id, upload_id, target, _ask(target, data))
     if not _take_demo_check(firm_id):
-        return _store(firm_id, upload_id, doc_type, _error("demo_quota"))
+        return _store(firm_id, upload_id, target, _error("demo_quota"))
     try:
-        return _store(firm_id, upload_id, doc_type, _ask(target, data))
-    except Exception:  # no result was stored: a retry counts again
+        outcome = _store(firm_id, upload_id, target, _ask(target, data))
+    except Exception:  # a retry counts again
         _return_demo_check(firm_id)
         raise
+    if outcome == "skipped":
+        _return_demo_check(firm_id)
+    return outcome
 
 
-def record_failure(firm_id: UUID, upload_id: UUID, code: FailureCode) -> str:
+def record_failure(
+    firm_id: UUID, upload_id: UUID, code: FailureCode, replaces: UUID | None = None
+) -> str:
     """The task gave up: staff see that the file was not checked and review it themselves."""
-    target = _load(firm_id, upload_id)
+    target = _load(firm_id, upload_id, replaces)
     if target is None:
         return "skipped"
-    return _store(firm_id, upload_id, target.expected.doc_type, _error(code))
+    return _store(firm_id, upload_id, target, _error(code))
 
 
 def _error(code: ReasonCode) -> _Answer:
@@ -133,7 +140,7 @@ def _error(code: ReasonCode) -> _Answer:
 # --- 1. what to check ---------------------------------------------------------------------------
 
 
-def _load(firm_id: UUID, upload_id: UUID) -> _Target | None:
+def _load(firm_id: UUID, upload_id: UUID, replaces: UUID | None) -> _Target | None:
     """None when there is nothing to do: AI checks off, the firm or request gone (a check can wait
     in the queue for a while), the file not clean, or already checked against this type."""
     with tenant_session(firm_id) as db:
@@ -161,7 +168,7 @@ def _load(firm_id: UUID, upload_id: UUID) -> _Target | None:
         upload, doc_type, request, client, firm = row
         if not _wants_checks(firm) or request.status == "cancelled":
             return None
-        if _already_checked(db, firm_id, upload_id, doc_type):
+        if _answered(_newest(db, firm_id, upload_id), doc_type, replaces):
             return None
         return _Target(
             request_id=upload.request_id,
@@ -176,6 +183,7 @@ def _load(firm_id: UUID, upload_id: UUID) -> _Target | None:
             ),
             threshold=float(firm.ai_confidence_threshold),
             is_demo=firm.is_demo,
+            replaces=replaces,
         )
 
 
@@ -184,16 +192,25 @@ def _wants_checks(firm: Firm) -> bool:
     return firm.ai_enabled and firm.deleted_at is None and not expired
 
 
-def _already_checked(db: Session, firm_id: UUID, upload_id: UUID, doc_type: str | None) -> bool:
-    """The newest result still answers the question. An older one does not count: a file moved
-    to another type and back is checked again."""
-    newest = db.execute(
-        select(Classification.expected_doc_type)
+def _newest(db: Session, firm_id: UUID, upload_id: UUID) -> Classification | None:
+    return db.scalars(
+        select(Classification)
         .where(Classification.firm_id == firm_id, Classification.upload_id == upload_id)
         .order_by(Classification.created_at.desc(), Classification.id.desc())
         .limit(1)
-    ).one_or_none()
-    return newest is not None and newest.expected_doc_type == doc_type
+    ).first()
+
+
+def _answered(newest: Classification | None, doc_type: str | None, replaces: UUID | None) -> bool:
+    """The newest result still answers the question. An older one does not count: a file moved
+    to another type and back is checked again."""
+    return newest is not None and newest.id != replaces and newest.expected_doc_type == doc_type
+
+
+def _is_answer(newest: Classification | None, doc_type: str | None) -> bool:
+    return (
+        newest is not None and newest.decision != "error" and newest.expected_doc_type == doc_type
+    )
 
 
 # --- 2. the check, without a transaction ----------------------------------------------------------
@@ -276,7 +293,7 @@ def _return_demo_check(firm_id: UUID) -> None:
 # --- 3. the result --------------------------------------------------------------------------------
 
 
-def _store(firm_id: UUID, upload_id: UUID, checked_type: str | None, answer: _Answer) -> str:
+def _store(firm_id: UUID, upload_id: UUID, target: _Target, answer: _Answer) -> str:
     """Lock order document_requests -> request_items -> uploads, as the scan. The request lock
     also stops two runs of the same check from both storing a result."""
     with tenant_session(firm_id) as db:
@@ -285,9 +302,14 @@ def _store(firm_id: UUID, upload_id: UUID, checked_type: str | None, answer: _An
             return "skipped"
         upload, item = _locked_upload(db, firm_id, upload_id)
         doc_type = item.expected_doc_type if item is not None else None
-        if upload is None or doc_type != checked_type:
+        if upload is None or doc_type != target.expected.doc_type:
             return "skipped"  # deleted, or moved: the move queued its own check
-        if _already_checked(db, firm_id, upload_id, doc_type):
+        newest = _newest(db, firm_id, upload_id)
+        if _answered(newest, doc_type, target.replaces):
+            return "skipped"
+        if answer.verdict.decision == "error" and _is_answer(newest, doc_type):
+            # Staff asked again and it failed: what the file was found to be still stands.
+            log.warning("ai_recheck_failed", upload_id=str(upload_id))
             return "skipped"
         db.add(_row(firm_id, upload_id, doc_type, answer))
         verdict = answer.verdict
