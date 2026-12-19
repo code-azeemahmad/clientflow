@@ -7,4 +7,4 @@
       </ul>
       <p>You can upload them from your phone or computer. No account is needed.</p>{% endblock %}
 {% block action %}Upload documents{% endblock %}
-{% block footer %}This link is private: anyone who has it can open the request, so please do not forward it. It works until {{ expires_on }}. Questions? Reply to this email.{% endblock %}
+{% block footer %}This link is private: anyone who has it can open the request, so please do not forward it. It works until {{ expires_on }}.{% if can_reply %} Questions? Reply to this email.{% endif %}{% endblock %}

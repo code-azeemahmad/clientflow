@@ -1,0 +1,12 @@
+Hello {{ client_name }},
+
+Thank you. {{ firm_name }} has everything it needs for {{ request_title }}, so there is nothing more to send.
+
+See what you sent:
+
+{{ link }}
+
+This link is private: anyone who has it can open the request, so please do not forward it.
+{%- if can_reply %}
+Questions? Reply to this email.
+{%- endif %}

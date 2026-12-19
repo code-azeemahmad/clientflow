@@ -48,3 +48,7 @@ class EmailSender(Protocol):
     def send(self, message: EmailMessage) -> None:
         """Hand the message to the provider, or raise `EmailError`."""
         ...
+
+
+class EmailQuotaError(EmailRejectedError):
+    """Today's sending quota is used up: pointless to retry now, worth it later."""

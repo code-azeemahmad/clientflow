@@ -11,7 +11,13 @@ import pytest
 
 from app.core.config import get_settings
 from app.integrations.email import get_email_sender
-from app.integrations.email.base import EmailError, EmailMessage, EmailRejectedError, format_sender
+from app.integrations.email.base import (
+    EmailError,
+    EmailMessage,
+    EmailQuotaError,
+    EmailRejectedError,
+    format_sender,
+)
 from app.integrations.email.fake import FakeEmailSender
 from app.integrations.email.resend import ResendEmailSender
 from app.integrations.email.smtp import SmtpEmailSender
@@ -214,6 +220,21 @@ def test_resend_classifies_error_responses(
     assert str(status) in str(caught.value)
     assert name in str(caught.value)
     assert "jane@" not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("name", "worth_waiting"), [("daily_quota_exceeded", True), ("monthly_quota_exceeded", False)]
+)
+def test_resend_tells_a_daily_quota_apart(
+    stub_https: type[StubHttps], name: str, worth_waiting: bool
+) -> None:
+    stub_https.status = 429
+    stub_https.body = json.dumps({"name": name}).encode()
+
+    with pytest.raises(EmailRejectedError) as caught:
+        ResendEmailSender("re_test_key").send(MESSAGE)
+
+    assert isinstance(caught.value, EmailQuotaError) is worth_waiting
 
 
 @pytest.mark.parametrize("body", [b"<html>bad gateway</html>", b'["x"]', b'{"name": "a b\\nc"}'])

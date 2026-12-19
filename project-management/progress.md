@@ -5,8 +5,8 @@ Keep this short and current. Claude Code reads it at the start of each session (
 ## Current state
 
 - **Phase:** P5 — Email & jobs (P4 closed 2026-12-18; P0 only has the manual T0.7 left)
-- **Current task:** none (T5.1 done 2026-12-18, verified again 2026-12-19)
-- **Next task:** T5.2; T0.7 in parallel
+- **Current task:** none (T5.2 done 2026-12-19)
+- **Next task:** T5.3; T0.7 in parallel
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -50,6 +50,15 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-19 — T5.2 Review emails
+
+- **Done:** `item_rejected` and `request_complete` emails (`outbox/review.py`, templates); rejections combined for 5 minutes; no Reply-To for a removed member; Resend's daily quota keeps an email `queued`. No migration, API unchanged.
+- **Owner decisions (D-43):** reuse the live portal link; combine rejections; past the daily caps save the review and skip the email.
+- **Also:** item writes now lock the client before the request (the email's foreign key could deadlock with an archive; race test added).
+- **Reviews:** code-reviewer: one Must fix (a retry could differ after a member was removed), fixed. security-reviewer: no Critical/High/Medium; fixed three Lows (rejection after an address change, note size, audit entity); the other two are noted on T5.5 and T7.4.
+- **Tests:** 2,271 backend passed, 3 skipped (real clamd); 213 web; lint and types clean. Emails checked in a Mailpit container, not on the local stack; the *reject-loop* journey comes with T5.6.
+- **Next:** T5.3.
 
 ### 2026-12-18 — T5.1 Email outbox
 

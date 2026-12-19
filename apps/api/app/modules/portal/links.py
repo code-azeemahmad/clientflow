@@ -105,6 +105,18 @@ def issue_link(db: Session, request: DocumentRequest, raw_token: str, now: datet
     return expires_at
 
 
+def live_link_hash(db: Session, request: DocumentRequest, now: datetime) -> bytes | None:
+    """The token hash of the request's working link, if it has one."""
+    return db.execute(
+        select(PortalLink.token_hash).where(
+            PortalLink.firm_id == request.firm_id,
+            PortalLink.request_id == request.id,
+            PortalLink.revoked_at.is_(None),
+            PortalLink.expires_at > now,
+        )
+    ).scalar_one_or_none()
+
+
 def move_link_expiry(db: Session, request: DocumentRequest) -> None:
     """The due date changed: the live link follows it (an expired link is not revived)."""
     db.execute(

@@ -38,7 +38,7 @@ IDs are stable: reference them in code comments, tests and commits (e.g. `test_f
 | FR-REQ-03 | Item status machine: `missing → received → accepted | rejected`; `rejected → received` on new upload; `missing → not_applicable` (client proposes with note; staff confirms). | M |
 | FR-REQ-04 | Send: generates a portal link and queues the initial email. | M |
 | FR-REQ-05 | Staff can add/remove/reorder items (cannot remove an item with accepted uploads). | M |
-| FR-REQ-06 | Reject requires a note (≤ 1000 chars) and queues an `item_rejected` email to the client. | M |
+| FR-REQ-06 | Reject requires a note (≤ 1000 chars) and queues an `item_rejected` email to the client (rejections within 5 minutes share one email). A completed request queues `request_complete`. | M |
 | FR-REQ-07 | Recurrence (monthly/quarterly/annual): the next period's request is created `lead_days` before the period opens, sent automatically; idempotent per (series, period_start). | M |
 | FR-REQ-08 | Cancel stops reminders and revokes portal links. | M |
 | FR-REQ-09 | Rotate portal link (old one revoked) and email the new one to the client. | M |

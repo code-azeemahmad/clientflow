@@ -174,7 +174,8 @@ def update_client(
             setattr(client, name, value)
         _save(db, client)
         if client.email.casefold() != old_email.casefold():
-            # Links went to the old address: revoke them all (staff send new ones).
+            # Links went to the old address: revoke them all (the next email to the
+            # client carries a new one).
             revoke_client_links(db, staff.firm_id, client.id, datetime.now(UTC))
             record(
                 db,

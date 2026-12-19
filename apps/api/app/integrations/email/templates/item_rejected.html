@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block body %}<p>Hello {{ client_name }},</p>
+      <p>{{ staff_name }} at {{ firm_name }} looked at what you sent for <strong>{{ request_title }}</strong> and needs {{ "a replacement" if items | length == 1 else "replacements" }}:</p>
+      <ul>
+        {% for item in items %}<li style="margin:0 0 12px"><strong>{{ item.title }}</strong>{% for line in item.note.splitlines() %}<br>{{ line }}{% endfor %}</li>
+        {% endfor %}
+      </ul>
+      <p>You can upload from your phone or computer. No account is needed.</p>{% endblock %}
+{% block action %}Replace documents{% endblock %}
+{% block footer %}This link is private: anyone who has it can open the request, so please do not forward it.{% if can_reply %} Questions? Reply to this email.{% endif %}{% endblock %}

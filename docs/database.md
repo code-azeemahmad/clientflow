@@ -280,6 +280,9 @@ email_messages(
   error text, created_at timestamptz NOT NULL DEFAULT now(), sent_at timestamptz)
   INDEX (firm_id, request_id, created_at); INDEX (firm_id, created_at DESC); INDEX (firm_id, client_id)
   INDEX (created_at, id) WHERE status = 'queued'        -- the stale sweep
+  -- template_context also holds the reviewer's notes of an `item_rejected` email (purge with the request: T7.4);
+  --   `item_ids` without `items` = still collecting rejections, `link_message_id` = the message whose id the link's token comes from (D-43)
+  -- suppressed = never sent on purpose: a demo firm, or error 'nothing_to_replace'
   -- built by migration 0010; composite (firm_id, …) FKs, each SET NULL on its own column;
   -- also CHECKs: to_email ≤ 320, subject 1–500, error ≤ 500, context ≤ 64 KB
 

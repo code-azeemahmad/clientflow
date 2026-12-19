@@ -2,7 +2,7 @@
 everything else is an outbox row, and its task takes ids."""
 
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import structlog
@@ -76,12 +76,13 @@ def send_email(self: Task, firm_id: str, message_id: str) -> None:
         raise self.retry(exc=exc, countdown=delay) from None
 
 
-def enqueue_email(firm_id: UUID, message_id: UUID) -> bool:
+def enqueue_email(firm_id: UUID, message_id: UUID, delay: timedelta = timedelta(0)) -> bool:
     """For services, after their transaction commits. Returns False, without raising, when the
     broker is unreachable: the row is committed and `requeue_stale` sends it later."""
     try:
         send_email.apply_async(
             args=(str(firm_id), str(message_id)),
+            countdown=delay.total_seconds(),
             # A message stuck longer in the queue is queued again by then.
             expires=outbox.STALE_AFTER.total_seconds(),
         )

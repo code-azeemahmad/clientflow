@@ -4,6 +4,9 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Added
+- Clients are emailed when a document needs replacing, with the reviewer's note, and when everything is in. Rejections made within five minutes go out as one email, and the link they already have keeps working.
+
 ### Changed
 - Sending a request now emails the client their private link; staff no longer copy it. "Email a new link" replaces the old one. Emails are capped per day, and demo practices send none.
 

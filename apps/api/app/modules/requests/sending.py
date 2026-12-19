@@ -73,7 +73,7 @@ def send_request(staff: StaffContext, request_id: UUID, request_meta: RequestMet
         check_active_client_limit(db, firm_id, request.client_id)
         now = datetime.now(UTC)
         queued, expires_at = mark_sent(db, staff, request, now, request_meta)
-    dispatch(firm_id, queued)
+    outbox.dispatch(firm_id, queued)
     return SendResult(sent_at=now, email_status=_email_status(queued), expires_at=expires_at)
 
 
@@ -85,7 +85,7 @@ def mark_sent(
     request_meta: RequestMeta,
 ) -> tuple[QueuedEmail, datetime]:
     """A checked, locked draft becomes `sent`, with its link and email. Returns the email (to
-    `dispatch` after the commit) and the link's expiry."""
+    `outbox.dispatch` after the commit) and the link's expiry."""
     apply_status(request, "sent", now)
     request.updated_at = now
     # TODO(T5.3): set `next_reminder_at` (the reminder engine owns that calculation).
@@ -102,24 +102,13 @@ def send_on_create(
 
     def send(db: Session, request: DocumentRequest) -> Callable[[], None]:
         queued, _ = mark_sent(db, staff, request, datetime.now(UTC), request_meta)
-        return partial(dispatch, staff.firm_id, queued)
+        return partial(outbox.dispatch, staff.firm_id, queued)
 
     return send
 
 
-def dispatch(firm_id: UUID, queued: QueuedEmail) -> None:
-    """After the commit. Demo emails are stored only; a broker outage is logged, and the
-    stale sweep sends the row later."""
-    if queued.suppressed:
-        return
-    # Imported here: the API imports task modules only to enqueue (no broker at import).
-    from app.workers.tasks.emails import enqueue_email  # noqa: PLC0415
-
-    enqueue_email(firm_id, queued.message_id)
-
-
 def _email_status(queued: QueuedEmail) -> Literal["queued", "suppressed"]:
-    return "suppressed" if queued.suppressed else "queued"
+    return "suppressed" if queued.status == "suppressed" else "queued"
 
 
 def rotate_link(staff: StaffContext, request_id: UUID, request_meta: RequestMeta) -> LinkEmailOut:
@@ -138,7 +127,7 @@ def rotate_link(staff: StaffContext, request_id: UUID, request_meta: RequestMeta
             db, request, staff.user_id, datetime.now(UTC), first=False
         )
         _audit(db, staff, request, AuditAction.PORTAL_LINK_ROTATED, request_meta)
-    dispatch(firm_id, queued)
+    outbox.dispatch(firm_id, queued)
     return LinkEmailOut(email_status=_email_status(queued), expires_at=expires_at)
 
 

@@ -56,7 +56,7 @@ def app(db: Connection, valkey_client: redis.Redis) -> FastAPI:
 def enqueued(monkeypatch: pytest.MonkeyPatch) -> list[tuple[UUID, UUID]]:
     calls: list[tuple[UUID, UUID]] = []
 
-    def record(firm_id: UUID, message_id: UUID) -> bool:
+    def record(firm_id: UUID, message_id: UUID, *_delay: object) -> bool:
         calls.append((firm_id, message_id))
         return True
 
