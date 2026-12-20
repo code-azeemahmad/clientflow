@@ -40,6 +40,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: apps/api/uv.lock
           cache-python: true
+      - name: Remove earlier reports # so the artifact never shows an old result
+        run: rm -f evals/reports/*.md
       - name: Run the evaluation
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

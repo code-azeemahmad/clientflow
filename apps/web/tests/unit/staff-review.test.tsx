@@ -330,6 +330,27 @@ describe("review queue", () => {
     );
   });
 
+  it("does not let a second click decide the item that slid in", async () => {
+    const calls = stubApi({
+      ...BASE,
+      [QUEUE]: [page(entry("a", "A"), entry("b", "B")), page(entry("b", "B"))],
+      [patch("a")]: ok({}),
+      [patch("b")]: ok({}),
+    });
+    renderWithStore(<ReviewQueue />);
+    await shown("A");
+    await settle();
+    await userEvent.click(screen.getByRole("button", { name: "Accept" }));
+    expect(await shown("B")).toBeInTheDocument();
+
+    const next = screen.getByRole("button", { name: "Accept" });
+    expect(next).toBeDisabled();
+    await userEvent.click(next);
+
+    expect(calls.some((call) => call.route === patch("b"))).toBe(false);
+    await waitFor(() => expect(next).toBeEnabled());
+  });
+
   it("has shortcuts that can be turned off, and stay off", async () => {
     const calls = stubApi({ ...BASE, [QUEUE]: page(entry("a", "A")) });
     const { unmount } = renderWithStore(<ReviewQueue />);
@@ -387,6 +408,7 @@ describe("review queue", () => {
       });
       renderWithStore(<ReviewQueue />);
       await shown("A");
+      await act(() => vi.advanceTimersByTimeAsync(600)); // settled
       const writes = () =>
         calls.filter((call) => call.route.startsWith("PATCH"));
       const refresh = () => act(() => vi.advanceTimersByTimeAsync(31_000));
@@ -442,9 +464,11 @@ describe("review queue", () => {
       );
       await refresh();
       expect(screen.getByText(/The files changed/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Accept" })).toBeDisabled();
       await user.keyboard("a");
       expect(writes()).toHaveLength(0);
       await user.click(screen.getByRole("button", { name: "OK" }));
+      expect(screen.getByRole("button", { name: "Accept" })).toBeEnabled();
       expect(screen.queryByText(/The files changed/)).not.toBeInTheDocument();
     });
   });
@@ -469,6 +493,7 @@ describe("review queue", () => {
     });
     renderWithStore(<ReviewQueue />);
     await shown("A");
+    await settle();
     await userEvent.click(screen.getByRole("button", { name: "Accept" }));
     expect(await screen.findByText("Still being checked.")).toBeInTheDocument();
     await waitFor(() =>
@@ -497,7 +522,9 @@ describe("review queue", () => {
     expect(
       screen.getByRole("button", { name: "Mark not needed" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Ask again" })).toBeEnabled();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Ask again" })).toBeEnabled(),
+    );
     expect(
       screen.queryByRole("button", { name: "Accept" }),
     ).not.toBeInTheDocument();

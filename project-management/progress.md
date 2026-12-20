@@ -4,9 +4,9 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 ## Current state
 
-- **Phase:** P6 — AI validation (P5 closed 2026-12-19; P0 only has the manual T0.7 left)
-- **Current task:** none (T6.6 done 2026-12-19; every P6 task is done)
-- **Next task:** `/phase-review P6`; T0.7 in parallel
+- **Phase:** P7 — Reports, billing, demo (P6 closed 2026-12-20; P0 only has the manual T0.7 left)
+- **Current task:** none (P6 reviewed and closed 2026-12-20)
+- **Next task:** T7.1; T0.7 in parallel
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -20,7 +20,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | P3 Core domain | done | 2026-12-16 (`/phase-review P3`; tag `v0.3.0`) |
 | P4 Portal & uploads | done | 2026-12-18 (`/phase-review P4`) |
 | P5 Email & jobs | done | 2026-12-19 (`/phase-review P5`) |
-| P6 AI validation | doing | |
+| P6 AI validation | done | 2026-12-20 (`/phase-review P6`) |
 | P7 Reports, billing, demo | todo | |
 | P8 Deploy & polish | todo | |
 
@@ -50,6 +50,14 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-20 — Phase review P6
+
+- **Exit criteria:** evaluation targets met on Gemini; portal warning and keyboard review shown by the Playwright journey *mismatch-warning*. All must-have tests exist and pass; `docs/api.md` covers every endpoint and the contract has no drift.
+- **Security review of the phase:** no Critical or High. Fixed: the Medium (only demo practices were told to use made-up documents, though every practice's files go to Gemini's free tier), the review buttons (a double click or changed files could decide something unseen), and an old report the manual workflow could upload. Known gap: a demo can get free checks by moving or deleting a file during its check. The fixes were not re-reviewed.
+- **Tests:** backend 2,921 passed, 3 skipped (real clamd), 2 slow; web 272 passed; lint and types clean; *mismatch-warning*, portal-upload, request-loop and reject-loop passed. Under load one email test, many web tests and the first *mismatch-warning* run failed on timeouts; each passed when run again with the machine quiet.
+- **Owner:** create the GitHub environment `ai-eval`, limit it to `main`, and only then add the key.
+- **Next:** T7.1.
 
 ### 2026-12-19 — T6.6 AI evaluation
 

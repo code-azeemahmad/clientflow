@@ -541,7 +541,7 @@ describe("the request page", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows the reviewer's note, the demo warning and the finished state", async () => {
+  it("shows the reviewer's note, the made-up-documents notice and the finished state", async () => {
     stubApi({
       [VIEW_ROUTE]: ok(
         view(
@@ -549,7 +549,8 @@ describe("the request page", () => {
             item({ status: "rejected", status_note: "Page 2 is missing." }),
             item({ id: "item-2", title: "Payroll", status: "accepted" }),
           ],
-          { firm: { name: "Smith & Co", is_demo: true } },
+          // Not a demo: every practice's files go to the AI provider.
+          { firm: { name: "Smith & Co", is_demo: false } },
         ),
       ),
     });

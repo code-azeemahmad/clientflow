@@ -20,7 +20,7 @@ import { ITEM_STATUS, itemActions, type ItemAction } from "@/lib/status";
 
 import { useShortcuts } from "./useShortcuts";
 
-/** A second press of the same key must not decide the next item, which just slid in. */
+/** A second press or click must not decide the next item, which just slid in. */
 const SETTLE_MS = 500;
 
 const DECISION_KEYS: Partial<Record<string, ItemAction["target"]>> = {
@@ -62,6 +62,8 @@ export function ReviewDetail({
   const [seenFiles, setSeenFiles] = useState(files);
   const filesChanged = files !== seenFiles;
   const busy = isLoading || decided;
+  // Decide only what the person has had in front of them, by key or by button.
+  const ready = settled && !filesChanged && !busy && !gone;
   const actions = itemActions(item.status);
   const typeLabel = options.find(
     ({ value }) => value === item.expected_doc_type,
@@ -104,7 +106,7 @@ export function ReviewDetail({
   }
 
   function act(action: ItemAction) {
-    if (busy || gone) return;
+    if (!ready) return;
     setNoteError(undefined);
     if (action.note === "none") void decide(action);
     else setNoting(action);
@@ -116,10 +118,9 @@ export function ReviewDetail({
       onMove(key === "j" ? 1 : -1);
       return true;
     }
-    // These decide only what the person has had in front of them.
     const wanted = DECISION_KEYS[key];
     const action = actions.find(({ target }) => target === wanted);
-    if (!action || !settled || gone || filesChanged) return false;
+    if (!action || !ready) return false;
     act(action);
     return true;
   });
@@ -176,7 +177,11 @@ export function ReviewDetail({
               items={[item]}
               closed={gone}
               refresh={refresh}
-              review={busy || gone ? undefined : { actions, onAction: act }}
+              review={
+                busy || gone || filesChanged
+                  ? undefined
+                  : { actions, onAction: act }
+              }
             />
           ))}
         </ul>
@@ -200,7 +205,7 @@ export function ReviewDetail({
           key={noting.target}
           action={noting}
           loading={busy}
-          disabled={gone}
+          disabled={gone || filesChanged}
           error={noteError}
           onSubmit={(note) => void decide(noting, note)}
           onBack={() => setNoting(undefined)}
@@ -211,7 +216,7 @@ export function ReviewDetail({
             <Button
               key={action.target}
               variant={action.target === "accepted" ? "primary" : "secondary"}
-              disabled={busy}
+              disabled={!ready}
               loading={busy && target === action.target}
               onClick={() => act(action)}
             >

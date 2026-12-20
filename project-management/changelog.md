@@ -4,10 +4,16 @@ All notable changes to ClientFlow. Format: [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-20  (P6 AI validation)
+
 ### Added
 - Uploaded documents are checked automatically: staff are notified when a file looks like the wrong document, period or person, or cannot be read. Nothing is accepted without them.
 - Clients see a friendly warning on their upload page when a file looks like the wrong document or cannot be read, so they can replace it at once.
 - Staff see what the AI check found on each file and can ask for a new check. The new Review page lists everything waiting for a decision, problems first, with keyboard shortcuts.
+- The AI checks are measured on 101 made-up documents; the results are in the README.
+
+### Changed
+- Every client upload page now asks for made-up documents only, not just those of demo practices, and the AI setting says that files are sent to Google Gemini.
 
 ## [0.5.0] - 2026-12-19  (P5 Email & jobs)
 

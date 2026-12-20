@@ -83,7 +83,7 @@ Status mapping (one source: `src/lib/status.ts`):
 | `/billing` | Plan & usage (sandbox) | Usage meters, plan cards, Paddle checkout overlay, "Sandbox — no real payments" banner |
 | `/audit` | Audit log (owner) | Filterable table |
 | `/p/[token]` | Portal landing | Neutral text ("Your accountant needs some documents from you") and the "Open my request" button only: the firm name shows after it, since no API names the firm before a session exists |
-| `/p/request` | Portal request | Firm name, due date, progress, outstanding items first (cards with dropzone/"Take a photo"), then sent ones, done items collapsed, "I don't have this" dialog, synthetic-data banner on demo, "Sign out on this device" |
+| `/p/request` | Portal request | Firm name, due date, progress, outstanding items first (cards with dropzone/"Take a photo"), then sent ones, done items collapsed, "I don't have this" dialog, made-up-documents banner (every practice), "Sign out on this device" |
 | `/p/preview` | "Open as client" | The same page read-only, with a preview banner and "Close preview" (back to the request) |
 
 ## 7. Portal UX rules
