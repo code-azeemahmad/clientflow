@@ -139,7 +139,7 @@ services:
   worker:
     image: clientflow-api:dev # built by the api service
     pull_policy: never
-    command: celery -A app.workers.celery_app worker -Q default,emails -c 2
+    command: celery -A app.workers.celery_app worker -Q default,emails,ai -c 2
     environment: *app-env
     env_file: *app-env-file
     volumes:

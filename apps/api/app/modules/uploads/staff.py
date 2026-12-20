@@ -25,14 +25,22 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.db import tenant_session
-from app.core.errors import ConflictError, ForbiddenError, NotFoundError
+from app.core.errors import ConflictError, ForbiddenError, NotFoundError, UpstreamUnavailableError
+from app.core.plans import DEMO_MAX_AI_CHECKS
 from app.core.request_context import RequestMeta
 from app.integrations.storage import get_storage
 from app.integrations.storage.base import staging_key
 from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Actor, Entity, record
 from app.modules.auth.sessions import StaffContext
+from app.modules.classification.models import Classification
+from app.modules.classification.queueing import (
+    ai_checks_on,
+    queue_automatic_check,
+    queue_recheck,
+)
 from app.modules.dashboard.cache import invalidates_summary
+from app.modules.firms.models import Firm
 from app.modules.notifications.service import notify_if_completed
 from app.modules.requests.models import DocumentRequest, RequestItem
 from app.modules.requests.schemas import RequestDetail
@@ -57,6 +65,16 @@ DOWNLOAD_LIFETIME = timedelta(seconds=60)
 class UploadNotCleanError(ConflictError):
     code = "upload_not_clean"
     default_detail = "Only files that passed the malware scan can be opened, downloaded or moved."
+
+
+class AiChecksOffError(ConflictError):
+    code = "ai_checks_off"
+    default_detail = "Automatic checks are turned off in Settings."
+
+
+class DemoChecksUsedError(ConflictError):
+    code = "demo_ai_limit"
+    default_detail = f"A demo includes {DEMO_MAX_AI_CHECKS} automatic checks, and they are used up."
 
 
 @dataclass(frozen=True)
@@ -106,7 +124,8 @@ def _read_url(
 def move(
     staff: StaffContext, upload_id: UUID, item_id: UUID, request_meta: RequestMeta
 ) -> RequestDetail:
-    """A clean file to another item of its request (`404` for any other item)."""
+    """A clean file to another item of its request (`404` for any other item). An item of another
+    type makes the AI result out of date (D-47): the file is checked again."""
     with tenant_session(staff.firm_id) as db:
         found = _find(db, staff.firm_id, upload_id)  # unlocked: ids for the lock order
         # Kept apart: `_locked_upload` refreshes this same identity-mapped object.
@@ -143,7 +162,39 @@ def move(
             request_meta,
             moved={"from": str(source_id) if source_id else None, "to": str(item_id)},
         )
-        return _finish(db, request, staff)
+        same_type = source is not None and source.expected_doc_type == target.expected_doc_type
+        check_again = not same_type and ai_checks_on(db, staff.firm_id)
+        detail = _finish(db, request, staff)
+    if check_again:
+        queue_automatic_check(staff.firm_id, upload_id)
+    return detail
+
+
+# --- check again ---------------------------------------------------------------------------------
+
+
+def revalidate(staff: StaffContext, upload_id: UUID) -> None:
+    """Queue a new AI check of a clean file of an open request (FR-AI-06). Its result replaces
+    the newest one; asking twice before it arrives still gives one."""
+    with tenant_session(staff.firm_id) as db:
+        upload = _find(db, staff.firm_id, upload_id)
+        if upload.status != "clean":
+            raise UploadNotCleanError
+        if load_request(db, staff.firm_id, upload.request_id).status in CLOSED_STATUSES:
+            raise RequestClosedError
+        firm = db.execute(select(Firm).where(Firm.id == staff.firm_id)).scalar_one()
+        if not firm.ai_enabled:
+            raise AiChecksOffError
+        if firm.is_demo and firm.demo_ai_used >= DEMO_MAX_AI_CHECKS:
+            raise DemoChecksUsedError
+        newest = db.scalars(
+            select(Classification.id)
+            .where(Classification.firm_id == staff.firm_id, Classification.upload_id == upload_id)
+            .order_by(Classification.created_at.desc(), Classification.id.desc())
+            .limit(1)
+        ).first()
+    if not queue_recheck(staff.firm_id, upload_id, newest):
+        raise UpstreamUnavailableError
 
 
 # --- delete -------------------------------------------------------------------------------------

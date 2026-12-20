@@ -1,0 +1,54 @@
+# Runs the AI document check on the synthetic set with the real Gemini (docs/ai-validation.md §6).
+# Manual only: it uses the free quota and the GEMINI_API_KEY secret of the `ai-eval` environment,
+# which must allow the main branch only: otherwise any branch could change this code and take the
+# key. Normal CI uses the fake adapter. The job fails when a target is missed; the report is
+# uploaded either way. A run stopped by the quota starts from the beginning (locally it goes on).
+# Actions are pinned by commit SHA (comment = release tag), as in ci.yml.
+name: AI eval
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: # two runs would share one rate limit
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+    working-directory: apps/api
+
+env:
+  UV_VERSION: "0.13.13" # keep in step with ci.yml
+
+jobs:
+  eval:
+    name: eval
+    runs-on: ubuntu-24.04
+    environment: ai-eval
+    timeout-minutes: 60 # about 100 files at 10 calls a minute, plus waits for rate limits
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: apps/api/uv.lock
+          cache-python: true
+      - name: Remove earlier reports # so the artifact never shows an old result
+        run: rm -f evals/reports/*.md
+      - name: Run the evaluation
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: uv run --locked python -m evals.run_eval --provider gemini
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: ai-eval-report
+          path: apps/api/evals/reports/*.md
+          if-no-files-found: ignore

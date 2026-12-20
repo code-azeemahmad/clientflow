@@ -45,6 +45,9 @@ api.enhanceEndpoints({
     // Filing or deleting a file can change its item's status.
     moveUpload: { invalidatesTags: [...REQUEST_WRITE] },
     deleteRequestUpload: { invalidatesTags: [...REQUEST_WRITE] },
+    // Its decisions are item writes; a check's result comes later (useAiWait asks for it).
+    getReviewQueue: { providesTags: ["requests", "uploads"] },
+    revalidateUpload: { invalidatesTags: [] },
     // One-off URLs: each call is audited, so never refetched by a tag and never kept.
     getDownloadUrl: { providesTags: [], keepUnusedDataFor: 0 },
     getPreviewUrl: { providesTags: [], keepUnusedDataFor: 0 },

@@ -119,11 +119,11 @@ export function PortalRequest({ staffPath }: { staffPath?: string }) {
           </Button>
         </div>
       ) : null}
-      {firm.is_demo ? (
-        <Alert tone="warning">
-          This is a demo. Please use made-up documents only, never real ones.
-        </Alert>
-      ) : null}
+      {/* Every practice: the AI check sends files to Google's free tier (docs/security.md §7). */}
+      <Alert tone="warning">
+        This is a demonstration site. Please use made-up documents only, never
+        real ones.
+      </Alert>
 
       <header className="flex flex-col gap-3">
         <p className="text-muted">{firm.name}</p>

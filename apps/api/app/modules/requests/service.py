@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 from uuid import UUID
 
-from sqlalchemy import Select, func, insert, select, tuple_, update
+from sqlalchemy import ColumnElement, Select, func, insert, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from app.core.db import tenant_session
@@ -40,6 +40,7 @@ from app.core.plans import (
 from app.core.request_context import RequestMeta
 from app.modules.audit.actions import AuditAction
 from app.modules.audit.service import Actor, Entity, record
+from app.modules.classification.results import current_results, to_out
 from app.modules.clients.errors import ClientArchivedError
 from app.modules.clients.models import Client
 from app.modules.dashboard.cache import invalidates_summary
@@ -686,16 +687,22 @@ def _recurrence(db: Session, request: DocumentRequest) -> RecurrenceOut | None:
 
 
 def _uploads(db: Session, request: DocumentRequest) -> list[UploadOut]:
+    return uploads_out(db, request.firm_id, Upload.request_id == request.id)
+
+
+def uploads_out(db: Session, firm_id: UUID, condition: ColumnElement[bool]) -> list[UploadOut]:
+    """The firm's uploads that match, as staff see them, with their AI results; oldest first."""
     rows = db.scalars(
         select(Upload)
         .where(
-            Upload.firm_id == request.firm_id,
-            Upload.request_id == request.id,
+            Upload.firm_id == firm_id,
+            condition,
             Upload.status.not_in(("deleted", "abandoned")),
         )
         .order_by(Upload.created_at, Upload.id)
         .execution_options(populate_existing=True)  # a move or delete may have just changed it
     ).all()
+    results = current_results(db, firm_id, [upload.id for upload in rows])
     return [
         UploadOut.model_validate(  # validated: the columns are plain text in the model
             {
@@ -709,6 +716,7 @@ def _uploads(db: Session, request: DocumentRequest) -> list[UploadOut]:
                 "uploaded_by_kind": upload.uploaded_by_kind,
                 "created_at": upload.created_at,
                 "scanned_at": upload.scanned_at,
+                "ai_check": to_out(results.get(upload.id)),
             }
         )
         for upload in rows

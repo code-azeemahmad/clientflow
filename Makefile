@@ -72,7 +72,7 @@ lint-web:
 typecheck: typecheck-api typecheck-web ## Type check (mypy strict, tsc)
 
 typecheck-api:
-	cd $(API_DIR) && uv run --locked mypy  # files from pyproject: app/ + alembic/helpers/
+	cd $(API_DIR) && uv run --locked mypy  # files from pyproject: app/, alembic/helpers/, evals/
 
 typecheck-web:
 	$(PNPM_WEB) typecheck

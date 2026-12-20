@@ -14,6 +14,7 @@ from app.core.logging import configure_logging
 from app.core.middleware import BodySizeLimitMiddleware, RequestContextMiddleware
 from app.core.ops import ops_router
 from app.modules.auth.router import auth_router
+from app.modules.classification.router import review_router
 from app.modules.clients.router import clients_router
 from app.modules.dashboard.router import dashboard_router
 from app.modules.firms.router import firm_router
@@ -68,6 +69,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(outbox_router, prefix=API_PREFIX)
     app.include_router(portal_router, prefix=API_PREFIX)
     app.include_router(requests_router, prefix=API_PREFIX)
+    app.include_router(review_router, prefix=API_PREFIX)
     app.include_router(templates_router, prefix=API_PREFIX)
     app.include_router(uploads_router, prefix=API_PREFIX)
     return app

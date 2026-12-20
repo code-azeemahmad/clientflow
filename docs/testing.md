@@ -49,7 +49,7 @@ Coverage target: ≥ 80 % lines on `app/modules/*/service.py` and `app/core/`; d
 2. **request-loop:** create client → request from *UK MTD quarterly* → send → read portal link from Mailpit → portal upload PDF → "Looks good" → staff accepts all → request complete → the client is told → the series is stopped. The report CSV joins with T7.1.
 3. **reject-loop:** staff rejects with note → client email in Mailpit → client re-uploads → accepted. Takes 6 to 8 minutes: rejections are collected for 5 minutes before the email goes out (D-43).
    **portal-upload** (the link is read from Mailpit): staff open the preview and send → the client opens the link on a 360 px screen, uploads a PDF and a PNG ("Looks good" after the real worker's scan) and says they don't have the other document → staff see the bell, preview, download and review → "All done" in the portal.
-4. **mismatch-warning:** fake LLM returns wrong_type for filename `*-wrongtype.pdf` → portal warning visible.
+4. **mismatch-warning:** fake LLM returns wrong_type for filename `*-wrongtype.pdf` → portal warning visible → the client replaces the file → "Looks good"; a second wrong file → first in the review queue → "Check again" → rejected and accepted from the keyboard.
 5. **demo:** landing → "Try the demo" → dashboard with seeded data → "Open as client" → portal preview banner → Outbox shows suppressed email.
 6. **a11y:** axe on landing, login, dashboard, request detail, portal (no serious/critical violations).
 
@@ -75,9 +75,9 @@ make test            # backend unit + integration + security
 make test-web        # vitest
 make e2e             # playwright against the running local stack (make dev first)
 make check           # lint + typecheck + test + test-web (run before every PR)
-uv run python -m evals.run_eval --provider gemini   # manual AI eval
+uv run --env-file .env python -m evals.run_eval --provider gemini   # manual AI eval, from apps/api (ai-validation.md §6)
 ```
 
-Local E2E needs `FIELD_ENCRYPTION_KEY` in `apps/api/.env` (`make dev-key`) and the browser's system libraries (`pnpm exec playwright install --with-deps chromium`, which needs sudo). Without sudo, run them in the `mcr.microsoft.com/playwright` image: on the `clientflow_default` network with `MAILPIT_URL=http://mailpit:8025` and `E2E_HOST_RULES="MAP localhost:3000 web:3000, MAP storage.localhost:9000 storage:9000"` (the app keeps its public names), or with `--network host`. The signup and sign-in rate limits allow a few dozen runs an hour against one stack.
+Local E2E needs `FIELD_ENCRYPTION_KEY` in `apps/api/.env` (`make dev-key`) and the browser's system libraries (`pnpm exec playwright install --with-deps chromium`, which needs sudo). Without sudo, run them in the `mcr.microsoft.com/playwright` image: on the `clientflow_default` network with `MAILPIT_URL=http://mailpit:8025` and `E2E_HOST_RULES="MAP localhost:3000 web:3000, MAP storage.localhost:9000 storage:9000"` (the app keeps its public names), or with `--network host`. Sign-up is limited to 5 an hour per address and every journey signs up once, so one stack takes five journeys an hour; the sixth stops at "Check your email".
 
 Timing checks against seeded data carry `@pytest.mark.slow` (the dashboard p95 with 300 clients, NFR-04). They run with `make test`/`make check` and in CI; the limit has wide margin (78 ms measured against 300 ms). Skip them locally with `uv run pytest -m "not slow"`.

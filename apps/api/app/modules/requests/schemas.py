@@ -19,6 +19,7 @@ from pydantic_core import PydanticCustomError
 
 from app.core.pagination import DEFAULT_PAGE_SIZE, MAX_CURSOR_LENGTH, MAX_PAGE_SIZE
 from app.core.validation import clean_note, raw_cap, refuse_nulls
+from app.modules.classification.schemas import AiCheckOut
 from app.modules.outbox.schemas import EmailOut
 from app.modules.reminders.schemas import Reminders, RemindersUpdate
 from app.modules.requests.models import MAX_LEAD_DAYS, ItemStatus, Recurrence, RequestStatus
@@ -246,6 +247,8 @@ class UploadOut(BaseModel):
     uploaded_by_kind: UploaderKind
     created_at: datetime
     scanned_at: datetime | None
+    # null: not checked (yet, AI checks off or over the limit), or moved to another type since.
+    ai_check: AiCheckOut | None
 
 
 class RequestDetail(BaseModel):
@@ -255,6 +258,36 @@ class RequestDetail(BaseModel):
     items: list[RequestItemOut]
     uploads: list[UploadOut]  # oldest first; without deleted or abandoned ones
     emails: list[EmailOut]  # the newest ones to the client, newest first
+
+
+class ReviewRequestRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    title: str
+    period_start: date | None
+    period_end: date | None
+    due_date: date
+
+
+class ReviewQueueItem(BaseModel):
+    """An item waiting for staff, with what they need to decide."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    item: RequestItemOut
+    request: ReviewRequestRef
+    client: ClientRef
+    uploads: list[UploadOut]  # oldest first; none when the client says they don't have it
+    has_problem: bool  # a file looks wrong or cannot be read
+    waiting_since: datetime
+
+
+class ReviewQueuePage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[ReviewQueueItem]
+    next_cursor: str | None
 
 
 class RequestListItem(BaseModel):

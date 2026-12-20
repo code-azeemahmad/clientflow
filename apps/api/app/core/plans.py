@@ -64,6 +64,11 @@ AUTOMATIC_EMAIL_PER_FIRM_RATE = "20/d"
 AUTOMATIC_EMAIL_TOTAL_RATE = "40/d"
 # Staff downloads: each one is audited (a row per call), so cap them per firm.
 DOWNLOAD_RATE = "120/m"
+# AI checks queued per firm (owner 2026-12-19): all firms share one provider quota. Over it, files
+# are not checked and staff review them as usual.
+AI_CHECKS_PER_FIRM_HOURLY_RATE = "60/h"
+AI_CHECKS_PER_FIRM_DAILY_RATE = "200/d"
+AI_RECHECK_PER_UPLOAD_RATE = "1/m"  # asked for by staff: repeats would only use up the limits
 
 # Uploads (docs/api.md §6, FR-UPL-02, FR-DEMO-02). Storage counts every file that passed
 # `/complete` while it is stored (`scanning`, `clean`: an infected file is deleted and taken
@@ -78,6 +83,7 @@ STORAGE_LIMITS: dict[str, int] = {
 }
 DEMO_MAX_UPLOAD_BYTES = 5 * 1024**2  # per file; others: uploads.models.MAX_UPLOAD_BYTES
 DEMO_MAX_UPLOADS = 20  # per demo firm, every upload started
+DEMO_MAX_AI_CHECKS = 10  # per demo firm (FR-DEMO-02)
 MAX_UPLOADS_PER_ITEM = 20  # abuse cap (not deleted ones), any plan
 # Per portal link (docs/api.md §5), failing closed. Each upload may complete twice: the page
 # retries once when it got no answer.

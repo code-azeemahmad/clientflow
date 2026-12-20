@@ -10,6 +10,7 @@ from app.core.deps import firm_write_limit, request_meta
 from app.core.errors import Problem
 from app.core.plans import DOWNLOAD_RATE, ITEM_WRITE_RATE
 from app.modules.auth.sessions import StaffContext
+from app.modules.classification.schemas import RevalidateAccepted
 from app.modules.requests.schemas import RequestDetail
 from app.modules.uploads import staff as staff_uploads
 from app.modules.uploads.schemas import DownloadUrlOut, UploadMove
@@ -60,6 +61,16 @@ def move_upload(
     old one goes back to missing if no clean file is left. `409 item_closed` for an accepted
     item, `upload_not_clean`, `item_has_upload`, `item_upload_limit`, `request_closed`."""
     return staff_uploads.move(staff, upload_id, body.item_id, request_meta(request))
+
+
+@uploads_router.post("/{upload_id}/revalidate", status_code=HTTPStatus.ACCEPTED)
+def revalidate_upload(upload_id: UUID, staff: ItemWriter) -> RevalidateAccepted:
+    """Queue a new AI check of a clean file; the result appears on the request when it is done.
+    `409 upload_not_clean`, `request_closed`, `ai_checks_off`, `demo_ai_limit`; `429` over the
+    firm's hourly or daily checks, or within a minute of asking for the same file;
+    `503` when it could not be queued."""
+    staff_uploads.revalidate(staff, upload_id)
+    return RevalidateAccepted(upload_id=upload_id)
 
 
 @uploads_router.delete("/{upload_id}", status_code=HTTPStatus.NO_CONTENT)

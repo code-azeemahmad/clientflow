@@ -55,6 +55,7 @@ export function Dashboard() {
           />
           <StatCard
             label="Awaiting review"
+            href="/review"
             value={summary.awaiting_review}
             tone={summary.awaiting_review > 0 ? "info" : "muted"}
             hint="Documents in, or items the client doesn't have"

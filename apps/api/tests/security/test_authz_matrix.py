@@ -91,6 +91,8 @@ ACCESS = {
     ("GET", "/api/v1/uploads/{upload_id}/download-url"): STAFF,  # 120/min per firm; audited
     ("GET", "/api/v1/uploads/{upload_id}/preview-url"): STAFF,  # shares the download limit
     ("PATCH", "/api/v1/uploads/{upload_id}"): STAFF,
+    ("POST", "/api/v1/uploads/{upload_id}/revalidate"): STAFF,  # per-firm and per-file limits
+    ("GET", "/api/v1/review-queue"): STAFF,
     ("DELETE", "/api/v1/uploads/{upload_id}"): STAFF,
 }
 

@@ -187,6 +187,10 @@ ID_ROUTES: dict[tuple[str, str], tuple[Params, dict[str, Any] | None]] = {
         lambda f: {"request_id": f.request_id},
         None,
     ),
+    ("POST", "/api/v1/uploads/{upload_id}/revalidate"): (
+        lambda f: {"upload_id": f.upload_id},
+        None,
+    ),
     ("GET", "/api/v1/outbox/{message_id}/preview"): (lambda f: {"message_id": f.email_id}, None),
     ("POST", "/api/v1/requests/{request_id}/stop-recurrence"): (
         lambda f: {"request_id": f.request_id},

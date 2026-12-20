@@ -127,7 +127,8 @@ export function FirmSettingsForm({
             </label>
             <p id="ai_enabled-hint" className="text-xs text-muted">
               Flags files that don&apos;t look like what was asked for. You
-              always make the final call.
+              always make the final call. Files are sent to Google Gemini, which
+              may use them to improve its products: made-up documents only.
             </p>
           </div>
         </div>

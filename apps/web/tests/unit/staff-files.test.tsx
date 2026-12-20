@@ -59,6 +59,7 @@ function upload(overrides: Partial<UploadOut> = {}): UploadOut {
     uploaded_by_kind: "client",
     created_at: "2026-12-18T10:00:00Z",
     scanned_at: "2026-12-18T10:01:00Z",
+    ai_check: null,
     ...overrides,
   };
 }

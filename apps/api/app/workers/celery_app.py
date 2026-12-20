@@ -17,6 +17,7 @@ from app.core.valkey import ValkeyNotConfiguredError
 
 QUEUES = ("default", "emails", "ai")
 TASK_MODULES = (
+    "app.workers.tasks.classification",
     "app.workers.tasks.emails",
     "app.workers.tasks.portal",
     "app.workers.tasks.recurrence",
@@ -77,7 +78,11 @@ def celery_settings() -> dict[str, Any]:
         "task_create_missing_queues": False,  # a mistyped queue name fails loudly
         "task_routes": {"emails.*": {"queue": "emails"}, "classification.*": {"queue": "ai"}},
         "task_annotations": {
-            "classification.validate": {"acks_late": True, "reject_on_worker_lost": True}
+            "classification.validate": {
+                "acks_late": True,
+                "reject_on_worker_lost": True,
+                "rate_limit": settings.ai_rate_limit,  # per worker, and one serves the queue
+            }
         },
         "task_serializer": "json",
         "accept_content": ["json"],

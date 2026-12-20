@@ -29,7 +29,9 @@ from pydantic import BaseModel
 REDACTED = "[redacted]"
 _MAX_SCRUB_DEPTH = 5
 LOG_LEVEL = logging.INFO  # TODO(T8.5): make configurable if debugging in production needs it
-_NOISY_LIBRARIES = ("httpx", "httpcore", "botocore", "boto3", "urllib3")
+_NOISY_LIBRARIES = (
+    "httpx", "httpcore", "httpx2", "httpcore2", "google_genai", "botocore", "boto3", "urllib3",
+)  # fmt: skip
 
 # --- key-based redaction ----------------------------------------------------------------------
 
@@ -124,7 +126,8 @@ def _as_mapping(value: Any) -> Mapping[Any, Any] | None:
     if isinstance(value, BaseModel):
         return value.model_dump()
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return dataclasses.asdict(value)
+        # `repr=False` marks what must not be shown (file bytes, names): logs respect it too.
+        return {f.name: getattr(value, f.name) for f in dataclasses.fields(value) if f.repr}
     if isinstance(value, Mapping):
         return value
     return None
@@ -202,6 +205,8 @@ def _configure_stdlib() -> None:
         uvicorn_logger.propagate = True
     for name in _NOISY_LIBRARIES:
         logging.getLogger(name).setLevel(logging.WARNING)
+    # Its warnings quote the document it is reading.
+    logging.getLogger("pypdf").setLevel(logging.CRITICAL)
     # Its lines carry the query string (tokens); `request_finished` replaces it.
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
 

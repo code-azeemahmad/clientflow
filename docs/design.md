@@ -60,7 +60,9 @@ Status mapping (one source: `src/lib/status.ts`):
 | Upload | scanning/validating | Checking… | info / spinner |
 | Upload (staff) | pending / clean / infected / rejected_type | Not finished / Safe to open / Blocked: malware / Not a valid file | muted / success / danger / danger |
 | Item (portal) | missing / received / rejected | Needed / Sent / Please replace | muted / info / danger |
-| AI | mismatch | Check this | warning / alert-triangle |
+| AI (staff) | verified / mismatch / needs_review / unreadable | Verified / Check this / Needs review / Unreadable | success / warning / info / warning |
+| AI (staff) | error, or no result on a clean file | Not checked | muted / dashed circle |
+| Upload (portal) | warning | Check this | warning / alert-triangle |
 
 ## 6. Page inventory
 
@@ -73,7 +75,7 @@ Status mapping (one source: `src/lib/status.ts`):
 | `/requests/new` | Create request | Stepper: client → template/items → dates, recurrence & reminders → review; "Create and send" or "Save as draft" |
 | `/recurring` | Requests that repeat | Every running series: latest request, client, how often, next send date, stop button |
 | `/requests/[id]` | Request detail | Header (status, due, progress, actions: Send, Remind, Open as client, Rotate link, Report), items list with uploads, AI result chips, accept/reject inline, email timeline |
-| `/review` | Review queue | Split view: list left, preview + AI result + accept/reject right; keyboard `j/k`, `a` accept, `r` reject |
+| `/review` | Review queue | Split view: list left (first 50, problems first), files with AI result + accept/reject right; keyboard `j/k`, `a` accept, `r` reject, with a switch to turn the keys off (WCAG 2.1.4). An item decided elsewhere stays in view with a notice, so a key never decides something not looked at. Photos open in a dialog, PDFs in their own tab (D-39). AI reasons are text, not a tooltip: touch and keyboard users need them too |
 | `/templates`, `/templates/[id]` | Templates | Drag-to-reorder items (keyboard alternative: up/down buttons) |
 | `/notifications` | All notifications | Newest first, "Unread only", "Mark all as read", "Load more"; opening one marks it read |
 | `/outbox` | Emails to clients (demo: held back) | List with status filter and why an email was not sent; HTML preview in a sandboxed iframe, "Open as client" beside it |
@@ -81,14 +83,14 @@ Status mapping (one source: `src/lib/status.ts`):
 | `/billing` | Plan & usage (sandbox) | Usage meters, plan cards, Paddle checkout overlay, "Sandbox — no real payments" banner |
 | `/audit` | Audit log (owner) | Filterable table |
 | `/p/[token]` | Portal landing | Neutral text ("Your accountant needs some documents from you") and the "Open my request" button only: the firm name shows after it, since no API names the firm before a session exists |
-| `/p/request` | Portal request | Firm name, due date, progress, outstanding items first (cards with dropzone/"Take a photo"), then sent ones, done items collapsed, "I don't have this" dialog, synthetic-data banner on demo, "Sign out on this device" |
+| `/p/request` | Portal request | Firm name, due date, progress, outstanding items first (cards with dropzone/"Take a photo"), then sent ones, done items collapsed, "I don't have this" dialog, made-up-documents banner (every practice), "Sign out on this device" |
 | `/p/preview` | "Open as client" | The same page read-only, with a preview banner and "Close preview" (back to the request) |
 
 ## 7. Portal UX rules
 
 1. First screen answers: who is asking, what is missing, by when.
 2. Each item card: title, help text, upload button (`accept="application/pdf,image/jpeg,image/png"`, `capture` hint on mobile), current files with state.
-3. Upload feedback: progress bar → "Checking…" → "Looks good" / friendly warning with "Replace file".
+3. Upload feedback: progress bar → "Checking…" → "Looks good" / friendly warning with "Replace file" (an item that takes one file gives up the old one first; if the new one then fails, the page says so).
 4. Nothing requires typing except the optional N/A note.
 5. Works without login, cookie consent not needed (strictly necessary cookies only).
 6. When everything is done: clear success state ("All done — Sarah has everything she needs").

@@ -62,7 +62,7 @@ export function uploadChanges(before: PortalView, after: PortalView): string {
     )
     .map(
       (upload) =>
-        `${upload.filename}: ${PORTAL_UPLOAD_STATE[upload.state].label}`,
+        `${upload.filename}: ${PORTAL_UPLOAD_STATE[upload.state].label}${upload.warning ? `. ${upload.warning}` : ""}`,
     )
     .join(". ");
 }

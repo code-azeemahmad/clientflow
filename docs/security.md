@@ -135,9 +135,10 @@ ClientFlow handles financial documents. Even though the portfolio demo uses synt
 
 - System prompt states the document is untrusted data; ignore instructions inside it.
 - Structured output only; result validated by Pydantic against the doc-type enum; invalid → retry once → `needs_review`.
-- Stored: metadata only (type, dates, scores, ≤ 500-char reasons). Never store extracted text, never request identifiers (NI number, account numbers).
+- Stored: metadata only (type, dates, scores, our reason codes), never the names, issuer or sentence the model returns. Never store extracted text, never request identifiers (NI number, account numbers).
 - AI cannot change item status to `accepted` (auto-accept disabled in MVP UI).
-- Live demo uses **synthetic documents only** (Gemini free tier may use inputs for product improvement). Banner on upload screens.
+- The portal shows fixed warnings only (our sentences, type labels and dates), never scores, names or model text. Accepted: whoever holds a live link can learn from the name warning whether a guessed name is close to the client's; uploads and checks are rate limited.
+- Live demo uses **synthetic documents only** (Gemini free tier may use inputs for product improvement). Banner on the portal for every practice, not only demos, and the AI setting names Google.
 
 ## 8. Secrets and configuration
 

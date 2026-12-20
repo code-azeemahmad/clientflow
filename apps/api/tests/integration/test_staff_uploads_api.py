@@ -31,6 +31,7 @@ from app.modules.uploads import service as upload_service
 from app.modules.uploads import staff as staff_uploads
 from app.modules.uploads.models import Upload, object_key
 from app.modules.uploads.service import UploadMovedError
+from app.workers.tasks import classification as classification_tasks
 from tests.factories import (
     make_client,
     make_firm,
@@ -248,6 +249,29 @@ def test_moving_a_file_receives_the_target_and_reopens_the_source(env: Env) -> N
             {"request_id": str(env.request_id), "from": str(source), "to": str(target)},
         )
     ]
+
+
+@pytest.mark.parametrize(
+    ("target_type", "ai_enabled", "checks"),
+    [("payslip", True, 1), ("bank_statement", True, 0), ("payslip", False, 0)],
+)
+def test_a_move_to_another_type_queues_an_ai_check(
+    env: Env, monkeypatch: pytest.MonkeyPatch, target_type: str, ai_enabled: bool, checks: int
+) -> None:
+    queued: list[tuple[UUID, UUID]] = []
+    monkeypatch.setattr(
+        classification_tasks, "enqueue_validation", lambda *ids: queued.append(ids[:2]) or True
+    )
+    source = env.item(0, status="received", expected_doc_type="bank_statement")
+    target = env.item(1, expected_doc_type=target_type)
+    upload_id = env.clean(source)
+    with tenant_session(env.firm_id) as db:
+        db.execute(update(Firm).values(ai_enabled=ai_enabled))
+
+    response = env.staff.patch(f"{API}/uploads/{upload_id}", json={"item_id": str(target)})
+
+    assert response.status_code == 200, response.text
+    assert queued == [(env.firm_id, upload_id)] * checks
 
 
 def test_a_source_with_another_clean_file_stays_received(env: Env) -> None:
@@ -528,6 +552,7 @@ def test_the_request_detail_lists_its_live_files_oldest_first(env: Env) -> None:
         "uploaded_by_kind": "client",
         "created_at": uploads[0]["created_at"],
         "scanned_at": uploads[0]["scanned_at"],
+        "ai_check": None,
     }
 
 

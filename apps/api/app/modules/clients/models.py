@@ -35,7 +35,7 @@ class Client(Base):
         CheckConstraint("length(email) <= 320", name="email_length"),
         CheckConstraint("length(phone) <= 40", name="phone_length"),
         CheckConstraint("length(external_ref) <= 100", name="external_ref_length"),
-        # The AI name check sends these to the model: keep the list short (items: Pydantic).
+        # The AI check compares each with the names on a document: a short list (items: Pydantic).
         CheckConstraint("cardinality(secondary_names) <= 10", name="secondary_names_count"),
         CheckConstraint(check_in("email_status", EMAIL_STATUSES), name="email_status"),
         UniqueConstraint("firm_id", "id"),  # target of composite tenant FKs (D-31)

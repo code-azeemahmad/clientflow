@@ -110,7 +110,7 @@ deploy.yml (workflow_dispatch: tag) — environment "production" (manual approva
   5 on failure: redeploy previous TAG (runbooks/rollback.md)
 
 security-scan.yml (weekly): Trivy on latest images, ZAP baseline against production
-ai-eval.yml (manual): run evals with GEMINI_API_KEY secret, upload report artifact
+ai-eval.yml (manual): run evals with GEMINI_API_KEY (environment "ai-eval", main only), upload report artifact
 ```
 
 Build arm64 natively on GitHub's Arm Linux runners (`runs-on: ubuntu-24.04-arm`, available for public repos — verify) to avoid slow QEMU emulation.

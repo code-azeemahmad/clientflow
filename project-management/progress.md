@@ -4,9 +4,9 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 ## Current state
 
-- **Phase:** P6 — AI validation (P5 closed 2026-12-19; P0 only has the manual T0.7 left)
-- **Current task:** none (P5 reviewed and closed 2026-12-19)
-- **Next task:** T6.1; T0.7 in parallel
+- **Phase:** P7 — Reports, billing, demo (P6 closed 2026-12-20; P0 only has the manual T0.7 left)
+- **Current task:** none (P6 reviewed and closed 2026-12-20)
+- **Next task:** T7.1; T0.7 in parallel
 - **Blockers:** none
 - **Live URL:** not deployed yet
 
@@ -20,7 +20,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | P3 Core domain | done | 2026-12-16 (`/phase-review P3`; tag `v0.3.0`) |
 | P4 Portal & uploads | done | 2026-12-18 (`/phase-review P4`) |
 | P5 Email & jobs | done | 2026-12-19 (`/phase-review P5`) |
-| P6 AI validation | todo | |
+| P6 AI validation | done | 2026-12-20 (`/phase-review P6`) |
 | P7 Reports, billing, demo | todo | |
 | P8 Deploy & polish | todo | |
 
@@ -35,7 +35,7 @@ Keep this short and current. Claude Code reads it at the start of each session (
 | ClamAV 1.5.5 with our `clamd.conf` | Does not start: `LogFile /dev/stdout` is a symlink ("Too many levels of symbolic links"). Starts without that line (removed in T4.10); about 1.1 GB RAM | 2026-12-18 |
 | `__Host-` cookies on `http://localhost` (D-34) | Chromium 159 (Playwright image) stores them, sends them back and lets JS read the non-HttpOnly one; Firefox and WebKit not tested here | 2026-12-16 |
 | Local stack after the new `FIELD_ENCRYPTION_KEY` | API flow green on the dev stack: sign-up → Mailpit verification email (real worker) → login → MFA enrol/verify → client → request from *UK MTD quarterly* (4 items) → dashboard open 0→1 → logout → 401 | 2026-12-16 |
-| Gemini model id + free-tier limits | | |
+| Gemini model id + free-tier limits | `gemini-3.5-flash-lite` works with our schema (evaluation run, 101 documents). RPM/RPD are not published: read them in AI Studio | 2026-12-19 |
 | Paddle signature header / custom_data | | |
 | GitHub arm64 runners for public repos | | |
 | Resend send API (docs only, no real send yet) | `User-Agent` required (403 without); `Idempotency-Key` ≤ 256 chars, kept 24 h; 429 quota names are not worth retrying | 2026-12-15 |
@@ -44,12 +44,74 @@ Keep this short and current. Claude Code reads it at the start of each session (
 
 | Metric | Value | Date |
 |---|---|---|
-| AI eval (provider / prompt version): type accuracy, mismatch recall, verified precision, p95 latency | | |
+| AI eval (provider / prompt version): type accuracy, mismatch recall, verified precision, p95 latency | gemini-3.5-flash-lite / v1: 100 % (93/93), 97.2 % (35/36), 100 % (65/65), 4.8 s; 101 synthetic files, 0 of 4 injections verified, about $0.0006 a document at the paid price | 2026-12-19 |
 | Dashboard p95 with 300 clients | 78 ms uncached through the app (300 clients, 600 requests, 6,000 items; `test_dashboard_api.py`, local testcontainers) | 2026-12-15 |
 | Backend coverage (services/core) | | |
 | Last restore drill (rows matched?) | | |
 
 ## Session log (newest first)
+
+### 2026-12-20 — Phase review P6
+
+- **Exit criteria:** evaluation targets met on Gemini; portal warning and keyboard review shown by the Playwright journey *mismatch-warning*. All must-have tests exist and pass; `docs/api.md` covers every endpoint and the contract has no drift.
+- **Security review of the phase:** no Critical or High. Fixed: the Medium (only demo practices were told to use made-up documents, though every practice's files go to Gemini's free tier), the review buttons (a double click or changed files could decide something unseen), and an old report the manual workflow could upload. Known gap: a demo can get free checks by moving or deleting a file during its check. The fixes were not re-reviewed.
+- **Tests:** backend 2,921 passed, 3 skipped (real clamd), 2 slow; web 272 passed; lint and types clean; *mismatch-warning*, portal-upload, request-loop and reject-loop passed. Under load one email test, many web tests and the first *mismatch-warning* run failed on timeouts; each passed when run again with the machine quiet.
+- **Owner:** create the GitHub environment `ai-eval`, limit it to `main`, and only then add the key.
+- **Next:** T7.1.
+
+### 2026-12-19 — T6.6 AI evaluation
+
+- **Done:** 101 made-up documents with labels (`evals/`), `run_eval.py` with a markdown report, `scripts/make_synthetic_docs.py`, the manual `ai-eval.yml`. The evaluation runs the production code (`ask.py`, split from `service.py`).
+- **Rules fixed (owner approved):** the 7-day tolerance is only for documents of a week or less, because the statement just before the period always passed; on a sales invoice the issuer may be the client. Added after the security review: one date alone just outside the period goes to staff instead of passing.
+- **Reviews:** code: one Must fix (the evaluation used a threshold of 0.8, new firms have 0.90). Security: no Critical or High; the Medium (a real document left in the folder would have been sent) is gone, because documents are drawn from code as they are sent. The fixes were not re-reviewed.
+- **Checked:** Gemini paid price $0.30 in / $2.50 out per million tokens (Google's price page).
+- **Tests:** 2,907 backend passed, 3 skipped (real clamd), and 2 slow; after the review fixes the 1,231 unit and AI-related tests passed again. Lint and types clean. No web change, so its tests were not rerun.
+- **Result:** the owner's Gemini run met every target with prompt v1 (figures under "Metrics"). One miss: last year's P60 went to staff (`period_unknown`) instead of being flagged.
+- **Next:** `/phase-review P6`. Owner, for the manual workflow: a GitHub environment `ai-eval`, `main` only, holding the key.
+
+### 2026-12-19 — T6.5 AI results in the web app
+
+- **Done:** AI label, reasons and "Check again" on each file; `/review` with keyboard shortcuts; "Replace file" in the portal; "Awaiting review" on the dashboard links to the queue.
+- **Choices:** reasons are text instead of a tooltip (touch and keyboard users); the queue shows the first 50 items, and the rest move up; photos open in a dialog and PDFs in a tab (D-39).
+- **Reviews:** code: no Must fix. Security: no Critical or High. Fixed: the Medium (a key could accept an item that slid in unseen), replacing a file could lose the old one without saying so, and `A` worked while a delete was being confirmed. The fixes were not re-reviewed.
+- **Open:** replacing a file on a one-file item removes the old file first, because the API refuses a second one. Doing both in one step needs an API change (owner's decision).
+- **Tests:** 271 web passed; lint and types clean. Playwright against the local stack: *mismatch-warning*, portal-upload, request-loop and reject-loop passed (the last three before a lint-only rewrite of the review page shortcuts). No backend change, so its suite was not rerun.
+- **Local stack:** sign-up is limited to 5 an hour, so at most five journeys an hour (testing.md corrected). If another project holds port 6379, start with `VALKEY_HOST_PORT=6380 make dev`.
+- **Next:** T6.6.
+
+### 2026-12-19 — T6.4 AI results in the API
+
+- **Done:** `ai_check` on each file of a request; `GET /review-queue` (items the dashboard counts as awaiting review, problems first); `POST /uploads/{id}/revalidate`; fixed warnings and a short "checking" state in the portal. The portal page already shows the warnings; the staff pages come in T6.5.
+- **Choices:** a failed re-check keeps the earlier answer; a file can be re-checked once a minute; a demo check is given back whenever it leaves no result.
+- **Speed:** the first queue query took 3.6 s for a firm with 600 clients (Postgres worked the queue out again per row); in two steps it takes about 0.2 s, and a slow test guards it.
+- **Reviews:** code: no Must fix. Security: no Critical or High; the Medium (routes missing from the authorization matrix) and the failed re-check, both Low-cost fixes, are done. Accepted: the name warning can confirm a guessed name to whoever holds a live link (security.md §7). The fixes were not re-reviewed.
+- **Tests:** 2,773 backend passed, 3 skipped (real clamd); 246 web passed; lint and types clean. The full run failed one exact-field test that lacked the new `ai_check` (updated, its file rerun) and 19 web tests while another test run loaded the machine (all passed alone).
+- **Next:** T6.5.
+
+### 2026-12-19 — T6.3 AI check pipeline
+
+- **Done:** each clean upload, and each file moved to an item of another type, is checked by `classification.validate`: the model says what it sees, `checks.py` decides, the result is stored and staff are told of mismatches and unreadable files. No item ever changes. Nothing shows in the app yet except the notifications.
+- **Choices:** no name on a document is not a mismatch; unknown dates go to staff; pages are counted, not taken from the file's claim; a PDF we cannot read is not sent; a demo check is given back when no result was stored.
+- **Owner decision:** at most 60 checks an hour and 200 a day per firm; over that, staff review without a check.
+- **Reviews:** security: no Critical or High; 4 Medium fixed, the fifth is the per-firm limit. Code: 3 Must fix; two (demo allowance, results with no provider) fixed, one (two results for one file) disproved with a two-connection test. The fixes were not re-reviewed.
+- **Tests:** 2,721 backend passed (3 skipped, real clamd), 246 web; lint and types clean. One reminder test and 24 web tests first failed on an overloaded machine (timeouts) and passed when rerun.
+- **Next:** T6.4.
+
+### 2026-12-19 — T6.2 AI adapters
+
+- **Done:** `integrations/llm/`: the `DocumentValidator` contract, the Gemini adapter (one request per call, fixed address, strict schema) and the fake (decides by file name); prompt v1; default model `gemini-3.5-flash-lite`; the SDK's loggers quietened. Nothing calls them yet.
+- **Not done:** the optional Anthropic adapter; the manual live Gemini call (no key here).
+- **Reviews:** code: no Must fix. Security: no Critical or High; 3 Medium and 4 Low fixed, the fixes not re-reviewed. Left: `anthropic` is accepted at production startup.
+- **Tests:** every backend and web test passed, lint and types clean. Found: the sign-up and password-reset tests fail if run after `test_schema_identity.py` or after each other in the wrong order, because some tests leave committed rows; the normal alphabetical order passes.
+- **Next:** T6.3.
+
+### 2026-12-19 — T6.1 AI check results table
+
+- **Done:** `classifications` (migration 0013) and `modules/classification/models.py`: one row per check, the newest counts; composite FK to `uploads`; limits on every value the model supplies except the order of the period dates. Nothing writes to it yet.
+- **Owner decision (D-47):** a result stores the type the file was checked against (`expected_doc_type`), so it goes out of date when the upload moves or the item changes.
+- **Reviews:** database and code: no Must fix. Security: no Critical, High or Medium; the notes for later tasks are in tasks.md.
+- **Tests:** 2,528 backend passed (3 skipped, real clamd), 246 web; lint and types clean. The local dev database still needs `make migrate` (0013).
+- **Next:** T6.2.
 
 ### 2026-12-19 — Phase review P5
 

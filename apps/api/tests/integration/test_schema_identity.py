@@ -21,6 +21,7 @@ from app.core.db import Base, system_session, tenant_session
 from app.modules.outbox.models import OutboxMessage
 from tests.factories import (
     make_audit_event,
+    make_classification,
     make_client,
     make_firm,
     make_membership,
@@ -53,6 +54,7 @@ RLS_TABLES = {
     "portal_sessions",
     "uploads",
     "email_messages",
+    "classifications",
 }
 GLOBAL_TABLES = {"users", "sessions", "auth_tokens", "mfa_recovery_codes", "webhook_events"}
 # Rows a firm hard delete must remove (test_hard_deleting_a_firm_removes_its_rows).
@@ -71,6 +73,7 @@ CASCADED_TABLES = (
     "portal_sessions",
     "uploads",
     "email_messages",
+    "classifications",
 )
 DEFINER_FUNCTIONS = {
     "resolve_session",
@@ -359,7 +362,7 @@ def test_hard_deleting_a_firm_removes_its_rows(migrated_app: PostgresUrls) -> No
     link = make_portal_link(firm, request)
     make_portal_session(firm, request, link_id=link)
     make_portal_session(firm, request, created_by_staff=user)
-    make_upload(firm, request, item)
+    make_classification(firm, make_upload(firm, request, item))
     with tenant_session(firm) as db:
         db.add(
             OutboxMessage(

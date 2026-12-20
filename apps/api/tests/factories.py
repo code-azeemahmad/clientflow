@@ -7,6 +7,7 @@ table (docs/testing.md §2).
 """
 
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from hashlib import sha256
 from typing import Any
 from uuid import UUID, uuid4
@@ -14,6 +15,7 @@ from uuid import UUID, uuid4
 from app.core.db import system_session, tenant_session
 from app.modules.audit.models import AuditEvent
 from app.modules.auth.models import StaffSession, User
+from app.modules.classification.models import Classification
 from app.modules.clients.models import Client
 from app.modules.firms.models import Firm, Membership
 from app.modules.notifications.models import Notification
@@ -246,3 +248,28 @@ def make_upload(
             )
         )
     return upload_id
+
+
+def make_classification(firm_id: UUID, upload_id: UUID, **overrides: Any) -> UUID:
+    """An AI check that found the document it expected."""
+    classification_id: UUID = overrides.pop("id", None) or uuid4()
+    values: dict[str, Any] = {
+        "provider": "fake",
+        "model": "fake-1",
+        "prompt_version": "v1",
+        "expected_doc_type": "bank_statement",
+        "doc_type": "bank_statement",
+        "is_legible": True,
+        "confidence": Decimal("0.95"),
+        "decision": "verified",
+    }
+    with tenant_session(firm_id) as db:
+        db.add(
+            Classification(
+                id=classification_id,
+                firm_id=firm_id,
+                upload_id=upload_id,
+                **(values | overrides),
+            )
+        )
+    return classification_id

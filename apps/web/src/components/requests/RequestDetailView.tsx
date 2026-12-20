@@ -43,7 +43,7 @@ export function RequestDetailView({ requestId }: { requestId: string }) {
       ? SENDING_POLL_MS
       : 0;
   });
-  const { data, error, isLoading } = useGetRequestQuery(
+  const { data, error, isLoading, refetch } = useGetRequestQuery(
     { requestId },
     {
       // Opened from a notification: what it announces may be newer than the cache.
@@ -137,6 +137,7 @@ export function RequestDetailView({ requestId }: { requestId: string }) {
               items={items}
               uploads={uploads.filter((upload) => upload.item_id === item.id)}
               busy={busy}
+              refresh={refetch}
               docTypeLabel={docTypeLabels.get(item.expected_doc_type)}
               onMoved={(position) =>
                 setAnnouncement(
@@ -170,6 +171,7 @@ export function RequestDetailView({ requestId }: { requestId: string }) {
                 upload={upload}
                 items={items}
                 closed={closed}
+                refresh={refetch}
               />
             ))}
           </ul>

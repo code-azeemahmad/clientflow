@@ -30,7 +30,11 @@ def test_only_json_is_accepted() -> None:
 def test_only_ai_tasks_ack_late() -> None:
     assert celery_app.conf.task_acks_late is False
     assert celery_app.conf.task_annotations == {
-        "classification.validate": {"acks_late": True, "reject_on_worker_lost": True}
+        "classification.validate": {
+            "acks_late": True,
+            "reject_on_worker_lost": True,
+            "rate_limit": "10/m",
+        }
     }
 
 
@@ -57,6 +61,7 @@ def test_tasks_are_registered() -> None:
 
     assert "emails.send_auth_email" in celery_app.tasks
     assert "portal.purge_expired_sessions" in celery_app.tasks
+    assert "classification.validate" in celery_app.tasks
     assert {"emails.send", "emails.requeue_stale"} <= set(celery_app.tasks)
     assert {"reminders.scan_due", "reminders.send_one"} <= set(celery_app.tasks)
     assert {"recurrence.generate_due", "recurrence.generate_one"} <= set(celery_app.tasks)

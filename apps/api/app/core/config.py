@@ -80,7 +80,7 @@ class Settings(BaseSettings):
     # AI validation (see docs/ai-validation.md §5)
     llm_provider: Literal["fake", "gemini", "anthropic"] = "fake"
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = "gemini-2.5-flash-lite"
+    gemini_model: str = "gemini-3.5-flash-lite"
     anthropic_api_key: SecretStr | None = None
     anthropic_model: str | None = None  # model id to verify when the comparison is built
     ai_rate_limit: str = Field(default="10/m", pattern=r"^[1-9]\d*/[smh]$")
